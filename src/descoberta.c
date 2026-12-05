@@ -6675,6 +6675,51 @@ static int aplicarLocCache(CatItem *v, int n) {
 // localizado do disco antes do primeiro quadro: o Continuar gravado la pode
 // ter saido antes de a traducao chegar. Sem rede; so o fio principal, na
 // abertura (home_iniciar), antes de a descoberta comecar a publicar.
+// KALIDORA: O CONTINUAR DO CACHE CONFERIDO COM O QUE ESTA TV VIU. O cache e
+// gravado ao sair, mas a fileira so e refeita (rede) segundos depois do
+// player: quem fecha o app logo apos o episodio reabria com o episodio velho
+// "pendente" ate a refacao. Aqui, antes de qualquer rede, cada serie da
+// fileira passa a falar do registro local mais novo dela (o mesmo cruzamento
+// de filtrarRemoto); terminado, o cartao ja anuncia o proximo (continuar.c).
+void desc_cw_cache_conferir(void) {
+  static CatItem v[CONT_MAX];
+  static ProgRegistro regs[PROG_MAX];
+  int n = cat_copiar_fileira("continue_watching", v, CONT_MAX, NULL);
+  int k = n > 0 ? prog_ler(regs, PROG_MAX) : 0, mudou = 0;
+  for (int i = 0; i < n && k > 0; i++) {
+    if (strcmp(v[i].tipo, "series") || v[i].temporada < 0 || v[i].episodio <= 0) continue;
+    size_t L = idbase_len(v[i].imdb);
+    const ProgRegistro *r = NULL;
+    for (int j = 0; j < k && !r; j++)
+      if (regs[j].episodio > 0 && strlen(regs[j].contentId) == L &&
+          !strncmp(regs[j].contentId, v[i].imdb, L)) r = &regs[j];
+    if (!r || r->durSeg <= 1.0 || r->lastWatchedMs <= v[i].retomadoMs) continue;
+    if (r->temporada < v[i].temporada ||
+        (r->temporada == v[i].temporada && r->episodio < v[i].episodio)) continue;
+    int pct = (int)(100.0 * r->posSeg / r->durSeg);
+    if (pct < 1) continue;
+    if (pct > 100) pct = 100;
+    int mesmo = (r->temporada == v[i].temporada && r->episodio == v[i].episodio);
+    if (mesmo && pct == v[i].progresso) continue;
+    printf("[desc] continuar do cache: %s T%dE%d -> T%dE%d (%d%%, visto aqui)\n",
+           r->contentId, v[i].temporada, v[i].episodio, r->temporada, r->episodio, pct);
+    if (!mesmo) {
+      snprintf(v[i].imdb, sizeof v[i].imdb, "%s:%d:%d", r->contentId,
+               r->temporada >= 0 ? r->temporada : 1, r->episodio);
+      v[i].temporada = r->temporada;
+      v[i].episodio = r->episodio;
+      v[i].nomeEpisodio[0] = 0;
+      v[i].sinopseEp[0] = 0;
+    }
+    v[i].progresso = pct;
+    v[i].retomadoMs = r->lastWatchedMs;
+    v[i].restanteMin = pct >= ajustes_cw_concluido() ? 0 : (int)((r->durSeg - r->posSeg) / 60.0 + 0.5);
+    if (v[i].restanteMin < 0) v[i].restanteMin = 0;
+    mudou = 1;
+  }
+  if (mudou) { cat_trocar_continuar(v, n); fflush(stdout); }
+}
+
 int desc_localizar_catalogo_cache(void) {
   int i, n = cat_n(), mudou = 0;
   CatItem *e;
@@ -6802,6 +6847,11 @@ static void completarRaso(CatItem *dst, const char *corpo, const char *tipo);
 #define HSIN_NEG_N 32
 #define HSIN_NEG_S 600
 static int hsIdx[HSIN_LOTE], hsNIdx;
+// KALIDORA: o PROXIMO episodio que o cartao do Continuar anuncia (nao existe
+// no catalogo): a sinopse dele e buscada pelo mesmo fio, so para o cache.
+#define HS_EXTRA 6
+static CatItem hsExtra[HS_EXTRA];
+static int hsNExtra;
 static NvPerfilSessao hsSessao;
 static volatile int hsVivo, hsDeNovo;
 static pthread_mutex_t hsTrava = PTHREAD_MUTEX_INITIALIZER;
@@ -7036,8 +7086,22 @@ static void *fioSinopseHero(void *u) {
     NvPerfilSessao sessao = hsSessao;
     memcpy(lista, hsIdx, sizeof(int) * (size_t)n);
     hsDeNovo = 0;
+    static CatItem extras[HS_EXTRA];
+    int nEx = hsNExtra;
+    memcpy(extras, hsExtra, sizeof(CatItem) * (size_t)nEx);
+    hsNExtra = 0;
     pthread_mutex_unlock(&hsTrava);
-    if (!descSessaoVincular(sessao)) n = 0;
+    if (!descSessaoVincular(sessao)) n = nEx = 0;
+    for (k = 0; k < nEx; k++) {
+      static char sepEx[sizeof ((CatItem *)0)->sinopseEp];
+      if (!precisaSinopseEp(&extras[k])) continue;
+      epMarcar(extras[k].imdb);
+      if (buscarSinopseEp(&extras[k], sepEx, sizeof sepEx)) {
+        epSinGuardar(extras[k].imdb, sepEx);
+        printf("[desc] sinopse do proximo episodio %s guardada\n", extras[k].imdb);
+      }
+      SDL_Delay(HSIN_PAUSA_MS);
+    }
     for (k = 0; k < n; k++) {
       // Copia sob a trava do catalogo: este fio nao vira quadro, entao um
       // ponteiro de cat_item() aqui pode apontar para bloco ja liberado
@@ -7076,6 +7140,28 @@ static void *fioSinopseHero(void *u) {
     pthread_mutex_unlock(&hsTrava);
     return NULL;
   }
+}
+
+void desc_sinopse_ep_extra(const CatItem *v, int n) {
+  pthread_t t;
+  int i, w = 0;
+  if (!v || n < 1) return;
+  pthread_mutex_lock(&hsTrava);
+  for (i = 0; i < n && w < HS_EXTRA; i++) {
+    pthread_mutex_unlock(&hsTrava);
+    int precisa = precisaSinopseEp(&v[i]);
+    pthread_mutex_lock(&hsTrava);
+    if (precisa) hsExtra[w++] = v[i];
+  }
+  if (!w) { pthread_mutex_unlock(&hsTrava); return; }
+  hsNExtra = w;
+  hsSessao = nv_perfil_sessao_ler();
+  if (hsVivo) { hsDeNovo = 1; pthread_mutex_unlock(&hsTrava); return; }
+  hsVivo = 1;
+  hsNIdx = 0;
+  pthread_mutex_unlock(&hsTrava);
+  if (pthread_create(&t, NULL, fioSinopseHero, NULL) != 0) hsVivo = 0;
+  else pthread_detach(t);
 }
 
 // Pede a sinopse dos indices `idx` (o conjunto do destaque). Barata e

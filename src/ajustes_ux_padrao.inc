@@ -357,3 +357,7 @@
   0, /* KALIDORA: synopsis size on the pause panel: Normal */
   0, /* KALIDORA: synopsis size on the screensaver: Normal */
   2, /* KALIDORA: synopsis lines on the title page: 5 */
+  1, /* KALIDORA: streaming badges: Off */
+  0, /* KALIDORA: translate Trakt comments: On */
+  0, /* KALIDORA: DeepL key (action) */
+  0, /* KALIDORA: synopsis lines on the home: 3 */

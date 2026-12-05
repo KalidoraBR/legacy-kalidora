@@ -53,10 +53,32 @@ static void pedirEpisodios(int idx, const char *imdb) {
 static int luzArte = -1;
 void continuar_luz(int lum) { luzArte = lum; }
 
-void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
-  CatItem copia;
+int continuar_proximo(const CatItem *ci, CatItem *saida) {
   ProxSugestao prox;
   int idx;
+  if (!ci || !saida) return 0;
+  idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
+  if (idx >= 0 && !strcmp(ci->tipo, "series") && ci->temporada > 0 &&
+      ci->episodio > 0 && ci->progresso >= ajustes_cw_concluido()) {
+    if (cat_n_episodios(idx) <= 0) pedirEpisodios(idx, ci->imdb);
+    else if (prox_seguinte(ci, cat_episodio(idx, 0), cat_n_episodios(idx),
+                           ajustes_cw_concluido(),
+                           (long long)time(NULL) * 1000LL, &prox)) {
+      *saida = *ci;
+      saida->temporada = prox.temporada;
+      saida->episodio  = prox.episodio;
+      snprintf(saida->nomeEpisodio, sizeof saida->nomeEpisodio, "%s", prox.nome);
+      saida->sinopseEp[0] = 0;
+      saida->restanteMin = 0;
+      saida->progresso = 0;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
+  CatItem copia;
   if (!ci) return;
   // Episodio ja terminado (ajuste Percentual assistido): o card passa a
   // anunciar o PROXIMO (prox_seguinte, proximo.h). A decisao mora aqui, e nao
@@ -65,24 +87,7 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   //
   // A copia COM episodios, quando ha (cat_indice_titulo): a do card costuma
   // nao ter lista, e a do detalhe aberto antes tem.
-  idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
-  if (idx >= 0 && !strcmp(ci->tipo, "series") && ci->temporada > 0 &&
-      ci->episodio > 0 && ci->progresso >= ajustes_cw_concluido()) {
-    if (cat_n_episodios(idx) <= 0) pedirEpisodios(idx, ci->imdb);
-    else if (prox_seguinte(ci, cat_episodio(idx, 0), cat_n_episodios(idx),
-                           ajustes_cw_concluido(),
-                           (long long)time(NULL) * 1000LL, &prox)) {
-      copia = *ci;
-      copia.temporada = prox.temporada;
-      copia.episodio  = prox.episodio;
-      snprintf(copia.nomeEpisodio, sizeof copia.nomeEpisodio, "%s", prox.nome);
-      // O selo de "restam N min" e da duracao do episodio ANTERIOR e a barra e
-      // do progresso dele; nenhum dos dois descreve um episodio que nao comecou.
-      copia.restanteMin = 0;
-      copia.progresso = 0;
-      ci = &copia;
-    }
-  }
+  if (continuar_proximo(ci, &copia)) ci = &copia;
 
   {
   float esc = r.w / NV_DESTAQUE_W;

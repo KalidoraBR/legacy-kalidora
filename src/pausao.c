@@ -13,6 +13,7 @@
 #include "plrilha.h"
 #include "artehero.h"
 #include "pausacom.h"
+#include "traduz.h"
 #include "extras.h"
 #include "notasui.h"
 #include "imdbnota.h"
@@ -115,6 +116,7 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
   // Sem imdb o pedido limpa a lista: comentario de outro titulo nunca fica.
   if (podeSubir && ajustes_pausa_overlay() && ajustes_pausa_comentarios()) {
     pausacom_definir_idioma(idioma_iso(ajustes_idioma()));
+    pausacom_definir_tradutor(ajustes_traduz_criticas() ? traduz_texto : NULL);
     pausacom_pedir(imdb, temporada, episodio);
   } else if (!ajustes_pausa_comentarios()) {
     pausacom_limpar();   // desligado com o painel de pe: nada fica na tela nem na memoria

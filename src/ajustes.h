@@ -350,6 +350,9 @@ int   ajustes_hero_sinopse(void);       // heroSinopseLocal: sinopse do destaque
 int   ajustes_hero_notas(void);        // heroNotasLocal: nota do IMDb no destaque
 int   ajustes_hero_ano(void);          // heroAnoLocal: ano no destaque
 int   ajustes_hero_duracao(void);      // heroDuracaoLocal: duracao no destaque
+int   ajustes_hero_sin_linhas(void);   // KALIDORA: linhas da sinopse no destaque (3..8)
+int   ajustes_traduz_criticas(void);   // KALIDORA: criticas do Trakt traduzidas
+int   ajustes_selos_streaming(void);   // KALIDORA: selos Netflix/Prime... (desligado de fabrica)
 int   ajustes_hero_pasta_detalhes(void); // folder group, metadata and explore hint
 int   ajustes_hero_sinopse_grande(void); // Normal (22/30) ou Grande (24/32)
 int   ajustes_hero_tamanho(void);       // heroSizeLocal: 0 Normal, 1 Grande, 2 Muito grande (logo + informacoes)

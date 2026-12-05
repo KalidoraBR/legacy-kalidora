@@ -32,6 +32,20 @@ no dia a dia.
 
 ## Novidades
 
+### 2.2.0: destaque mais limpo e críticas traduzidas
+
+**Página inicial**
+- Linha do destaque mais limpa e em negrito, como no Nuvio: `T9:E14 • Gênero • Gênero • 1993-2018`.
+- O destaque fala do mesmo episódio que o cartão: terminou um episódio, ele já mostra o próximo, com "A SEGUIR" e a sinopse dele.
+- Nova opção de quantidade de linhas da sinopse da página inicial.
+- Selos de streaming (Netflix, Prime Video…) desligados de fábrica, com opção para ligar.
+
+**Continuar assistindo**
+- Ao abrir o app, a lista é conferida com o que foi assistido nesta TV, então quem fecha o app logo depois de um episódio já reabre no próximo.
+
+**Críticas do Trakt**
+- Ao pausar, as críticas em outro idioma são traduzidas para o português, de graça, pelo MyMemory. Com uma chave da DeepL API Free, a tradução fica ainda melhor. Cada tradução fica guardada na TV.
+
 ### 2.1.0: o primeiro grande pacote
 
 **Página inicial e Continuar assistindo**

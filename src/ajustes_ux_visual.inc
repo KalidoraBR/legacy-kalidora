@@ -14,6 +14,9 @@ static const char *ajVisualIcone(int op) {
     case AJ_HERO_NOTAS: return "aj_layout-dashboard";
     case AJ_HERO_ANO: return "aj_layout-dashboard";
     case AJ_HERO_DURACAO: return "aj_layout-dashboard";
+    case AJ_SELOS_STREAMING: return "aj_layout-dashboard";
+    case AJ_TRADUZ_CRITICAS: return "aj_message-square";
+    case AJ_DEEPL_CHAVE: return "aj_key-round";
     case AJ_HERO_TRANSICAO: return "aj_layout-dashboard";
     case AJ_FIL_ORDEM: return "aj_rows-3";
     case AJ_FIL_LIMITE: return "aj_rows-3";
@@ -183,7 +186,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_PLR_CODEC: return "aj_audio-lines";
     case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: return "aj_clapperboard";
     case AJ_EP_TAMANHO: return "aj_layout-dashboard";
-    case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS: return "aj_layout-dashboard";
+    case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS: return "aj_layout-dashboard";
     case AJ_HERO_SINOPSE_TAM: case AJ_HERO_TAMANHO: case AJ_HERO_PASTA_DETALHES: return "aj_layout-dashboard";
     case AJ_ESTAT_TAMANHO: return "aj_gauge";
     case AJ_ESTAT_LADO: return "aj_gauge";

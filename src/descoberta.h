@@ -338,6 +338,11 @@ void desc_sinopse_hero(const int *idx, int n);
 // Texto e arte localizados ja conhecidos (memoria + loc-texto.txt) aplicados ao
 // catalogo que veio do cache, sem rede (#213). Devolve quantos mudaram.
 int desc_localizar_catalogo_cache(void);
+void desc_cw_cache_conferir(void);
+// KALIDORA: busca (so para o cache de desc_sinopse_ep) a sinopse de episodios
+// que nao estao no catalogo, como o proximo que o Continuar anuncia. O imdb de
+// cada item deve ser a chave "tt...:T:E".
+void desc_sinopse_ep_extra(const CatItem *v, int n);   // KALIDORA: cache x progresso local
 // Esquece o texto localizado (memoria e arquivo). Logout.
 void desc_loc_apagar(void);
 // Casa o `cast` de /credits do TMDB com o elenco do item POR NOME (sem acento,

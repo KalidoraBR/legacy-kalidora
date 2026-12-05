@@ -10,5 +10,9 @@ void continuar_desenhar(const CatItem *item, GfxRect card, float raio);
 // dentro da arte (gfx_veu_card_por) antes de desenha-la.
 #define NV_CW_VEU_F 0.66f
 #define NV_CW_VEU_A 0.88f
-void continuar_luz(int lum);   // KALIDORA: chamar antes de continuar_desenhar
+void continuar_luz(int lum);
+// KALIDORA: episodio terminado -> o cartao anuncia o PROXIMO. 1 quando ha
+// proximo e `saida` e a copia que o cartao desenha (imdb continua o do item).
+// O destaque usa a mesma decisao, para os dois falarem do mesmo episodio.
+int continuar_proximo(const CatItem *ci, CatItem *saida);   // KALIDORA: chamar antes de continuar_desenhar
 #endif

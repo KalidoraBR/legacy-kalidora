@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "traduz.h"
 #include "legfontes.h"
 #include "logrede.h"
 #include "jsw.h"
@@ -729,6 +730,12 @@ typedef enum {
   // KALIDORA: tamanho da sinopse POR TELA (0 Normal, 1 Grande, 2 Muito grande)
   // e linhas da sinopse na pagina do titulo. LOCAL, append-only.
   AJ_SIN_DETALHE_TAM, AJ_SIN_PAUSA_TAM, AJ_SIN_DESCANSO_TAM, AJ_SIN_DETALHE_LINHAS,
+  // KALIDORA: selos de streaming (Netflix, Prime Video...). LOCAL, desligado de fabrica.
+  AJ_SELOS_STREAMING,
+  // KALIDORA: traducao das criticas do Trakt na pausa (MyMemory; DeepL com chave). LOCAL.
+  AJ_TRADUZ_CRITICAS, AJ_DEEPL_CHAVE,
+  // KALIDORA: linhas da sinopse na pagina inicial. LOCAL.
+  AJ_HERO_SIN_LINHAS,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1873,6 +1880,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Sinopse no vídeo pausado", V_HERO_SINOPSE, 3),
   ESC("Sinopse na tela de descanso", V_HERO_SINOPSE, 3),
   ESC("Linhas da sinopse do título", V_SIN_LINHAS, 5),
+  ESC("Selos de streaming", V_LIGA, 2),   // local: selosStreamingLocal
+  ESC("Traduzir críticas", V_LIGA, 2),    // local: traduzCriticasLocal
+  ACAO("Chave da DeepL"),
+  ESC("Linhas da sinopse da página inicial", V_SIN_LINHAS, 5),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2207,6 +2218,9 @@ static const char *CHAVE[] = {
   "heroSizeLocal",
   "heroFolderDetailsLocal",
   "sinDetalheTamLocal", "sinPausaTamLocal", "sinDescansoTamLocal", "sinDetalheLinhasLocal",
+  "selosStreamingLocal",
+  "traduzCriticasLocal", "-deeplChave",
+  "heroSinLinhasLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3123,6 +3137,7 @@ int ajustes_sin_tam_tela(int tela) {   // KALIDORA: 0 inicio, 1 titulo, 2 pausa,
   if (tela == 3 && valor[AJ_SIN_PAUSA_TAM] > v) v = valor[AJ_SIN_PAUSA_TAM];
   return v >= 1 && v <= 2 ? v : 0;
 }
+int ajustes_hero_sin_linhas(void) { static const int n[5] = { 3, 4, 5, 6, 8 }; int v = valor[AJ_HERO_SIN_LINHAS]; return n[v >= 0 && v < 5 ? v : 0]; }
 int ajustes_sin_detalhe_linhas(void) { static const int n[5] = { 3, 4, 5, 6, 8 }; int v = valor[AJ_SIN_DETALHE_LINHAS]; return n[v >= 0 && v < 5 ? v : 2]; }
 int ajustes_sinopse_tamanho(void) { int v = valor[AJ_HERO_SINOPSE_TAM]; return v >= 1 && v <= 2 ? v : 0; }   // 0 normal, 1 grande, 2 muito grande
 int ajustes_colecao_exibicao(void) {
@@ -3613,6 +3628,8 @@ int ajustes_hero_sinopse(void) { return lig(AJ_HERO_SINOPSE); }
 int ajustes_hero_notas(void)   { return lig(AJ_HERO_NOTAS); }
 int ajustes_hero_ano(void)     { return lig(AJ_HERO_ANO); }
 int ajustes_hero_duracao(void) { return lig(AJ_HERO_DURACAO); }
+int ajustes_selos_streaming(void) { return lig(AJ_SELOS_STREAMING); }
+int ajustes_traduz_criticas(void) { return lig(AJ_TRADUZ_CRITICAS); }
 int ajustes_hero_pasta_detalhes(void) { return lig(AJ_HERO_PASTA_DETALHES); }
 int ajustes_hero_cheio(void)          { return lig(AJ_HERO_CHEIO); }
 int ajustes_hero_sinopse_grande(void) { return ajustes_sinopse_tamanho() > 0 || ajustes_hero_tamanho() > 0; }
@@ -4801,6 +4818,7 @@ void ajustes_dir(const char *dir) {
   valor[AJ_TAMANHO_UI] = UI_SIZE_AUTO;
   fonteregra_carregar();
   fanartCarregar();
+  traduz_carregar();
   seekrCarregar();
   p2pCarregar();
   ppCarregar();
@@ -6036,12 +6054,13 @@ static int somenteDesteAparelho(int op) {
     // traga algo com o mesmo nome.
     case AJ_HERO_FUNDO:
     case AJ_HERO_SINOPSE_TAM:
-    case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS:
+    case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS:
     case AJ_HERO_TAMANHO:
     case AJ_HERO_PASTA_DETALHES:
     case AJ_HERO_ARTE_DIF:
     case AJ_HERO_GENERO:
     case AJ_HERO_SINOPSE: case AJ_HERO_NOTAS: case AJ_HERO_ANO: case AJ_HERO_DURACAO: /* o web nao tem */
+    case AJ_SELOS_STREAMING:
     // Fonte do trailer: o que toca depende da TV (YouTube so na Samsung; o
     // IMDb da Samsung depende do servico de recomendacoes), entao a escolha e
     // deste aparelho.
@@ -6155,6 +6174,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_PAUSA_COMENTARIOS: /* o web nao tem os comentarios do Trakt no painel de pausa */
     case AJ_PAUSA_NOTAS: /* nem as notas */
     case AJ_PAUSA_ELENCO: /* nem o elenco */
+    case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE: /* KALIDORA: desta TV */
     case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_CONTAGEM: /* idem: local desta TV */
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: /* o web nao tem a fileira de formato */
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE: /* o web nao tem o Seekr */
@@ -7213,6 +7233,7 @@ static const char *textoLeitura(int op) {
       return bufConta; }
   }
   if (op == AJ_FANART_CHAVE) return fanartMascarada();
+  if (op == AJ_DEEPL_CHAVE) return traduz_chave_deepl_mascarada();
   if (op == AJ_SEEKR_CHAVE) return seekrMascarada();
   if (op == AJ_SEEKR_TESTAR) return skTesteTexto();
   if (op == AJ_SELOS_PACOTE_ADD) return spAddTexto();
@@ -7441,6 +7462,7 @@ static int inativa(int op) {
     // Comentarios do Trakt no painel de pausa: a linha fica apagada sem o painel.
     case AJ_PAUSA_COMENTARIOS: return !lig(AJ_PAUSA_OVERLAY);
     case AJ_PAUSA_NOTAS: return !lig(AJ_PAUSA_OVERLAY);
+    case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE: return !lig(AJ_PAUSA_OVERLAY) || !lig(AJ_PAUSA_COMENTARIOS);
     case AJ_PAUSA_ELENCO: return !lig(AJ_PAUSA_OVERLAY);
     // A posicao da fileira de formato so vale com a fileira ligada.
     case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: return valor[AJ_PLR_FORMATO] == PLR_FMT_OFF;
@@ -7754,6 +7776,8 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_PLR_FORMATO_POS: return "Onde a fileira de formato aparece: embaixo do título ou no canto da tela, do lado oposto ao da hora, como era antes (Original).";
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
+    case AJ_TRADUZ_CRITICAS: return "Traduz para o idioma do app as críticas do Trakt que aparecem ao pausar. O original aparece primeiro e a tradução entra no lugar. Grátis pelo MyMemory (cerca de 5 mil letras por dia); com a chave da DeepL, usa a DeepL. Cada crítica é traduzida uma vez só e fica guardada nesta TV.";
+    case AJ_DEEPL_CHAVE: return "Opcional. Sua chave da DeepL API Free (grátis em deepl.com/pro-api, 500 mil letras por mês) deixa a tradução das críticas melhor. Fica só nesta TV e aparece mascarada. Vazio apaga.";
     case AJ_PAUSA_COMENTARIOS: return "Com o painel ao pausar ligado, comentários públicos do Trakt sobre o que você está vendo passam em rodízio. Não precisa de conta; sem comentários ou sem rede, nada aparece.";
     case AJ_PAUSA_NOTAS: return "Com o painel ao pausar ligado, mostra as notas do título (IMDb, Rotten Tomatoes, Metacritic, TMDB e outras) embaixo do ano e da duração. Num episódio, só as notas do próprio episódio. Fonte sem nota não aparece.";
     case AJ_PAUSA_ELENCO: return "Com o painel ao pausar ligado, mostra o elenco (foto, nome e papel) embaixo da sinopse. Desligado, o painel fica só com a ficha, as notas e o comentário.";
@@ -7827,6 +7851,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_HERO_NOTAS: return "Mostra ou esconde a nota do IMDb no destaque.";
     case AJ_HERO_ANO: return "Mostra ou esconde o ano no destaque.";
     case AJ_HERO_DURACAO: return "Mostra ou esconde a duração no destaque.";
+    case AJ_SELOS_STREAMING: return "Mostra ou esconde os selos de streaming (Netflix, Prime Video...) no destaque e na página do título. Desligado de fábrica.";
     case AJ_HERO_CHEIO: return "O destaque do topo ocupa a tela inteira atrás das fileiras, em vez de ficar num bloco.";
     case AJ_HERO_FUNDO: return "De onde vem a arte de fundo do destaque, da página do título e dos cards deitados: catálogo/Cinemeta, IMDb/Metahub, TMDB, Trakt, Apple TV, fanart.tv (com chave) ou Anime (Kitsu/AniList). Automático usa a do catálogo. MDBList fornece notas, não imagens.";
     case AJ_HERO_ARTE_DIF: return "Desligado: card, destaque e página do título mostram a mesma imagem. Ligado: o card fica com a arte do catálogo e o destaque usa outra foto — TMDB vira outro fundo do TMDB; em Automático, ou se a escolhida repetir o card, usa Apple TV, outro fundo do TMDB, fanart.tv, anime ou Trakt.";
@@ -7975,6 +8000,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_SIN_DETALHE_TAM: return "Tamanho da sinopse na página do título (filme ou série) e nos episódios. Para ler o texto completo, aperte OK na sinopse.";
     case AJ_SIN_PAUSA_TAM: return "Tamanho da sinopse no painel do vídeo pausado (precisa da tela de pausa ligada, em Reprodução).";
     case AJ_SIN_DESCANSO_TAM: return "Tamanho da sinopse na tela de descanso (estilo Vitrine, em Aparência). Grande mostra 2 linhas e Muito grande, 3. Se a do vídeo pausado for maior, a tela de descanso usa a dela.";
+    case AJ_HERO_SIN_LINHAS: return "Quantas linhas da sinopse aparecem no destaque da página inicial antes das reticências.";
     case AJ_SIN_DETALHE_LINHAS: return "Quantas linhas da sinopse aparecem na página do título antes das reticências. Para ler tudo, aperte OK na sinopse.";
     case AJ_TAMANHO_UI: return "Aumenta os controles do player, os painéis e os avisos. Os Ajustes têm um tamanho próprio.";
     case AJ_INTERFACE_MODO: return "Automático usa TV em aparelhos Android TV e Mobile nos demais aparelhos. TV mantém a interface do controle remoto; Mobile usa toque em retrato ou paisagem. A escolha fica salva só neste aparelho.";
@@ -8331,6 +8357,7 @@ static const char *beneficioProprio(int op) {
     case AJ_HERO_NOTAS: return "Mostra ou esconde a nota do IMDb no destaque.";
     case AJ_HERO_ANO: return "Mostra ou esconde o ano no destaque.";
     case AJ_HERO_DURACAO: return "Mostra ou esconde a duração no destaque.";
+    case AJ_SELOS_STREAMING: return "Mostra ou esconde os selos de streaming (Netflix, Prime Video...) no destaque e na página do título. Desligado de fábrica.";
     case AJ_HERO_ARTE_DIF: return "O destaque pode usar outra arte que não a do cartaz.";
     case AJ_HERO_TRAILER: return "Com o foco parado no destaque, o trailer toca no lugar da arte.";
     case AJ_FOCO_TRAILER: return "Com o foco parado num cartaz, o trailer toca no destaque.";
@@ -9980,6 +10007,13 @@ static void eventoTela(const SDL_Event *e) {
       if (a >= 0 && selospacote_da_tv(a)) { selospacote_remover(a); spResultado = -1; spEspelhar(); }
       return;
     }
+    if (focoOp == AJ_DEEPL_CHAVE) {
+      // Como o fanart: a chave NUNCA volta para o campo; vazio apaga.
+      stCampo = focoOp;
+      teclado_abrir_com("Chave da DeepL", "Chave da DeepL API Free (termina em :fx). Vazio apaga.",
+                        90, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-:", NULL);
+      return;
+    }
     if (focoOp == AJ_FANART_CHAVE) {
       // A chave NUNCA volta para o campo (a modal fica na tela e a tela vira
       // foto); confirmar vazio esquece a que estava.
@@ -10117,6 +10151,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       else if (stCampo == AJ_XTREAM_SENHA)    xtream_definir_senha(teclado_texto());
       else if (stCampo == PF_CAMPO) { if (pfDigitado(teclado_texto())) r = TECLADO_NADA; }
       else if (stCampo == AJ_FANART_CHAVE)    fanartDefinir(teclado_texto());
+      else if (stCampo == AJ_DEEPL_CHAVE)     traduz_definir_chave_deepl(teclado_texto());
       else if (stCampo == AJ_SEEKR_CHAVE)     { seekrDefinir(teclado_texto()); atomic_store_explicit(&skTeste, 0, memory_order_release); }
       else if (stCampo == AJ_SELOS_PACOTE_ADD) spAdicionar(teclado_texto());
       else if (stCampo == AJ_URL_M3U_ADD || stCampo == AJ_URL_XMLTV_ADD)
@@ -10772,6 +10807,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_QUALIDADE: case AJ_DV: case AJ_ATMOS: case AJ_LEG_LINGUA: case AJ_LEG_LINGUA2: case AJ_CACHE_SEEK: case AJ_BUFFER: case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
     case AJ_DV_MKV:
     case AJ_LEG_FORCADA:
+    case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE:
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_SIN_PAUSA_TAM:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
@@ -10796,7 +10832,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_ADDON_FUNDO: case AJ_ADDON_LOGO:
     case AJ_FIL_ORDEM: case AJ_RAIL: case AJ_RAIL_MODERNA: case AJ_MENU_TOPO: case AJ_ABAS_ESTILO:
     case AJ_RAIL_BLUR: case AJ_MIC_BUSCA: case AJ_HERO: case AJ_HERO_CATALOGOS: case AJ_HERO_GENERO:
-    case AJ_HERO_SINOPSE: case AJ_HERO_NOTAS: case AJ_HERO_ANO: case AJ_HERO_DURACAO:
+    case AJ_HERO_SINOPSE: case AJ_HERO_NOTAS: case AJ_HERO_ANO: case AJ_HERO_DURACAO: case AJ_SELOS_STREAMING:
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: case AJ_DESCOBRIR: case AJ_ROTULOS:
     case AJ_NOME_ADDON: case AJ_SUFIXO_TIPO: case AJ_OCULTAR_NLANC: case AJ_MURAL_TITULOS:
     case AJ_NOTAS_HOME: case AJ_GRAD_CLASSICO: case AJ_SELO_VISTO: case AJ_OCULTAR_FILMES_VISTOS: case AJ_BIB_HOME: case AJ_TITULO_FIL:
@@ -10805,7 +10841,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_BLUR_PROX:
     case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM:
       return AJPV_CONTINUAR;
-    case AJ_EP_TAMANHO: case AJ_SIN_DETALHE_TAM: case AJ_SIN_DETALHE_LINHAS:
+    case AJ_EP_TAMANHO: case AJ_SIN_DETALHE_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:
     case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM:
     case AJ_DET_DATA_CHEIA: case AJ_DET_VEU: case AJ_DET_TRAILER_AUTO:

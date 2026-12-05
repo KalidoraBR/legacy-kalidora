@@ -74,6 +74,7 @@ uint64_t badges_detectar(const char *metadata) {
 uint64_t badges_bit(const char *id){return bit(id);}
 uint64_t badges_provedor(const char *name){
   static uint64_t dePartida;
+  if(!ajustes_selos_streaming())return 0;   // KALIDORA: desligado de fabrica
   if(!dePartida){uint64_t b=bit("p-netflix");dePartida=~UINT64_C(0)<<__builtin_ctzll(b);}
   return badges_detectar(name)&dePartida;
 }

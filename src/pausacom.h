@@ -37,6 +37,12 @@ void pausacom_definir_idioma(const char *iso);
 
 void pausacom_limpar(void);
 
+// KALIDORA: tradutor das criticas (traduz.h). Depois que a lista aparece, o fio
+// troca, uma a uma, as que nao estao no idioma da interface. NULL desliga.
+typedef int (*PcTradutor)(const char *src, const char *de, const char *para,
+                          char *dst, size_t n);
+void pausacom_definir_tradutor(PcTradutor f);
+
 // para teste
 
 // Le o corpo de /comments/likes e devolve quantos comentarios valem (no maximo

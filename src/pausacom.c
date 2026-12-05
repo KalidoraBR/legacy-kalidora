@@ -43,6 +43,7 @@ static int mudou, fioVivo;
 static unsigned long geracao;
 static pthread_t fio;
 static char isoPref[4];   // idioma da interface; "" = sem preferencia
+static PcTradutor tradutor;  // KALIDORA: NULL = criticas no original
 
 // ESTAVEL: os do idioma da interface primeiro; dentro de cada grupo segue a
 // ordem de curtidas que o Trakt deu.
@@ -231,6 +232,31 @@ static char *pedirCorpo(const Pedido *p, int *semChave) {
 
 // --- FIO ---------------------------------------------------------------------
 
+// KALIDORA: o original aparece primeiro; a traducao entra no lugar quando
+// chega. Troca de chave (geracao) ou pedido novo no meio interrompe.
+static void traduzirLista(unsigned long g, int n) {
+  for (int i = 0; i < n; i++) {
+    PcComentario c;
+    PcTradutor f;
+    char iso[4], out[PC_BRUTO], linha[PC_TEXTO];
+    pthread_mutex_lock(&trava);
+    f = tradutor;
+    if (!f || g != geracao || mudou || i >= nItens || !isoPref[0]) { pthread_mutex_unlock(&trava); return; }
+    c = itens[i];
+    memcpy(iso, isoPref, sizeof iso);
+    pthread_mutex_unlock(&trava);
+    if (c.lingua[0] && !strncmp(c.lingua, iso, 2)) continue;
+    if (!f(c.texto, c.lingua, iso, out, sizeof out)) continue;
+    if (linhaUnica(out, linha, sizeof linha) < 1) continue;
+    pthread_mutex_lock(&trava);
+    if (g == geracao && i < nItens && !strcmp(itens[i].texto, c.texto)) {
+      memcpy(itens[i].texto, linha, sizeof linha);
+      snprintf(itens[i].lingua, sizeof itens[i].lingua, "%s", iso);
+    }
+    pthread_mutex_unlock(&trava);
+  }
+}
+
 // Um pedido por vez. Enquanto o fio busca, uma troca de chave so marca
 // `mudou`; o laco pega a chave nova quando o pedido atual termina. Resultado
 // de chave antiga e descartado pela geracao.
@@ -274,6 +300,7 @@ static void *buscar(void *arg) {
       nItens = n;
     }
     pthread_mutex_unlock(&trava);
+    traduzirLista(g, n);
   }
 }
 
@@ -322,6 +349,12 @@ void pausacom_pedir(const char *imdb, int temporada, int episodio) {
   tentativas = 0;
   ultimaFalha = 0;
   if (!arrancarLocked()) pedido.chave[0] = 0;   // tenta de novo no proximo quadro
+  pthread_mutex_unlock(&trava);
+}
+
+void pausacom_definir_tradutor(PcTradutor f) {
+  pthread_mutex_lock(&trava);
+  tradutor = f;
   pthread_mutex_unlock(&trava);
 }
 

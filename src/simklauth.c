@@ -184,6 +184,31 @@ void simklauth_desconectar(void) {
   zerarEstado();
   dados_gravar(arq(perfil).s, "!");
   pthread_mutex_unlock(&trava);
+  // KALIDORA: desvincular tambem tira da conta (credential_json null apaga).
+  credfio_iniciar("simkl", "null");
+}
+
+// KALIDORA: vinculo que veio da conta (sync_pull_provider_credentials).
+// Vinculo local deste perfil ganha; "!" (desconectado nesta TV) tambem.
+// Devolve 1 quando ligou o Simkl com o token da conta.
+int simklauth_definir_da_conta(const char *tk) {
+  int ligou = 0;
+  char *salvo;
+  if (!tk || !*tk || strlen(tk) >= sizeof token) return 0;
+  pthread_mutex_lock(&trava);
+  salvo = dados_ler(arq(perfil).s);
+  if (!(salvo && !strcmp(salvo, "!")) && !token[0] &&
+      estado != SMK_PEDINDO && estado != SMK_AGUARDANDO) {
+    credGeracao++;
+    snprintf(token, sizeof token, "%s", tk);
+    estado = SMK_LIGADO;
+    gravar();
+    ligou = 1;
+  }
+  free(salvo);
+  pthread_mutex_unlock(&trava);
+  if (ligou) { printf("[simkl] vinculo trazido da conta (perfil %d)\n", perfil); fflush(stdout); }
+  return ligou;
 }
 
 void simklauth_esquecer(void) {

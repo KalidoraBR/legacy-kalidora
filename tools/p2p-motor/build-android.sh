@@ -20,11 +20,12 @@ mkdir -p "$W"
 nv_p2p_fonte "$W/nuvio-engine"
 E="$W/nuvio-engine"
 
-sed -e 's/^abis=(.*/abis=(armeabi-v7a arm64-v8a)/' -e 's/^targets=(.*/targets=(android-arm android-arm64)/' \
+sed -e "s/^abis=(.*/abis=(${NUVIO_ABIS:-armeabi-v7a arm64-v8a})/" -e "s/^targets=(.*/targets=($(for a in ${NUVIO_ABIS:-armeabi-v7a arm64-v8a}; do [ $a = arm64-v8a ] && printf 'android-arm64 ' || printf 'android-arm '; done))/" \
   "$E/scripts/build-android-openssl.sh" > "$W/openssl-android.sh"
 bash "$W/openssl-android.sh" "$NDK" "$W/openssl" >/dev/null
 
-for abi in arm64-v8a armeabi-v7a; do
+# KALIDORA: NUVIO_ABIS="armeabi-v7a" compila so as ABIs pedidas.
+for abi in ${NUVIO_ABIS:-arm64-v8a armeabi-v7a}; do
   B="$W/build-$abi"; OS="$W/openssl/install/$abi"
   # -fexperimental-library: o motor usa std::jthread/stop_token, que no libc++
   # do NDK 27 (o do APK) ainda e experimental; o nuvio-engine fixa o NDK 29.

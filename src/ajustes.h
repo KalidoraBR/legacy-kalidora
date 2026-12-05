@@ -273,7 +273,8 @@ int  ajustes_addons_do_principal(void);
 void ajustes_definir_vidro(int ligado);
 // P2P EXPERIMENTAL (p2p.h). Desligado de fabrica. O endereco (o servidor de
 // streaming do Stremio na rede local) e por aparelho, em p2p.txt.
-int  ajustes_jellyfin_ligado(void);   // F11: personal servers on AND strict HTTP here
+int  ajustes_jellyfin_ligado(void);
+void ajustes_definir_jellyfin_ligado(int ligado);   // KALIDORA   // F11: personal servers on AND strict HTTP here
 int  ajustes_p2p_ligado(void);
 void ajustes_definir_p2p_ligado(int ligado);
 // Endereco ja normalizado ("http://192.168.1.5:11470"); "" quando nao ha.
@@ -546,6 +547,8 @@ int   ajustes_relogio_12h(void);   // 1 = 12 h com AM/PM (relogio.h)
 // Local interface factor: 0.8..1.5, or automatic from physical panel size.
 // #477: synopsis typography follows the local Synopsis size (Normal/Grande).
 int ajustes_sinopse_tamanho(void);
+int ajustes_sin_tam_tela(int tela);   // KALIDORA: 0 inicio, 1 titulo, 2 pausa, 3 descanso
+int ajustes_sin_detalhe_linhas(void);
 // #362: default for collections without an explicit view, active local profile.
 // Main UI thread: validated VtLayout ID (vertudo.h); 0 keeps automatic behavior.
 int ajustes_colecao_exibicao(void);

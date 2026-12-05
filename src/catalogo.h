@@ -101,6 +101,7 @@ typedef struct {
   int  tvdbEp;
   int  restanteMin;
   char nomeEpisodio[120]; // titulo do episodio em andamento, nunca nome do arquivo
+  char sinopseEp[420];    // KALIDORA: sinopse desse episodio (destaque da home)
   // Temporadas que a serie tem, na ordem. Sai do campo `videos` do Cinemeta,
   // buscado quando o titulo abre. 0 = ainda nao se sabe (ou e filme), e as
   // abas caem no padrao de 3 que existia fixo.
@@ -539,6 +540,7 @@ void cat_atualizar_item_sem_abas(int indice, const CatItem *novo);
 int  cat_copiar_item(int indice, CatItem *saida);
 // So a sinopse (e o titulo, se vazio) de `indice`, se ele ainda e `imdb` e
 // ainda nao tem sinopse. Nao toca em mais nada. 1 = escreveu.
+int  cat_completar_sinopse_ep(int indice, const char *imdb, const char *sinopseEp);
 int  cat_completar_sinopse(int indice, const char *imdb, const char *sinopse,
                            const char *titulo);
 // Logo, ano, nota e elenco primarios, apenas onde faltam; revalida id+tipo.

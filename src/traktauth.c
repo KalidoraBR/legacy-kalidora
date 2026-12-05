@@ -41,7 +41,9 @@
 // Quantos perfis o logout varre. Mesmo teto de fontepref/buscasrec (o dobro
 // de CONTA_PERFIL_MAX): dados_apagar em arquivo que nao existe custa nada.
 #define TRA_PERFIS 16
-#define TRA_BASE "https://api.trakt.tv"
+// Fork Kalidora: o login (OAuth) do Trakt mudou para auth.trakt.tv -- autorizar,
+// token, renovar, revogar e o fluxo por codigo da TV (docs/authentication-oauth).
+#define TRA_BASE "https://auth.trakt.tv"
 // Quando o Trakt nao manda `interval`, 5s e o que a documentacao dele sugere.
 #define TRA_POLL_PADRAO 5000u
 
@@ -377,7 +379,10 @@ static void *fioPedir(void *u) {
   unsigned novoPoll = 0, novoLimite = 600000u;
   (void)u;
 
-  if (!nuvem_trakt_cliente()[0] || !nuvem_trakt_segredo()[0]) {
+  // Fork Kalidora: os apps novos do Trakt (PKCE) nao recebem Client Secret, e o
+  // fluxo por codigo funciona so com o Client ID (medido em 05/12/2026). So o
+  // Client ID e obrigatorio; o segredo vai quando existe (apps antigos).
+  if (!nuvem_trakt_cliente()[0]) {
     // Caso de COMPILACAO, nao do usuario: o pacote saiu sem as chaves do
     // aplicativo. Dizer isso evita a pessoa tentar de novo para sempre.
     pthread_mutex_lock(&trava);
@@ -456,7 +461,7 @@ static void *fioPoll(void *u) {
   jsw_obj_ini(&w);
   jsw_cs(&w, "code", deviceCodeFio);
   jsw_cs(&w, "client_id", nuvem_trakt_cliente());
-  jsw_cs(&w, "client_secret", nuvem_trakt_segredo());
+  if (nuvem_trakt_segredo()[0]) jsw_cs(&w, "client_secret", nuvem_trakt_segredo());
   jsw_obj_fim(&w);
   r = postar("/oauth/device/token", jsw_texto_final(&w), &st, &retry);
   jsw_livre(&w);
@@ -581,7 +586,7 @@ static void *fioRenovar(void *u) {
   jsw_obj_ini(&w);
   jsw_cs(&w, "refresh_token", refreshFio);
   jsw_cs(&w, "client_id", nuvem_trakt_cliente());
-  jsw_cs(&w, "client_secret", nuvem_trakt_segredo());
+  if (nuvem_trakt_segredo()[0]) jsw_cs(&w, "client_secret", nuvem_trakt_segredo());
   jsw_cs(&w, "redirect_uri", "urn:ietf:wg:oauth:2.0:oob");
   jsw_cs(&w, "grant_type", "refresh_token");
   jsw_obj_fim(&w);

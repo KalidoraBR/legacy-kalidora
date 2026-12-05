@@ -1453,6 +1453,7 @@ static void apontarEpisodio(int indice, int temporada, int episodio) {
   if (!(temporada >= 0 && episodio > 0)) return;
   if (itens[indice].temporada != temporada || itens[indice].episodio != episodio) {
     itens[indice].nomeEpisodio[0] = 0;
+    itens[indice].sinopseEp[0] = 0;
     itens[indice].tvdbEp = 0;
   }
   itens[indice].temporada = temporada;
@@ -1462,6 +1463,7 @@ static void apontarEpisodio(int indice, int temporada, int episodio) {
     const CatEp *ep = cat_episodio(indice, e);
     if (ep && ep->temporada == temporada && ep->episodio == episodio) {
       snprintf(itens[indice].nomeEpisodio, sizeof itens[indice].nomeEpisodio, "%s", ep->nome);
+      if (ep->sinopse[0]) snprintf(itens[indice].sinopseEp, sizeof itens[indice].sinopseEp, "%s", ep->sinopse);
       break;
     }
   }
@@ -1535,6 +1537,7 @@ static void apontarEm(CatItem *v, int i, int temporada, int episodio) {
   if (!(temporada >= 0 && episodio > 0)) return;
   if (v[i].temporada != temporada || v[i].episodio != episodio) {
     v[i].nomeEpisodio[0] = 0;
+    v[i].sinopseEp[0] = 0;
     v[i].tvdbEp = 0;
   }
   v[i].temporada = temporada;
@@ -2233,6 +2236,23 @@ int cat_completar_sinopse(int i, const char *imdb, const char *sinopse,
     snprintf(itens[i].sinopse, sizeof itens[i].sinopse, "%s", sinopse);
     if (!itens[i].titulo[0] && titulo && titulo[0])
       snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s", titulo);
+    mudou();
+    ok = 1;
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+
+// KALIDORA: so a sinopse do EPISODIO do item (destaque de Continuar
+// assistindo). O imdb carrega ":T:E", entao a identidade ja e do episodio.
+int cat_completar_sinopse_ep(int i, const char *imdb, const char *sinopseEp) {
+  char id[sizeof itens->imdb];
+  int ok = 0;
+  if (!imdb || !imdb[0] || !sinopseEp || !sinopseEp[0]) return 0;
+  snprintf(id, sizeof id, "%s", imdb);
+  catTravar();
+  if (itens && i >= 0 && i < n && !strcmp(itens[i].imdb, id) && !itens[i].sinopseEp[0]) {
+    snprintf(itens[i].sinopseEp, sizeof itens[i].sinopseEp, "%s", sinopseEp);
     mudou();
     ok = 1;
   }

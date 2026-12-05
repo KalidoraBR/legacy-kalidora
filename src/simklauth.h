@@ -73,5 +73,7 @@ int simklauth_invalidar_se(unsigned long long cred);
 // quem chama esquece as caches de simkl.c e remonta a home.
 int  simklauth_carregar_perfil(int perfil);
 int  simklauth_trocar_perfil(int perfil);
+// KALIDORA: token do Simkl guardado na conta; 1 quando ligou o vinculo.
+int  simklauth_definir_da_conta(const char *tk);
 
 #endif

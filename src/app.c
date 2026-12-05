@@ -856,6 +856,16 @@ static int iniciarPoliticaFonte(int preferida, int manual) {
 #include "partes.h"
 #include "logrede.h"
 #include <stdio.h>
+// KALIDORA (05/12/2026): sem tutorial, guias de novidades nem cartoes de
+// apresentacao depois do login. 0 volta ao comportamento do Nuvio Legacy.
+#ifndef NV_SEM_APRESENTACOES
+#define NV_SEM_APRESENTACOES 1
+#endif
+#if NV_SEM_APRESENTACOES
+#define KALI_PV(x) ((void)0)
+#else
+#define KALI_PV(x) (x)
+#endif
 
 static Tela tela = TELA_HOME;
 #ifdef NV_LINUX_DESKTOP
@@ -4230,6 +4240,12 @@ static int relogioPedidoPagina(void) {
 }
 
 void app_evento(const SDL_Event *e) {
+  // KALIDORA: o retrato da home sai com o Continuar assistindo atual.
+  if (e->type == SDL_APP_WILLENTERBACKGROUND || e->type == SDL_APP_TERMINATING || e->type == SDL_QUIT) {
+    static Uint32 ultimo;
+    Uint32 agora = SDL_GetTicks();
+    if (!ultimo || agora - ultimo > 5000u) { ultimo = agora; desc_gravar_cache_agora(); }
+  }
   if (musicaui_aberta()) {
     if (e->type == SDL_APP_WILLENTERBACKGROUND || e->type == SDL_APP_TERMINATING || e->type == SDL_QUIT)
       musicaui_fechar();
@@ -5135,12 +5151,12 @@ void app_atualizar(float dt, Uint32 agora) {
   // grava as marcas da 2.0.1 e da 2.0.2, que entao nao abrem nunca mais. A
   // condicao (Home pronta, sem player nem pagina do titulo) mora nele, onde o
   // teste a exercita.
-  novcartao_decidir(tela == TELA_HOME && homePronta, player_aberto(), detail_aberto());
+  KALI_PV(novcartao_decidir(tela == TELA_HOME && homePronta, player_aberto(), detail_aberto()));
   if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto()) {
     // A 2.0.2 antes da 2.0.1: ela substitui o cartao da 2.0.1.
-    novidades202_primeira_vez();
-    novidades201_primeira_vez();
-    novidades20_primeira_vez();
+    KALI_PV(novidades202_primeira_vez());
+    KALI_PV(novidades201_primeira_vez());
+    KALI_PV(novidades20_primeira_vez());
   }
   if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !dicascontrole_ocupado()) {
     // Esta e a primeira explicacao da versao: aparece antes dos demais
@@ -5149,17 +5165,17 @@ void app_atualizar(float dt, Uint32 agora) {
     // Com o cartao da 1.4.2 ainda por vir, a apresentacao espera: ele mesmo
     // convida para o diagnostico e, ao fechar, dispensa a apresentacao nesta
     // sessao (novidades142.c) — dois avisos seguidos sobre a mesma coisa.
-    if (!novidades142_pendente()) diagnostico_intro_primeira_vez();
+    if (!novidades142_pendente()) KALI_PV(diagnostico_intro_primeira_vez());
     if (!diagnostico_intro_aberto()) {
-    registro_aviso_primeira_vez();
+    KALI_PV(registro_aviso_primeira_vez());
     // Mesmo lugar e mesma razao: o explicador de "Salvos" fala de uma tecla do
     // controle, e ensinar tecla enquanto a pessoa enquadra um QR no celular nao
     // ensina nada. Ele tambem espera o cartao do log sair — dois cartoes de
     // primeira vez ao mesmo tempo seria um em cima do outro.
-    if (!registro_aberto()) sintro_primeira_vez();
+    if (!registro_aberto()) KALI_PV(sintro_primeira_vez());
     // O cartao do Guia de TV espera o de Salvos sair — dois cartoes de
     // primeira vez ao mesmo tempo seria um em cima do outro.
-    if (!registro_aberto() && !sintro_aberto()) novidades_primeira_vez();
+    if (!registro_aberto() && !sintro_aberto()) KALI_PV(novidades_primeira_vez());
     // O CARTAO DA 1.1 VEM DEPOIS DO DO GUIA, e nao antes: quem instala esta
     // versao vindo de uma anterior a do Guia recebe os dois, e o do Guia fala
     // de um recurso que a 1.1 pressupoe (o botao AZUL abrindo o guia aparece na
@@ -5172,52 +5188,52 @@ void app_atualizar(float dt, Uint32 agora) {
     // o que acontece sem o Homebrew Channel.
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !pipintro_aberto())
-      novidades11_primeira_vez();
+      KALI_PV(novidades11_primeira_vez());
     // O cartao da 1.2 so depois do da 1.1: quem nunca viu nenhum ve na ordem
     // em que as coisas chegaram, e quem ja viu o da 1.1 ve so o da 1.2.
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !pipintro_aberto())
-      novidades12_primeira_vez();
+      KALI_PV(novidades12_primeira_vez());
     // O da 1.3 depois do da 1.2, pela mesma razao.
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !pipintro_aberto())
-      novidades13_primeira_vez();
+      KALI_PV(novidades13_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !pipintro_aberto())
-      novidades131_primeira_vez();
+      KALI_PV(novidades131_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !pipintro_aberto())
-      novidades132_primeira_vez();
+      KALI_PV(novidades132_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() && !pipintro_aberto())
-      novidades133_primeira_vez();
+      KALI_PV(novidades133_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() &&
         !novidades134_aberto() && !pipintro_aberto())
-      novidades134_primeira_vez();
+      KALI_PV(novidades134_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() &&
         !novidades134_aberto() && !novidades139_aberto() && !pipintro_aberto())
-      novidades139_primeira_vez();
+      KALI_PV(novidades139_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() &&
         !novidades134_aberto() && !novidades139_aberto() && !novidades142_aberto() &&
         !pipintro_aberto())
-      novidades142_primeira_vez();
+      KALI_PV(novidades142_primeira_vez());
     // O da 1.4.8 depois do da 1.4.2: na ordem em que as coisas chegaram.
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() &&
         !novidades134_aberto() && !novidades139_aberto() && !novidades142_aberto() &&
         !novidades148_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !pipintro_aberto())
-      novidades148_primeira_vez();
+      KALI_PV(novidades148_primeira_vez());
     // A 1.7 no lugar da 1.6.0 (a 1.6.6 nunca saiu; como a 1.6.0 tomou o da
     // 1.5.2): uma apresentacao por aparelho, depois da cor viva. Quem nao viu
     // a da 1.6.0 nao a recebe mais; a desta versao cobre.
@@ -5226,18 +5242,18 @@ void app_atualizar(float dt, Uint32 agora) {
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() &&
         !novidades134_aberto() && !novidades139_aberto() && !novidades142_aberto() &&
         !novidades148_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !pipintro_aberto())
-      novidades170_primeira_vez();
+      KALI_PV(novidades170_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() &&
         !novidades134_aberto() && !novidades139_aberto() && !novidades142_aberto() && !novidades148_aberto() && !novidades170_aberto() && !novidades180_aberto() &&
         !novidades1312_aberto() && !pipintro_aberto())
-      novidades1312_primeira_vez();
+      KALI_PV(novidades1312_primeira_vez());
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() &&
         !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() &&
         !novidades134_aberto() && !novidades139_aberto() && !novidades1312_aberto() && !novidades142_aberto() && !novidades148_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !telemetria_aberto() && !pipintro_aberto())
-      telemetria_primeira_vez();
+      KALI_PV(telemetria_primeira_vez());
     // AVISO DE VERSAO NOVA: a consulta ao GitHub so parte quando a home esta
     // de pe (nao disputa a rede com o catalogo), e o cartao so abre quando
     // nenhum outro cartao de primeira vez esta aberto. Chamada a cada quadro:
@@ -5266,7 +5282,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (!registro_aberto() && !sintro_aberto() && !novidades_aberto() &&
         !novidades11_aberto() && !novidades12_aberto() && !novidades13_aberto() && !novidades131_aberto() && !novidades132_aberto() && !novidades133_aberto() && !novidades134_aberto() && !novidades139_aberto() && !novidades1312_aberto() && !novidades142_aberto() && !novidades148_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !telemetria_aberto() && !pipintro_aberto() && !atualizacao_aberta() &&
         !recomenda_aberta())
-      recintro_primeira_vez();
+      KALI_PV(recintro_primeira_vez());
     // LEMBRETE VENCIDO: o unico aviso que esta TV consegue dar. Ultimo da fila
     // pela mesma razao de todos os outros — dois cartoes juntos seria um por
     // cima do outro —, e sem consulta de rede nenhuma: o que ele mostra ja
@@ -6912,7 +6928,7 @@ void app_atualizar(float dt, Uint32 agora) {
   novidades201_atualizar(dt, agora);
   novidades202_atualizar(dt, agora);
   novcartao_atualizar(dt, agora);
-  dicascontrole_home_livre(app_home_recebe_teclas(), dt);
+  KALI_PV(dicascontrole_home_livre(app_home_recebe_teclas(), dt));
   dicascontrole_atualizar(dt, agora);
   telemetria_atualizar(dt, agora);
   recintro_atualizar(dt, agora);

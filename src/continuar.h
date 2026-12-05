@@ -10,4 +10,5 @@ void continuar_desenhar(const CatItem *item, GfxRect card, float raio);
 // dentro da arte (gfx_veu_card_por) antes de desenha-la.
 #define NV_CW_VEU_F 0.66f
 #define NV_CW_VEU_A 0.88f
+void continuar_luz(int lum);   // KALIDORA: chamar antes de continuar_desenhar
 #endif

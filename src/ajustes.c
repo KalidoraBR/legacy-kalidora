@@ -75,6 +75,7 @@
 #include "botoes.h"
 #include "ponteiro.h"
 #include "addonsui.h"
+#include "addonconta.h"
 #include "pluginsui.h"
 #include <math.h>
 #include <time.h>
@@ -725,6 +726,9 @@ typedef enum {
   // Hero logo and information size (0 Normal, 1 Grande, 2 Muito grande). LOCAL, append-only.
   AJ_HERO_TAMANHO,
   AJ_HERO_PASTA_DETALHES, // Device-local folder hero details, append-only; on by default.
+  // KALIDORA: tamanho da sinopse POR TELA (0 Normal, 1 Grande, 2 Muito grande)
+  // e linhas da sinopse na pagina do titulo. LOCAL, append-only.
+  AJ_SIN_DETALHE_TAM, AJ_SIN_PAUSA_TAM, AJ_SIN_DESCANSO_TAM, AJ_SIN_DETALHE_LINHAS,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1081,7 +1085,8 @@ static const char *V_NOTAS[]     = { "Mostrar", "Ocultar" };
 // O INDICE e o gravado ("heroFundoLocal N"): ordem e contrato (ARTEHERO_*).
 // 23/09/2026: Apple TV, fanart.tv e Anime entraram NO FIM (5, 6, 7), pelo
 // mesmo contrato — quem ja tinha 1..4 gravado continua lendo a mesma fonte.
-static const char *V_HERO_SINOPSE[] = { "Normal", "Grande" };
+static const char *V_SIN_LINHAS[] = { "3", "4", "5", "6", "8" };
+static const char *V_HERO_SINOPSE[] = { "Normal", "Grande", "Muito grande" };   // KALIDORA: +"Muito grande" (150%)
 static const char *V_HERO_TAMANHO[] = { "Normal", "Grande", "Muito grande" };
 static const char *V_HERO_FONTE[] = {
   "Automático", "Catálogo / Cinemeta", "IMDb / Metahub", "TMDB", "Trakt",
@@ -1759,7 +1764,7 @@ static const Opcao OPCOES[AJ_N] = {
   // uma recomendação de filme. ACAO porque é um endereço, não uma escolha.
   ACAO("Endereço da curadoria"),
   ESC("Fundo da tela de abertura", V_ABERTURA_FUNDO, 3),   // local: aberturaFundoLocal (#508)
-  ESC("Tamanho da sinopse", V_HERO_SINOPSE, 2),
+  ESC("Tamanho da sinopse", V_HERO_SINOPSE, 3),
   ESC("Tamanho dos cards de episódio", V_EP_TAMANHO, 3), // local: epTamanhoLocal (#205)
   ESC("Pré-carregar vídeo", V_LIGA, 2),
 
@@ -1863,6 +1868,11 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Suavizar degradês", V_DEGRADES, 3),
   ESC("Tamanho do destaque", V_HERO_TAMANHO, 3),       // local: heroSizeLocal
   ESC("Mostrar detalhes da pasta no destaque", V_LIGA, 2),
+  // KALIDORA: sinopse por tela.
+  ESC("Sinopse na página do título", V_HERO_SINOPSE, 3),
+  ESC("Sinopse no vídeo pausado", V_HERO_SINOPSE, 3),
+  ESC("Sinopse na tela de descanso", V_HERO_SINOPSE, 3),
+  ESC("Linhas da sinopse do título", V_SIN_LINHAS, 5),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2196,6 +2206,7 @@ static const char *CHAVE[] = {
   "suavizarDegradesLocal",
   "heroSizeLocal",
   "heroFolderDetailsLocal",
+  "sinDetalheTamLocal", "sinPausaTamLocal", "sinDescansoTamLocal", "sinDetalheLinhasLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3104,7 +3115,16 @@ static float tamanhoUiAutomatico(void) {
   }
   return factor;
 }
-int ajustes_sinopse_tamanho(void) { return valor[AJ_HERO_SINOPSE_TAM] == 1; }
+int ajustes_sin_tam_tela(int tela) {   // KALIDORA: 0 inicio, 1 titulo, 2 pausa, 3 descanso
+  static const int op[4] = { AJ_HERO_SINOPSE_TAM, AJ_SIN_DETALHE_TAM, AJ_SIN_PAUSA_TAM, AJ_SIN_DESCANSO_TAM };
+  int v = valor[op[tela >= 0 && tela < 4 ? tela : 0]];
+  // A tela de descanso aparece por cima do video pausado, com os mesmos
+  // destaques: acompanha o tamanho do pausado quando ele e maior.
+  if (tela == 3 && valor[AJ_SIN_PAUSA_TAM] > v) v = valor[AJ_SIN_PAUSA_TAM];
+  return v >= 1 && v <= 2 ? v : 0;
+}
+int ajustes_sin_detalhe_linhas(void) { static const int n[5] = { 3, 4, 5, 6, 8 }; int v = valor[AJ_SIN_DETALHE_LINHAS]; return n[v >= 0 && v < 5 ? v : 2]; }
+int ajustes_sinopse_tamanho(void) { int v = valor[AJ_HERO_SINOPSE_TAM]; return v >= 1 && v <= 2 ? v : 0; }   // 0 normal, 1 grande, 2 muito grande
 int ajustes_colecao_exibicao(void) {
   int v = valor[AJ_COLECAO_EXIBICAO];
   return v >= VT_LAY_AUTO && v < VT_LAY_N ? v : VT_LAY_AUTO;
@@ -3386,6 +3406,7 @@ void ajustes_definir_ocultar_filmes_vistos(int ligado) {
   AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
 }
 static void riscoNotar(int op, int antes);
+void ajustes_definir_jellyfin_ligado(int ligado) { int a = valor[AJ_JF_LIGADO]; valor[AJ_JF_LIGADO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); riscoNotar(AJ_JF_LIGADO, a); }
 void ajustes_definir_vidro(int ligado) { int a = valor[AJ_VIDRO]; valor[AJ_VIDRO] = ligado ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); riscoNotar(AJ_VIDRO, a); }
 #ifdef __EMSCRIPTEN__
 // .wgt: o navegador nao abre socket TCP/UDP (motor impossivel) e o P2P fica
@@ -3594,7 +3615,7 @@ int ajustes_hero_ano(void)     { return lig(AJ_HERO_ANO); }
 int ajustes_hero_duracao(void) { return lig(AJ_HERO_DURACAO); }
 int ajustes_hero_pasta_detalhes(void) { return lig(AJ_HERO_PASTA_DETALHES); }
 int ajustes_hero_cheio(void)          { return lig(AJ_HERO_CHEIO); }
-int ajustes_hero_sinopse_grande(void) { return valor[AJ_HERO_SINOPSE_TAM] == 1 || ajustes_hero_tamanho() > 0; }
+int ajustes_hero_sinopse_grande(void) { return ajustes_sinopse_tamanho() > 0 || ajustes_hero_tamanho() > 0; }
 float ajustes_hero_escala_logo(void) { static const float e[3] = { 1.0f, 1.25f, 1.5f }; return e[ajustes_hero_tamanho()]; }
 float ajustes_hero_escala_info(void) { static const float e[3] = { 1.0f, 1.15f, 1.3f }; return e[ajustes_hero_tamanho()]; }
 int ajustes_hero_tamanho(void) { int v = valor[AJ_HERO_TAMANHO]; return v >= 0 && v <= 2 ? v : 0; }
@@ -6015,6 +6036,7 @@ static int somenteDesteAparelho(int op) {
     // traga algo com o mesmo nome.
     case AJ_HERO_FUNDO:
     case AJ_HERO_SINOPSE_TAM:
+    case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS:
     case AJ_HERO_TAMANHO:
     case AJ_HERO_PASTA_DETALHES:
     case AJ_HERO_ARTE_DIF:
@@ -6160,7 +6182,7 @@ static int soNaTv(int op) {
     case AJ_MEDIDOR: case AJ_ENVIO_AUTO: case AJ_AVANCADAS: case AJ_ITENS_FILEIRA:
     case AJ_FIL_LIMITE: case AJ_FIL_ORDEM:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_PROPORCAO_PADRAO: case AJ_MANTER_VIDEO:
-    case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
+    case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE: case AJ_SIN_DESCANSO_TAM:
     case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY:
@@ -7774,7 +7796,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_LOGO_APP: return "O símbolo que o Nuvio mostra na abertura e nas telas de entrada. Novo é o play em degradê; Clássico é a TV retrô de sempre. Vale só nesta TV.";
     case AJ_ABERTURA: return "Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.";
     case AJ_FONTE_HDR: return "Preferir: fontes com HDR ou Dolby Vision vêm na frente. Indiferente: o formato não conta. Evitar: prefere SDR na mesma resolução. O Dolby Vision só entra se estiver ligado em Imagem e som; perfil 5 sem HDR10 fica atrás do HDR10, porque sai com cores erradas fora de TV Dolby Vision. Só vale para a escolha automática.";
-    case AJ_FONTE_ORDEM_ADDON: return "Por qualidade: as fontes vêm agrupadas por resolução, da maior para a menor, e do maior arquivo para o menor. Do addon: cada addon na ordem em que você o instalou, e as fontes de cada um na ordem em que ele mandou — para quem já ordena no AIOStreams. A escolha automática não muda.";
+    case AJ_FONTE_ORDEM_ADDON: return "Por qualidade: as fontes vêm agrupadas por resolução, da maior para a menor, e do maior arquivo para o menor. Do addon: cada addon na ordem da sua lista de Addons (mude em Addons > um addon > Subir/Descer na prioridade), e as fontes de cada um na ordem em que ele mandou — para quem já ordena no AIOStreams. A escolha automática não muda.";
     case AJ_FONTE_TEXTO: return "Do Nuvio: o nome do título em cima e os logos de qualidade embaixo. Do addon: o nome e a descrição exatamente como o addon manda — para quem já formata o texto no AIOStreams. Logo do título: a logo do título no lugar do nome escrito.";
     case AJ_FONTE_PRAZO: return "As fontes aparecem na lista assim que cada add-on responde. A escolha automática não espera o mais lento: sai quando já há uma fonte boa ou depois deste tempo. Com uma fonte escolhida antes neste título, o add-on dela é sempre esperado.";
     case AJ_FONTE_TOCAR_CONFERINDO: return "Abre o player com a primeira fonte do automático na hora em que a conferência dela começa, em vez de esperar o resultado. Se a conferência reprovar a fonte, volta a esperar e segue para a próxima, sem baixar a qualidade. Torrent e fonte que precisa ser resolvida antes seguem o caminho de sempre.";
@@ -7949,7 +7971,11 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_GPU_EFEITOS: return "Efeitos funcionam em qualquer resolução. Automático adapta; Completos mantém tudo; Leves reduz brilho e desfoque; Mínimos reduz mais.";
     case AJ_FONTE_UI: return "Altera a tipografia dos menus. A fonte das legendas é escolhida separadamente no player.";
     case AJ_HERO_TAMANHO: return "Aumenta a logo e as informações do destaque da Home: tipo, gênero, ano, duração, nota do IMDb e sinopse. Vale só nesta TV.";
-    case AJ_HERO_SINOPSE_TAM: return "Aumenta apenas as sinopses. Na página do título, abra Mais opções › Ler sinopse para ler o texto completo.";
+    case AJ_HERO_SINOPSE_TAM: return "Tamanho da sinopse na página inicial (destaque e cartões). As opções logo abaixo ajustam a página do título, o vídeo pausado e a tela de descanso.";
+    case AJ_SIN_DETALHE_TAM: return "Tamanho da sinopse na página do título (filme ou série) e nos episódios. Para ler o texto completo, aperte OK na sinopse.";
+    case AJ_SIN_PAUSA_TAM: return "Tamanho da sinopse no painel do vídeo pausado (precisa da tela de pausa ligada, em Reprodução).";
+    case AJ_SIN_DESCANSO_TAM: return "Tamanho da sinopse na tela de descanso (estilo Vitrine, em Aparência). Grande mostra 2 linhas e Muito grande, 3. Se a do vídeo pausado for maior, a tela de descanso usa a dela.";
+    case AJ_SIN_DETALHE_LINHAS: return "Quantas linhas da sinopse aparecem na página do título antes das reticências. Para ler tudo, aperte OK na sinopse.";
     case AJ_TAMANHO_UI: return "Aumenta os controles do player, os painéis e os avisos. Os Ajustes têm um tamanho próprio.";
     case AJ_INTERFACE_MODO: return "Automático usa TV em aparelhos Android TV e Mobile nos demais aparelhos. TV mantém a interface do controle remoto; Mobile usa toque em retrato ou paisagem. A escolha fica salva só neste aparelho.";
     case AJ_TAMANHO_AJUSTES: return i18n("Muda só o tamanho dos Ajustes nesta TV. O padrão é 100%.");
@@ -7973,7 +7999,7 @@ static const char *ajudaOpcaoBase(int op) {
       if (p2pmotor_disponivel())
         return "Opcional. Vazio, a TV baixa sozinha. Com o IP e a porta de um servidor de streaming do Stremio na sua rede (por exemplo 192.168.1.5:11470), quem baixa é ele e a TV só toca.";
       return "IP e porta do servidor de streaming do Stremio na sua rede, por exemplo 192.168.1.5:11470. Em Docker: docker run -p 11470:11470 stremio/server.";
-    case AJ_JF_LIGADO: return "Experimental. Mostra na Home os filmes e séries do seu servidor Jellyfin/Emby/Plex e toca por ele. O token fica só nesta TV e neste perfil; a senha nunca é guardada.";
+    case AJ_JF_LIGADO: return "Experimental. Mostra na Home os filmes e séries do seu servidor Jellyfin/Emby/Plex e toca por ele. A conexão fica salva na sua conta Nuvio e vale nos seus outros aparelhos; a senha nunca é guardada.";
     case AJ_EM_SERVIDOR: return "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://";
     case AJ_EM_ENTRAR: return "Pede usuário e senha do Emby. A senha só vai ao servidor e nunca é guardada; fica só um token nesta TV e neste perfil.";
     case AJ_EM_SAIR: return "Pede o OK duas vezes. Encerra a sessão no servidor e apaga o token desta TV.";
@@ -10746,7 +10772,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_QUALIDADE: case AJ_DV: case AJ_ATMOS: case AJ_LEG_LINGUA: case AJ_LEG_LINGUA2: case AJ_CACHE_SEEK: case AJ_BUFFER: case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
     case AJ_DV_MKV:
     case AJ_LEG_FORCADA:
-    case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO:
+    case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_SIN_PAUSA_TAM:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
     case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_SELOS_CORES: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
@@ -10779,7 +10805,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_BLUR_PROX:
     case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM:
       return AJPV_CONTINUAR;
-    case AJ_EP_TAMANHO:
+    case AJ_EP_TAMANHO: case AJ_SIN_DETALHE_TAM: case AJ_SIN_DETALHE_LINHAS:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:
     case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM:
     case AJ_DET_DATA_CHEIA: case AJ_DET_VEU: case AJ_DET_TRAILER_AUTO:
@@ -10802,7 +10828,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
     case AJ_AVANCADAS: case AJ_LOGO_APP: case AJ_ABERTURA:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_MANTER_VIDEO:
-    case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
+    case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE: case AJ_SIN_DESCANSO_TAM:
       return AJPV_INTERFACE;
     case AJ_PERFIL_ATIVO: case AJ_SYNC: case AJ_SAIR:
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
@@ -11245,7 +11271,8 @@ int ajustes_teste_quadro(const char *id) {
     uxListarDiferencas(); uxIndice = 1; focoIndice = 0; uxDifFoco = 0;
   }
   // "addons-sync": a mesma tela com o foco no botao "Sincronizar addons" (#360).
-  else if (!strcmp(id, "addons") || !strcmp(id, "addons-sync")) {
+  else if (!strcmp(id, "addons") || !strcmp(id, "addons-sync") || !strcmp(id, "addons-add") ||
+           !strcmp(id, "addons-detalhe") || !strcmp(id, "addons-remover")) {
     static const char *const NOME[8] = { "Cinemeta", "AIOStreams", "Xperience", "TMDB", "Akashi", "MDBList", "OpenSubtitles v3", "Torrentio" };
     static const char *const REC[8] = { "\"catalog\",\"meta\"", "\"catalog\",\"stream\"", "\"catalog\"", "\"catalog\",\"meta\"",
                                         "\"catalog\"", "\"catalog\"", "\"subtitles\"", "\"stream\"" };
@@ -11260,7 +11287,8 @@ int ajustes_teste_quadro(const char *id) {
         addons_manifesto_lido(k, man);
         if ((k == 4 || k == 7) && addons_ativo(k)) addons_alternar(k);
       }
-    ajQuadroAddons = strcmp(id, "addons-sync") ? 2 : addons_n() + 1;
+    ajQuadroAddons = !strcmp(id, "addons-add") ? addons_n() + 1 : strcmp(id, "addons-sync") ? 2 : addons_n() + 2;   // fork Kalidora: +1 = Adicionar addon
+    addonsui_teste_detalhe(!strcmp(id, "addons-detalhe") || !strcmp(id, "addons-remover") ? 1 : -1, !strcmp(id, "addons-remover"));
   }
   else if (!strcmp(id, "plugins")) { ajArteFundoN = 3; ajQuadroPlugins = 1; }
   else return 0;

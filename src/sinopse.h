@@ -14,6 +14,11 @@ float sinopse_bloco(TxtEstilo original, const char *texto, int r, int g, int b,
 float sinopse_bloco_corta(TxtEstilo original, const char *texto, int r, int g, int b,
                           float x, float y, float larg, float leading, float alpha, int maxLinhas);
 void sinopse_abrir(const char *titulo, const char *texto);
+// KALIDORA: em que tela a sinopse esta sendo desenhada (o tamanho vem do ajuste
+// daquela tela). SIN_NA_TELA(t, expr) troca so durante `expr`.
+enum { SIN_TELA_INICIO, SIN_TELA_TITULO, SIN_TELA_PAUSA, SIN_TELA_DESCANSO };
+int sinopse_tela(int t);
+#define SIN_NA_TELA(t, expr) __extension__ ({ int sin_ant_ = sinopse_tela(t); __typeof__(expr) sin_res_ = (expr); sinopse_tela(sin_ant_); sin_res_; })
 void sinopse_comentario(const char *autor, const char *texto, const char *data,
                         int nota, int curtidas, int respostas, int spoiler,
                         int posicao, int total);

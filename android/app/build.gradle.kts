@@ -27,12 +27,13 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "space.nuvio.nativelegacy"
+        applicationId = "space.nuvio.nativelegacy.kalidora"  // Kalidora: instala ao lado do oficial
         minSdk = 24
         targetSdk = 35
         versionCode = vx * 10000 + vy * 100 + vz
         versionName = versao
-        ndk { if (!lite) abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // KALIDORA: -Pnuvio.abis=armeabi-v7a limita as ABIs (build mais rapido).
+        ndk { if (!lite) abiFilters += ((project.findProperty("nuvio.abis") as String?)?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a")) }
         externalNativeBuild {
             cmake {
                 arguments += listOf(

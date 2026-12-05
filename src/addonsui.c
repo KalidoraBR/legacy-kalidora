@@ -12,8 +12,20 @@
 #include "sessao.h"
 #include "fontefalha.h"
 #include "streams.h"
+#include "teclado.h"
+#include "addonconta.h"
 #include <stdio.h>
 #include <string.h>
+
+// Fork Kalidora: as linhas depois dos addons (n = addons_n()):
+//   n     Adicionar addon      (teclado com a URL; grava na conta)
+//   n + 1 Sincronizar addons
+//   n + 2 TV ao vivo
+#define LIN_ADD(n)  (n)
+#define LIN_SYNC(n) ((n) + 1)
+#define LIN_LIVE(n) ((n) + 2)
+static const char *ALFA_URL =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-_?=&%#+~@!$'()*,;[]";
 
 #define LINHA_H   96.0f
 #define LINHA_GAP  8.0f
@@ -29,9 +41,20 @@ static int   foco, sair, pediuRelogio, aoVivo;
 static int   mexeu;
 static float scrollY;
 static float animFoco[128];
+// Fork Kalidora: a pagina de um addon (indice) ou -1; armado = 1o OK do remover.
+static int   detalhe = -1, armado;
+// KALIDORA: linha em foco na pagina do addon (0 subir, 1 descer, 2 remover) e
+// a base do addon que acabou de mudar de lugar, para a pagina segui-lo.
+static int   detFoco = 0;
+static char  seguirBase[512];
+
+int addonsui_detalhe(void) { return detalhe; }
+int addonsui_det_foco(void) { return detFoco; }
+int addonsui_armado(void) { return armado; }
 
 void addonsui_abrir(void) {
   aoVivo = 0; foco = 0; sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f;
+  detalhe = -1; armado = 0; detFoco = 0; seguirBase[0] = 0;
   // Sonda aqui e nao no arranque: sao N viagens de rede, e elas so interessam
   // a quem abriu esta tela. Quem ja respondeu nao e consultado de novo.
   addons_sondar_manifestos();
@@ -88,23 +111,87 @@ static void alternarAoVivo(int i) {
   }
   stream_filtro_atualizar();
 }
+// ADICIONAR ADDON (fork Kalidora): o mesmo teclado da linha "Adicionar
+// repositorio" dos Plugins. O resultado chega em addonsui_atualizar.
+static void abrirAdicionar(void) {
+  if (!sessao_logada()) {
+    ilha_avisar("addon-add", ILHA_INFO, "aj_puzzle",
+                i18n("Entre na conta Nuvio para adicionar addons."), 4000u, 0);
+    return;
+  }
+  if (addonconta_rodando()) return;
+  teclado_contexto("Addons");
+  teclado_abrir_com("Endereço do addon", "A URL do manifest.json (ou o link stremio://). Pode colar pelo celular.",
+                    TECLADO_LONGO, ALFA_URL, "https://");
+}
+
+// A PAGINA DE UM ADDON (fork Kalidora), como a de um repositorio nos Plugins:
+// uma linha so, "Remover addon", que pede o OK duas vezes.
+static void abrirDetalhe(int i) {
+  if (aoVivo || i < 0 || i >= addons_n()) return;
+  detalhe = i; armado = 0; detFoco = 0; seguirBase[0] = 0;
+}
+static void fecharDetalhe(void) {
+  int n = addons_n();
+  foco = detalhe >= 0 && detalhe < n ? detalhe : LIN_ADD(n);
+  detalhe = -1; armado = 0; seguirBase[0] = 0;
+}
+static void eventoDetalhe(SDL_Keycode k) {
+  switch (k) {
+    case SDLK_UP: if (detFoco > 0) detFoco--; else pediuRelogio = 1; armado = 0; break;
+    case SDLK_DOWN: if (detFoco < 2) detFoco++; armado = 0; break;
+    case SDLK_RETURN: case SDLK_KP_ENTER:
+      if (addonconta_rodando()) break;
+      if (detFoco < 2) {
+        const char *b = addons_base(detalhe);
+        snprintf(seguirBase, sizeof seguirBase, "%s", b ? b : "");
+        addonconta_mover(b, addons_nome(detalhe), detFoco == 0 ? -1 : 1);
+        break;
+      }
+      if (!armado) { armado = 1; break; }
+      armado = 0;
+      addonconta_remover(addons_base(detalhe), addons_nome(detalhe));
+      break;
+    case SDLK_AC_BACK: case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_LEFT:
+      fecharDetalhe();
+      break;
+    default: break;
+  }
+}
+#ifdef NV_TOUCH_UI
+void addonsui_detalhes(int i, int b) {
+  (void)b;
+  if (sair || teclado_aberto() || detalhe >= 0) return;
+  foco = i;
+  abrirDetalhe(i);
+}
+#endif
+#ifdef AJUSTES_TESTE
+void addonsui_teste_detalhe(int d, int a) { detalhe = d; armado = a; }
+#endif
+
 void addonsui_evento(const SDL_Event *e) {
   int n = addons_n();
-  int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : n + 1;
+  int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : LIN_LIVE(n);
+  if (teclado_aberto()) { teclado_evento(e); return; }
+  if (detalhe >= n) fecharDetalhe();   // a lista encolheu por fora (sync)
   if (foco > ultimo) foco = ultimo;
   pediuRelogio = 0;
   if (e->type != SDL_KEYDOWN) return;
+  if (detalhe >= 0) { eventoDetalhe(e->key.keysym.sym); return; }
   switch (e->key.keysym.sym) {
+    case SDLK_RIGHT:  if (!aoVivo && foco < n) abrirDetalhe(foco); break;
     case SDLK_UP:     if (foco > 0) foco--; else pediuRelogio = 1; break;
     case SDLK_DOWN:   if (foco < ultimo) foco++; break;
     case SDLK_RETURN: case SDLK_KP_ENTER:
       if (aoVivo) { if (foco < n) alternarAoVivo(foco); break; }
-      if (foco == n) { sincronizar(); break; }
-      if (foco == n + 1) { aoVivo = 1; foco = 0; scrollY = 0; break; }
+      if (foco == LIN_ADD(n)) { abrirAdicionar(); break; }
+      if (foco == LIN_SYNC(n)) { sincronizar(); break; }
+      if (foco == LIN_LIVE(n)) { aoVivo = 1; foco = 0; scrollY = 0; break; }
       if (n > 0) { addons_alternar(foco); mexeu = 1; }
       break;
     case SDLK_AC_BACK: case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_LEFT:
-      if (aoVivo) { aoVivo = 0; foco = n + 1; scrollY = 0; }
+      if (aoVivo) { aoVivo = 0; foco = LIN_LIVE(n); scrollY = 0; }
       else sair = 1;
       break;
     default: break;
@@ -115,8 +202,9 @@ void addonsui_evento(const SDL_Event *e) {
 // setas). O desenho mora em ajustes_ux_ilha.inc (ajSubLista).
 void addonsui_ponteiro(int i, int b) {
   (void)b;
-  int n = addons_n(), ultimo = aoVivo ? n - 1 : n + 1;
-  if (sair || i < 0 || i > ultimo || i == foco) return;
+  int n = addons_n(), ultimo = aoVivo ? n - 1 : LIN_LIVE(n);
+  if (detalhe >= 0) { if (i != 2) armado = 0; if (i >= 0 && i <= 2) detFoco = i; return; }   // pagina do addon: subir, descer, remover
+  if (sair || teclado_aberto() || i < 0 || i > ultimo || i == foco) return;
   foco = i;
 }
 int addonsui_foco(void) { return foco; }
@@ -124,7 +212,68 @@ int addonsui_foco(void) { return foco; }
 void addonsui_atualizar(float dt, Uint32 agora) {
   int i, n = addons_n();
   float alvo;
-  (void)agora;
+  if (teclado_aberto()) teclado_atualizar(dt, agora);
+  if (teclado_resultado() == TECLADO_PRONTO) addonconta_adicionar(teclado_texto());
+  // O fio terminou: avisa na ilha e, se entrou, puxa a lista da conta ja (o
+  // mesmo caminho do botao Sincronizar). O foco fica na linha "Adicionar".
+  switch (addonconta_resultado()) {
+    case ADDONCONTA_ADICIONADO: case ADDONCONTA_JA_EXISTIA: {
+      char t[220];
+      const char *nm = addonconta_nome();
+      snprintf(t, sizeof t, "%s%s%s", nm[0] ? nm : "", nm[0] ? ": " : "",
+               i18n("addon adicionado à sua conta"));
+      ilha_avisar("addon-add", ILHA_OK, "aj_puzzle", t, 4000u, 0);
+      if (!sync_manual_addons_rodando()) sync_manual_addons();
+      mexeu = 1;
+      break;
+    }
+    case ADDONCONTA_REMOVIDO: {
+      char t[220];
+      const char *nm = addonconta_nome();
+      snprintf(t, sizeof t, "%s%s%s", nm[0] ? nm : "", nm[0] ? ": " : "", i18n("addon removido da sua conta"));
+      ilha_avisar("addon-add", ILHA_OK, "aj_puzzle", t, 4000u, 0);
+      if (detalhe >= 0) fecharDetalhe();
+      if (!sync_manual_addons_rodando()) sync_manual_addons();
+      mexeu = 1;
+      break;
+    }
+    case ADDONCONTA_MOVIDO:
+      if (!sync_manual_addons_rodando()) sync_manual_addons();
+      mexeu = 1;
+      break;
+    case ADDONCONTA_NA_PONTA:
+      ilha_avisar("addon-add", ILHA_INFO, "aj_puzzle",
+                  i18n(detFoco == 0 ? "Esse addon já é o primeiro da lista." : "Esse addon já é o último da lista."), 3000u, 0);
+      seguirBase[0] = 0;
+      break;
+    case ADDONCONTA_NAO_ACHOU:
+      ilha_avisar("addon-add", ILHA_INFO, "aj_puzzle",
+                  i18n("Esse addon não está mais na sua conta. Sincronizando…"), 4000u, 0);
+      if (detalhe >= 0) fecharDetalhe();
+      if (!sync_manual_addons_rodando()) sync_manual_addons();
+      break;
+    case ADDONCONTA_URL_INVALIDA:
+      ilha_avisar("addon-add", ILHA_ERRO, "aj_puzzle", i18n("O endereço precisa começar com http ou stremio://"), 5000u, 0);
+      break;
+    case ADDONCONTA_SEM_MANIFESTO:
+      ilha_avisar("addon-add", ILHA_ERRO, "aj_puzzle", i18n("Esse endereço não respondeu como um addon. Confira o link."), 5000u, 0);
+      break;
+    case ADDONCONTA_SEM_CONTA:
+      ilha_avisar("addon-add", ILHA_INFO, "aj_puzzle", i18n("Entre na conta Nuvio para adicionar addons."), 4000u, 0);
+      break;
+    case ADDONCONTA_FALHA_SERVIDOR:
+      ilha_avisar("addon-add", ILHA_ERRO, "aj_puzzle", i18n("A conta não aceitou o addon agora. Tente de novo."), 5000u, 0);
+      break;
+    default: break;
+  }
+  // KALIDORA: a lista voltou da conta em outra ordem: a pagina segue o addon.
+  if (detalhe >= 0 && seguirBase[0]) {
+    for (i = 0; i < n; i++) {
+      const char *b = addons_base(i);
+      if (b && !strcmp(b, seguirBase)) { detalhe = i; break; }
+    }
+    if (!sync_manual_addons_rodando() && !addonconta_rodando()) seguirBase[0] = 0;
+  }
   for (i = 0; i < n && i < 128; i++)
     animFoco[i] = anim_mola(animFoco[i], i == foco ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   // Rolagem que mantem a linha focada dentro da area util, como em Ajustes.
@@ -158,8 +307,8 @@ static const char *capacidades(int i) {
 // A TELA DE ADDONS NO GLASS UI (mockup de Ajustes, quadro "addons"): o mesmo
 // arranjo de ilhas de Ajustes, desenhado por ajustes.c (que tem as pecas).
 void addonsui_desenhar(Uint32 agora) {
-  (void)agora;
   ajustes_desenhar_addons(foco);
+  if (teclado_aberto()) teclado_desenhar(agora);
 }
 
 #ifdef AJUSTES_TESTE

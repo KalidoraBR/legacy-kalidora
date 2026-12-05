@@ -1362,6 +1362,9 @@ static const char *arte_por_formato(const CatItem *item, int deitado) {
 // mostrou 404), entao a escolha e feita com tex_falhou: enquanto nao se sabe,
 // pede-se o still; quando o cache diz que ele nao vem, cai na arte do titulo,
 // uma vez e sem piscar.
+#ifndef NV_HERO_SEM_STILL
+#define NV_HERO_SEM_STILL 1
+#endif
 static const char *arte_hero_do_item(const CatItem *item) {
   int fonte = ajustes_hero_fonte();
   int diferente = ajustes_hero_arte_diferente();
@@ -1375,6 +1378,10 @@ static const char *arte_hero_do_item(const CatItem *item) {
   // "outra arte" mora em artehero_url_destaque, que o detalhe tambem usa: os
   // dois tem de concordar, senao abrir o titulo troca a foto.
   if (fonte > 0) return artehero_url_destaque(item, fonte, diferente);
+  // KALIDORA (05/12/2026): o destaque mostra SEMPRE a arte da serie (a
+  // escolhida em "Trocar arte" ou a padrao), nunca o still do episodio
+  // ampliado. Os cards de Continuar assistindo seguem com a miniatura.
+  if (NV_HERO_SEM_STILL) return artehero_url_destaque(item, 0, diferente);
   const char *ep = artehero_url_episodio(item);
   // STILL PEQUENO NAO VAI AO DESTAQUE (#85, pokazideia: "backdrop pixelado
   // em alguns titulos de Continuar assistindo"). O metahub serve o still no
@@ -3647,6 +3654,30 @@ void home_painel_aberto(int aberto) { homePainel = aberto ? 1 : 0; }
 // enquanto a URL nao resolve (catalogo chegando) tenta no maximo a cada 250 ms.
 static void heroPedirLogo(const CatItem *ci, int lay, int cheio);
 static int heroInfoItem = -1;
+// KALIDORA: nome e sinopse do episodio de TODOS os cartoes de Continuar
+// assistindo (nao so dos vizinhos do foco): sem isso o cartao de uma serie
+// que o Cinemeta nao conhece ficava sem o nome do episodio. Barato: so pede
+// quando o conjunto muda, e o fio pula quem ja tem.
+static void cwPreBuscarEps(unsigned agora) {
+  static unsigned ultimo, assinatura;
+  int lista[10], n = 0;
+  unsigned sig = 2166136261u;
+  if (agora - ultimo < 2000u) return;
+  ultimo = agora;
+  for (int fi = 0; fi < nFileiras && !n; fi++) {
+    const Fileira *f = &fileiras[fi];
+    if (f->tipo != FILEIRA_CONTINUE) continue;
+    for (int c = 0; c < f->n && n < 10; c++) {
+      int i = fileiraItemIndice(f, c);
+      if (i >= 0 && i < cat_n()) { lista[n++] = i; sig = (sig ^ (unsigned)i) * 16777619u; }
+    }
+  }
+  static unsigned enviado;
+  if (!n || (sig == assinatura && agora - enviado < 30000u)) return;
+  assinatura = sig;
+  enviado = agora;
+  desc_sinopse_hero(lista, n);
+}
 static void heroPreBuscarInfo(int indice) {
   if (indice < 0 || heroInfoItem == indice) return;
   heroInfoItem = indice;
@@ -3865,6 +3896,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // aconteceu, senao ela dispararia depois sem ninguem ter pedido.
       if (heroPendente == heroAtual) heroDesejado = -1;
     }
+    cwPreBuscarEps(agora);
     if (alvo >= 0 && agora - heroPendenteEm >= 300u)
       heroPreBuscarInfo(alvo);
     else if (focoHero && agora - heroUltTecla >= 300u)
@@ -4330,11 +4362,11 @@ static TxtEstilo heroMetaEstilo(void) {
   return t == 2 ? TXT_HERO_META_GG : t == 1 ? TXT_HERO_META_G : TXT_HERO_META;
 }
 static float heroSinEntrelinha(void) {
-  if (ajustes_hero_tamanho() == 2) return 38.0f;
+  if (ajustes_hero_tamanho() == 2 || ajustes_sinopse_tamanho() == 2) return 38.0f;
   return ajustes_hero_sinopse_grande() ? 32.0f : NV_LD_HERO_SIN;
 }
 static TxtEstilo heroSinEstilo(void) {
-  if (ajustes_hero_tamanho() == 2) return TXT_SINOPSE_28;
+  if (ajustes_hero_tamanho() == 2 || ajustes_sinopse_tamanho() == 2) return TXT_SINOPSE_28;
   return ajustes_hero_sinopse_grande() ? TXT_HERO_SIN_GRANDE : TXT_HERO_SIN;
 }
 
@@ -4502,12 +4534,60 @@ static void heroPedirLogo(const CatItem *ci, int lay, int cheio) {
 void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
   int contHero = (ci && ci->progresso > 0 && ci->restanteMin > 0);
   int seguirHero = (ci && ci->progresso == 0 && (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb)));
-  const char *generoHero = ci && ajustes_hero_genero() ? ci->genero : "";
+  // KALIDORA: texto padronizado como no Nuvio, para todo destaque:
+  // "T9:E13 · Nome do episodio • Genero • Genero • 1993-2018" (o tipo
+  // "Programa de TV"/"Filme" so fica quando nao ha genero nenhum).
+  char generoHero[160];
+  generoHero[0] = 0;
+  if (ci && ajustes_hero_genero() && ci->genero[0]) {
+    char tok[6][48];
+    int nt = 0;
+    const char *p = ci->genero;
+    while (*p && nt < 6) {
+      size_t l = 0;
+      while (*p == ' ') p++;
+      while (*p && strncmp(p, "·", strlen("·")) && strncmp(p, "•", strlen("•")) && l + 1 < sizeof tok[0])
+        tok[nt][l++] = *p++;
+      while (l && tok[nt][l - 1] == ' ') l--;
+      tok[nt][l] = 0;
+      if (l) nt++;
+      if (!strncmp(p, "·", strlen("·"))) p += strlen("·");
+      else if (!strncmp(p, "•", strlen("•"))) p += strlen("•");
+      else if (*p) p++;
+    }
+    // So o tipo ("Programa de TV")? Os generos da ficha do TMDB servem.
+    if (nt <= 1 && ci->temporada > 0) {
+      const char *gt = desc_generos_ep(ci->imdb);
+      if (gt[0]) { snprintf(generoHero, sizeof generoHero, "%s", gt); nt = 0; }
+    }
+    int ini = nt > 1 ? 1 : 0, usados = 0;
+    for (int t = ini; t < nt && usados < 2; t++, usados++) {
+      size_t o = strlen(generoHero);
+      snprintf(generoHero + o, sizeof generoHero - o, "%s%s", usados ? "  ·  " : "", desc_genero_pt(tok[t]));
+    }
+  }
   char cab[192];
   cab[0] = 0;
-  if ((contHero || seguirHero) && ci->temporada > 0)
-    snprintf(cab, sizeof cab, "S%d E%d%s%s", ci->temporada, ci->episodio,
-             ci->nomeEpisodio[0] ? "  \xc2\xb7  " : "", ci->nomeEpisodio);
+  if ((contHero || seguirHero) && ci->temporada > 0) {
+    // O nome do TMDB vem no idioma escolhido; o do Cinemeta, em ingles.
+    const char *nomeEp = desc_nome_ep(ci->imdb);
+    if (!nomeEp[0]) nomeEp = ci->nomeEpisodio;
+    // "Episodio 13" repete o "E13": melhor sem nome.
+    if (nomeEp[0] && desc_nome_episodio_generico(nomeEp, ci->episodio)) nomeEp = "";
+    // Nome comprido nao pode empurrar generos e periodo para fora da linha:
+    // corta num espaco perto de 30 caracteres e poe reticencias.
+    char nomeCurto[64];
+    if (strlen(nomeEp) > 26) {
+      size_t c = 22;
+      while (c > 10 && nomeEp[c] != ' ') c--;
+      if (c <= 10) { c = 22; while (c > 0 && (nomeEp[c] & 0xC0) == 0x80) c--; }
+      snprintf(nomeCurto, sizeof nomeCurto, "%.*s…", (int)c, nomeEp);
+      nomeEp = nomeCurto;
+    }
+    // Espaco duro em volta do "·": a troca por "•" mais abaixo nao o pega.
+    snprintf(cab, sizeof cab, "T%d:E%d%s%s", ci->temporada, ci->episodio,
+             nomeEp[0] ? " ·  " : "", nomeEp);
+  }
   // O `meta` do catalogo ja chega como "ANO  ·  DURACAO" (descoberta.c):
   // partirMeta separa os dois para cada um obedecer ao seu ajuste.
   char ano[28], dur[64];
@@ -4517,7 +4597,7 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
     // `ano`; ano de verdade e so digitos — o que nao for vai para a duracao.
     if (ano[0] && dur[0] == 0) {
       int soDigitos = 1;
-      for (const char *p = ano; *p; p++) if (*p < '0' || *p > '9') { soDigitos = 0; break; }
+      for (const char *p = ano; *p; p++) if ((*p < '0' || *p > '9') && *p != '-') { soDigitos = 0; break; }
       if (!soDigitos) { snprintf(dur, sizeof dur, "%s", ano); ano[0] = 0; }
     }
   } else { ano[0] = 0; dur[0] = 0; }
@@ -4525,8 +4605,13 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
   int nc = 0;
   if (cab[0]) campos[nc++] = cab;
   if (generoHero[0]) campos[nc++] = generoHero;
+  if (ci && !strcmp(ci->tipo, "series") && ci->temporada > 0) {
+    const char *per = desc_periodo_ep(ci->imdb);
+    if (per[0]) snprintf(ano, sizeof ano, "%s", per);
+  }
   if (ajustes_hero_ano() && ano[0]) campos[nc++] = ano;
-  if (ajustes_hero_duracao() && dur[0]) campos[nc++] = dur;
+  // Serie mostra o periodo, nao a duracao de um episodio (padrao do Nuvio).
+  if (ajustes_hero_duracao() && dur[0] && !(ci && !strcmp(ci->tipo, "series"))) campos[nc++] = dur;
   size_t o = 0;
   dst[0] = 0;
   for (int k = 0; k < nc && o + 7 < n; k++) {
@@ -4599,6 +4684,12 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // "Mostrar sinopse no destaque" desligado: hSin fica 0 e o layout (heroCopyLayout)
   // recolhe o espaco — o que esta embaixo sobe, sem buraco.
   const char *sinopse = (ci && ci->sinopse[0] && ajustes_hero_sinopse()) ? ci->sinopse : "";
+  // KALIDORA: em Continuar assistindo (episodio em andamento ou "a seguir"),
+  // a sinopse do EPISODIO, como no Nuvio; sem ela, fica a da serie.
+  if ((contHero || seguirHero) && ci->temporada > 0 && ajustes_hero_sinopse()) {
+    const char *se = ci->sinopseEp[0] ? ci->sinopseEp : desc_sinopse_ep(ci->imdb);
+    if (se[0]) sinopse = se;
+  }
 
   float hSin = sinopse[0] ? txt_bloco_corta(heroSinEstilo(), sinopse, 255, 255, 255, -1, 0,
                                             sinW, heroSinEntrelinha(), 0.0f, sinLinhas)
@@ -7602,10 +7693,10 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
 
           if(tipo==FILEIRA_TOP10) desenhaRankPequeno(c+1, px, py, h);
 
-          if (tipo == FILEIRA_CONTINUE)
+          if (tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO) {
+            continuar_luz(caminho ? tex_luminancia(caminho) : -1);
             continuar_desenhar(cItem, (GfxRect){px, py, w, h}, raio);
-          if (tipo == FILEIRA_RETORNO)
-            continuar_desenhar(cItem, (GfxRect){px, py, w, h}, raio);
+          }
 
           // 4. DESTAQUE: titulo e metadados DENTRO da arte, sobre um veu
           // escuro na base — como o Apple TV faz. O titulo faz o papel do logo

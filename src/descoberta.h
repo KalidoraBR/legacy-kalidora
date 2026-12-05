@@ -329,6 +329,11 @@ void desc_localizar_indices(const int *idx, int n);
 // Sinopse dos candidatos do destaque (indices do catalogo), pedida ao mesmo
 // /meta do detalhe, em fio proprio e um pedido por vez. Quem falha segue sem
 // sinopse, com a falha no log. Ver o bloco em descoberta.c.
+const char *desc_sinopse_ep(const char *id);
+const char *desc_nome_ep(const char *id);
+void desc_gravar_cache_agora(void);   // KALIDORA: ao sair/minimizar
+const char *desc_generos_ep(const char *id);   // KALIDORA
+const char *desc_periodo_ep(const char *id);   // KALIDORA   // KALIDORA: nome do episodio (TMDB)  // KALIDORA: "" se nao tem
 void desc_sinopse_hero(const int *idx, int n);
 // Texto e arte localizados ja conhecidos (memoria + loc-texto.txt) aplicados ao
 // catalogo que veio do cache, sem rede (#213). Devolve quantos mudaram.

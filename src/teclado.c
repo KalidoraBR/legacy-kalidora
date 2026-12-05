@@ -781,11 +781,38 @@ static void aplicar(void) {
   fechar(TECLADO_PRONTO);
 }
 
+// COLAR (fork Kalidora): Ctrl+V / Shift+Insert com um teclado de computador
+// (PC, Android com teclado, TV com teclado USB). Um link de addon tem centenas
+// de letras; digitar na grade nao e opcao. Entra o texto da area de
+// transferencia sem quebras de linha nem caracteres de controle. Colar um
+// endereco completo ("https://...") num campo que so tem o prefixo inicial
+// troca o prefixo em vez de gerar "https://https://".
+static void teColar(void) {
+  char *clip = SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
+  const unsigned char *s;
+  if (!clip) return;
+  s = (const unsigned char *)clip;
+  while (*s && isspace(*s)) s++;
+  if ((!strncmp((const char *)s, "http://", 7) || !strncmp((const char *)s, "https://", 8) ||
+       !strncmp((const char *)s, "stremio://", 10)) &&
+      (!strcmp(texto, "https://") || !strcmp(texto, "http://"))) { n = 0; texto[0] = 0; }
+  for (; *s && n < maxN; s++) {
+    if (*s == '\r' || *s == '\n' || *s == '\t') continue;
+    if (*s < 0x20 || *s == 0x7f) continue;
+    if (ehSenha == 0 && *s == ' ' && !s[1]) continue;   // espaco sobrando no fim
+    texto[n++] = (char)*s;
+  }
+  texto[n] = 0;
+  SDL_free(clip);
+}
+
 static void teclado_evento_(const SDL_Event *e) {
   SDL_Keycode k;
   if (aberto && st_evento(e)) return;   // teclado da TV: valor inteiro por sistexto
   if (!aberto || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
+  if ((k == SDLK_v && (e->key.keysym.mod & KMOD_CTRL)) ||
+      (k == SDLK_INSERT && (e->key.keysym.mod & KMOD_SHIFT))) { teColar(); return; }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
     fechar(TECLADO_CANCELOU);

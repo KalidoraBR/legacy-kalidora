@@ -248,6 +248,11 @@ const char *desc_genero_pt(const char *g) {
     { "War",         "Guerra" },        { "Western",     "Faroeste" },
     { "Kids",        "Infantil" },      { "Soap",        "Novela" },
     { "Adult",       "Adulto" },
+    // KALIDORA: os generos compostos do TMDB (series).
+    { "Action & Adventure", "Ação e Aventura" },
+    { "Sci-Fi & Fantasy",   "Ficção e Fantasia" },
+    { "War & Politics",     "Guerra e Política" },
+    { "Reality",            "Reality" },
   };
   size_t i;
   if (!g || !*g) return "";
@@ -1469,8 +1474,10 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
     // "2024–" vira "2024": o travessao de serie em andamento polui a linha. O
     // catalogo do Nuvio usa hifen ASCII ("2011-2019"): mesmo corte, so depois
     // de um ano de 4 digitos (data ISO inteira nao chega aqui).
-    { char *tr = strstr(v, "\xe2\x80\x93"); if (tr) *tr = 0; }
-    if (v[0] >= '0' && v[0] <= '9' && v[1] && v[2] && v[3] && v[4] == '-') v[4] = 0;
+    // KALIDORA: "1993-2018" fica inteiro (periodo da serie, como no Nuvio);
+    // so o traco solto de serie em andamento ("2024-") sai.
+    { char *tr = strstr(v, "\xe2\x80\x93"); if (tr) { if (tr[3] >= '0' && tr[3] <= '9') { *tr = '-'; memmove(tr + 1, tr + 3, strlen(tr + 3) + 1); } else *tr = 0; } }
+    if (v[0] >= '0' && v[0] <= '9' && v[1] && v[2] && v[3] && v[4] == '-' && !(v[5] >= '0' && v[5] <= '9')) v[4] = 0;
     snprintf(d->meta, sizeof d->meta, "%.20s%s%.20s", v,
              (v[0] && dur[0]) ? "  \xc2\xb7  " : "", dur); }
   js_texto(ini, fim, "description", d->sinopse, sizeof d->sinopse);
@@ -6858,6 +6865,168 @@ int desc_sinopse_completar_item(CatItem *c, MetaprovGet get, void *ctx) {
   return 1;
 }
 
+// KALIDORA: SINOPSE DO EPISODIO para o destaque de Continuar assistindo, do
+// TMDB no idioma dos metadados (cai no ingles quando ele nao tem traducao).
+// Cada episodio e tentado uma vez por execucao (epTentados), com ou sem
+// sucesso: falta de sinopse fica com a da serie, sem repetir pedidos.
+#define EPSIN_TENT 96
+static char epTentados[EPSIN_TENT][64];
+static int epTentN;
+// O texto achado fica AQUI, fora do catalogo: a fileira de Continuar
+// assistindo e republicada (Trakt/Simkl) e o campo do item volta vazio.
+static struct { char id[64]; char txt[420]; char nome[160]; char gen[120]; char per[24]; } epSin[EPSIN_TENT];
+static char epGenAchado[120], epPerAchado[24];
+static char epNomeAchado[160];   // so o fio de sinopse escreve (um por vez)
+static int epSinN;
+// KALIDORA: grava o retrato do catalogo (com o Continuar assistindo de AGORA)
+// ao sair ou minimizar. Antes so a montagem do arranque gravava, entao o
+// proximo arranque nascia com a fileira do inicio da sessao anterior e o
+// episodio ja assistido voltava como pendente ate o Trakt responder.
+void desc_gravar_cache_agora(void) {
+  const char *u = sessao_usuario();
+  int ok;
+  if (!dirArteDesc[0]) return;
+  ok = cat_gravar_cache_se_sessao(dirArteDesc, u ? u : "", perfis_ativo(), nv_perfil_sessao_ler());
+  printf("[desc] retrato da home gravado ao sair: %s\n", ok ? "ok" : "nao");
+  fflush(stdout);
+}
+
+const char *desc_sinopse_ep(const char *id) {
+  static char copia[420];
+  int i;
+  copia[0] = 0;
+  if (!id || !id[0]) return copia;
+  pthread_mutex_lock(&hsTrava);
+  for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
+    if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].txt); break; }
+  pthread_mutex_unlock(&hsTrava);
+  return copia;
+}
+// KALIDORA: nome do episodio do TMDB, quando o Cinemeta nao tem o episodio.
+const char *desc_nome_ep(const char *id) {
+  static char copia[160];
+  int i;
+  copia[0] = 0;
+  if (!id || !id[0]) return copia;
+  pthread_mutex_lock(&hsTrava);
+  for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
+    if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].nome); break; }
+  pthread_mutex_unlock(&hsTrava);
+  return copia;
+}
+// KALIDORA: generos (ate 2, no idioma do TMDB) e periodo ("1993-2018") da serie.
+const char *desc_generos_ep(const char *id) {
+  static char copia[120];
+  int i;
+  copia[0] = 0;
+  if (!id || !id[0]) return copia;
+  pthread_mutex_lock(&hsTrava);
+  for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
+    if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].gen); break; }
+  pthread_mutex_unlock(&hsTrava);
+  return copia;
+}
+const char *desc_periodo_ep(const char *id) {
+  static char copia[24];
+  int i;
+  copia[0] = 0;
+  if (!id || !id[0]) return copia;
+  pthread_mutex_lock(&hsTrava);
+  for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
+    if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].per); break; }
+  pthread_mutex_unlock(&hsTrava);
+  return copia;
+}
+static void epSinGuardar(const char *id, const char *txt) {
+  pthread_mutex_lock(&hsTrava);
+  int k = epSinN % EPSIN_TENT;
+  snprintf(epSin[k].id, sizeof epSin[k].id, "%s", id);
+  snprintf(epSin[k].txt, sizeof epSin[k].txt, "%s", txt);
+  snprintf(epSin[k].nome, sizeof epSin[k].nome, "%s", epNomeAchado);
+  snprintf(epSin[k].gen, sizeof epSin[k].gen, "%s", epGenAchado);
+  snprintf(epSin[k].per, sizeof epSin[k].per, "%s", epPerAchado);
+  epSinN++;
+  pthread_mutex_unlock(&hsTrava);
+}
+static int epTentado(const char *id) {
+  int i, r = 0;
+  pthread_mutex_lock(&hsTrava);
+  for (i = 0; i < epTentN && i < EPSIN_TENT; i++) if (!strcmp(epTentados[i], id)) { r = 1; break; }
+  pthread_mutex_unlock(&hsTrava);
+  return r;
+}
+static void epMarcar(const char *id) {
+  pthread_mutex_lock(&hsTrava);
+  snprintf(epTentados[epTentN % EPSIN_TENT], sizeof epTentados[0], "%s", id);
+  epTentN++;
+  pthread_mutex_unlock(&hsTrava);
+}
+static int precisaSinopseEp(const CatItem *c) {
+  return c && !strcmp(c->tipo, "series") && c->temporada > 0 && c->episodio > 0 &&
+         (!c->sinopseEp[0] || !c->nomeEpisodio[0]) && c->imdb[0] == 't' && c->imdb[1] == 't' && !epTentado(c->imdb);
+}
+static int buscarSinopseEp(const CatItem *c, char *dst, size_t n) {
+  const char *chave = desc_chave_tmdb_reserva();
+  char base[24], url[512];
+  const char *lingua = desc_tmdb_idioma();
+  long idTv = 0;
+  char *resp;
+  size_t k;
+  dst[0] = 0;
+  epNomeAchado[0] = epGenAchado[0] = epPerAchado[0] = 0;
+  if (!chave || !chave[0]) return 0;
+  for (k = 0; c->imdb[k] && c->imdb[k] != ':' && k + 1 < sizeof base; k++) base[k] = c->imdb[k];
+  base[k] = 0;
+  snprintf(url, sizeof url, TMDB "/find/%s?api_key=%s&external_source=imdb_id", base, chave);
+  resp = rede_baixar(url, 8);
+  if (resp) {
+    const char *v = js_array(resp, NULL, "tv_results");
+    if (v) idTv = (long)js_num(v, js_fim(v), "id", 0.0);
+    free(resp);
+  }
+  if (idTv <= 0) return 0;
+  // A ficha da serie: generos traduzidos e o periodo de exibicao.
+  snprintf(url, sizeof url, TMDB "/tv/%ld?api_key=%s&language=%s", idTv, chave,
+           lingua && lingua[0] ? lingua : "en-US");
+  resp = rede_baixar(url, 8);
+  if (resp) {
+    const char *g = js_array(resp, NULL, "genres");
+    int ng = 0;
+    for (const char *p = g; p && ng < 2; p = js_prox(js_fim(p))) {
+      char nm[48];
+      if (js_texto(p, js_fim(p), "name", nm, sizeof nm) && nm[0]) {
+        size_t o = strlen(epGenAchado);
+        snprintf(epGenAchado + o, sizeof epGenAchado - o, "%s%s", ng ? "  ·  " : "", desc_genero_pt(nm));
+        ng++;
+      }
+    }
+    { char ini[16] = "", fim[16] = "", st[32] = "";
+      js_texto_raiz(resp, "first_air_date", ini, sizeof ini);
+      js_texto_raiz(resp, "last_air_date", fim, sizeof fim);
+      js_texto_raiz(resp, "status", st, sizeof st);
+      ini[4 < sizeof ini ? 4 : 0] = 0; fim[4] = 0;
+      if (ini[0] && (!strcmp(st, "Ended") || !strcmp(st, "Canceled")) && fim[0] && strcmp(ini, fim))
+        snprintf(epPerAchado, sizeof epPerAchado, "%s-%s", ini, fim);
+      else if (ini[0]) snprintf(epPerAchado, sizeof epPerAchado, "%s", ini); }
+    free(resp);
+  }
+  for (int volta = 0; volta < 2 && !dst[0]; volta++) {
+    snprintf(url, sizeof url, TMDB "/tv/%ld/season/%d/episode/%d?api_key=%s&language=%s",
+             idTv, c->temporada, c->episodio, chave,
+             volta == 0 && lingua && lingua[0] ? lingua : "en-US");
+    resp = rede_baixar(url, 8);
+    if (!resp) break;
+    js_texto_raiz(resp, "overview", dst, n);
+    if (!epNomeAchado[0]) js_texto_raiz(resp, "name", epNomeAchado, sizeof epNomeAchado);
+    free(resp);
+  }
+  // Nome generico ("Episodio 28") nao ajuda: fica o vazio.
+  if (!strncmp(epNomeAchado, "Epis", 4) || !strncmp(epNomeAchado, "Episode", 7)) epNomeAchado[0] = 0;
+  printf("[hero] sinopse do episodio %s: %s\n", c->imdb, dst[0] ? "ok (TMDB)" : "nao veio");
+  fflush(stdout);
+  return dst[0] != 0 || epNomeAchado[0] != 0;
+}
+
 static void *fioSinopseHero(void *u) {
   (void)u;
   for (;;) {
@@ -6877,9 +7046,16 @@ static void *fioSinopseHero(void *u) {
       char imdb[64];
       int r;
       if (!e) continue;
-      if (!cat_copiar_item(lista[k], e) || (e->sinopse[0] && e->logo[0])) { free(e); continue; }
+      if (!cat_copiar_item(lista[k], e)) { free(e); continue; }
       snprintf(imdb, sizeof imdb, "%s", e->imdb);
-      if (hsNegativo(imdb)) { free(e); continue; }
+      if (precisaSinopseEp(e)) {
+        char *sep = malloc(sizeof e->sinopseEp);
+        epMarcar(imdb);
+        if (sep && buscarSinopseEp(e, sep, sizeof e->sinopseEp))
+          { epSinGuardar(imdb, sep); DESC_PUBLICAR(cat_completar_sinopse_ep(lista[k], imdb, sep)); }
+        free(sep);
+      }
+      if ((e->sinopse[0] && e->logo[0]) || hsNegativo(imdb)) { free(e); continue; }
       r = desc_sinopse_completar_item(e, NULL, NULL);
       if (r == 0) DESC_PUBLICAR(hsNegGuardar(imdb));
       // Publica somente lacunas, revalidando identidade; preserva outros escritores.
@@ -6911,7 +7087,7 @@ void desc_sinopse_hero(const int *idx, int n) {
   if (n > HSIN_LOTE) n = HSIN_LOTE;
   for (i = 0; i < n; i++) {
     const CatItem *o = idx[i] >= 0 && idx[i] < cat_n() ? cat_item(idx[i]) : NULL;
-    if (o && (!o->sinopse[0] || !o->logo[0])) { falta = 1; break; }
+    if (o && (!o->sinopse[0] || !o->logo[0] || precisaSinopseEp(o))) { falta = 1; break; }
   }
   if (!falta) return;
   pthread_mutex_lock(&hsTrava);

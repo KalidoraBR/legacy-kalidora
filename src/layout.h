@@ -48,7 +48,7 @@ int layout_modo_mobile(void);
 #define NV_MENU_MODERNA_AUMENTO      1.20f
 #define NV_MENU_RAIL_BORDA_MODERNA (48.0f + 88.0f * NV_MENU_MODERNA_AUMENTO)
 #define NV_MENU_RAIL_BORDA_PADRAO   88.0f
-#define NV_MENU_RAIL_VAO            64.0f
+#define NV_MENU_RAIL_VAO            36.0f   // KALIDORA: era 64 (barra fixa mais perto do conteudo)
 
 // Hero em TELA CHEIA (`modernHeroFullScreenBackdropEnabled`, tambem true no
 // perfil do dono). MEDIDO: .home-modern-hero-media 1920x1062 em (0,0), imagem

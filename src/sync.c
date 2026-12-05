@@ -45,6 +45,8 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "contacache.h"
 #include "descoberta.h"
 #include "simkl.h"
+#include "simklauth.h"
+#include "servidores.h"
 #include "homeestado.h"
 #include "cachearte.h"
 #include "extras.h"
@@ -136,6 +138,10 @@ static NvPerfilSessao estruturaSessaoAplicada;
 
 static char traktTok[300];
 static int  temTraktRem;
+static char simklTok[300];   // KALIDORA: Simkl pela conta
+static int  temSimklRem;
+static char srvTxt[2][2400]; // KALIDORA: Jellyfin/Emby pela conta
+static int  temSrvRem[2];
 
 // Chaves de servico que a conta guarda e o app lia de arquivo do dono.
 // MEDIDO na conta real: os provedores presentes sao animeskip, debrid:*,
@@ -753,7 +759,7 @@ static void puxarCredenciais(void) {
   // `provider`. Uma leitura serve para os tres.
   for (p = js_raiz_array(r); p; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
-    char prov[48], cred[900];
+    char prov[48], cred[2600];
     if (!js_texto(p, f, "provider", prov, sizeof prov)) continue;
     if (!js_bruto(p, f, "credential_json", cred, sizeof cred)) continue;
     if (!strcmp(prov, "trakt")) {
@@ -764,6 +770,19 @@ static void puxarCredenciais(void) {
         snprintf(traktTok, sizeof traktTok, "%s", tk);
         temTraktRem = 1;
       }
+    }
+    else if (!strcmp(prov, "jellyfin") || !strcmp(prov, "emby")) {
+      int k = prov[0] == 'e';
+      char cr[2600];
+      if (js_bruto(p, f, "credential_json", cr, sizeof cr) &&
+          js_texto_linhas(cr, cr + strlen(cr), "txt", srvTxt[k], sizeof srvTxt[k]) && srvTxt[k][0])
+        temSrvRem[k] = 1;
+      printf("[sync] credencial %s da conta: %s\n", prov, temSrvRem[k] ? "lida" : "sem txt");
+      memset(cr, 0, sizeof cr);
+    }
+    else if (!strcmp(prov, "simkl")) {
+      if (js_texto(cred, cred + strlen(cred), "access_token", simklTok, sizeof simklTok) && simklTok[0])
+        temSimklRem = 1;
     }
     else if (!strcmp(prov, "tmdb")) {
       if (js_texto(cred, cred + strlen(cred), "api_key", tmdbKey, sizeof tmdbKey))
@@ -1705,6 +1724,8 @@ void sync_passo(unsigned agoraMs) {
     fflush(stdout);
     temAddonsRem = 0;
     temTraktRem = 0; traktTok[0] = 0;
+    temSimklRem = 0; memset(simklTok, 0, sizeof simklTok);
+    temSrvRem[0] = temSrvRem[1] = 0; memset(srvTxt, 0, sizeof srvTxt);
     temTmdb = temMdb = temDebridRem = 0;
     free(catHomeBlob); catHomeBlob = NULL; temCatHomeBlob = 0;
     free(colBlob);     colBlob = NULL;     temColBlob = 0;
@@ -1775,6 +1796,11 @@ void sync_passo(unsigned agoraMs) {
     if (debrid_aplicar_chaves_conta(&debridDoCiclo, sessaoDoCiclo))
       temDebridRem = 0;
   }
+  { int k; for (k = 0; k < 2; k++) if (temSrvRem[k]) {
+      servidores_conta_aplicar(k ? "emby" : "jellyfin", srvTxt[k]);
+      memset(srvTxt[k], 0, sizeof srvTxt[k]); temSrvRem[k] = 0; } }
+  if (temSimklRem)  { if (simklauth_definir_da_conta(simklTok)) remontar = 1;
+                      memset(simklTok, 0, sizeof simklTok); temSimklRem = 0; }
   if (temTmdb)      { desc_tmdb_definir(tmdbKey);   temTmdb = 0; }
   if (temMdb)       { extras_definir_chave(mdbKey); temMdb = 0; }
   spMarcar(SP_CRED);
@@ -2455,6 +2481,8 @@ void sync_esquecer_usuario(void) {
   memset(addonsRem, 0, sizeof addonsRem);
   nAddonsRem = 0; temAddonsRem = 0; __atomic_store_n(&addonsCedo, 0, __ATOMIC_RELAXED);
   traktTok[0] = 0; temTraktRem = 0;
+  memset(simklTok, 0, sizeof simklTok); temSimklRem = 0;
+  temSrvRem[0] = temSrvRem[1] = 0; memset(srvTxt, 0, sizeof srvTxt);
   memset(tmdbKey, 0, sizeof tmdbKey); temTmdb = 0;
   memset(mdbKey, 0, sizeof mdbKey);   temMdb = 0;
   cVistos = cBiblio = cColecoes = 0;

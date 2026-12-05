@@ -78,7 +78,7 @@ if cmp -s "$EST/nuvio-env.cmake.new" "$EST/nuvio-env.cmake"; then rm "$EST/nuvio
 else mv "$EST/nuvio-env.cmake.new" "$EST/nuvio-env.cmake"; fi
 # libcurl/libjpeg/libwebp por dlopen: se o outro agente ja as compilou, entram em lib/<abi>/.
 rm -rf "$EST/jnilibs"
-for abi in arm64-v8a armeabi-v7a; do
+for abi in ${NUVIO_ABIS:-arm64-v8a armeabi-v7a}; do
   for so in libcurl.so libjpeg.so libwebp.so; do
     f="$CACHE/prefix/$abi/lib/$so"
     if [ -f "$f" ]; then mkdir -p "$EST/jnilibs/$abi"; cp "$f" "$EST/jnilibs/$abi/"
@@ -93,9 +93,11 @@ done
 echo "[4/5] gradle"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.2.12479018}"
 FFMPEG_AAR="$EST/media3-ffmpeg-16kb.aar"
-bash tools/android/ffmpeg-android.sh "$FFMPEG_AAR" arm64-v8a armeabi-v7a
+bash tools/android/ffmpeg-android.sh "$FFMPEG_AAR" ${NUVIO_ABIS:-arm64-v8a armeabi-v7a}
 GR=(android/gradlew -p android --console=plain -Pnuvio.sdlSrc="$CACHE/src" -Pnuvio.estagio="$EST" -Pnuvio.ffmpegAar="$FFMPEG_AAR")
 [ "${NUVIO_ANDROID_OFFLINE:-0}" != 1 ] || GR+=(--offline)
+# KALIDORA: NUVIO_ABIS="armeabi-v7a" gera o APK so para essa ABI (mais rapido).
+[ -z "${NUVIO_ABIS:-}" ] || GR+=(-Pnuvio.abis="${NUVIO_ABIS// /,}")
 # Motor P2P embutido: pasta achada por tools/p2p-motor/pasta.sh (NUVIO_P2P_MOTOR,
 # ou a pasta padrao); configurada e incompleta = erro, nunca pacote sem motor calado.
 . tools/p2p-motor/pasta.sh
@@ -148,9 +150,9 @@ if [ "$DEBUG_ONLY" = 0 ] && [ -n "${NUVIO_KEYSTORE:-}" ]; then
   if [ "$LITE" != 1 ]; then
     cp "$APP_BUILD/outputs/apk/release/app-release.apk" "$SAIDA/Nuvio-$VER-android.apk"
     APKS+=("$SAIDA/Nuvio-$VER-android.apk")
-    "${GR[@]}" -Pnuvio.apkLite=1 assembleRelease
+    [ -n "${NUVIO_SO_COMPLETO:-}" ] || "${GR[@]}" -Pnuvio.apkLite=1 assembleRelease
   fi
-  for pair in armeabi-v7a:armv7 arm64-v8a:arm64; do
+  [ -n "${NUVIO_SO_COMPLETO:-}" ] || for pair in armeabi-v7a:armv7 arm64-v8a:arm64; do
     cp "android/app/build-lite/outputs/apk/release/app-${pair%:*}-release.apk" "$SAIDA/Nuvio-$VER-android-lite-${pair#*:}.apk"
     APKS+=("$SAIDA/Nuvio-$VER-android-lite-${pair#*:}.apk")
   done
@@ -162,7 +164,7 @@ fi
 SEGREDO='(^|/)(livetv-contas-|epg-conta-|m3u-|debrid|provider-scope|fontefalha|fontesmortas|catalogo-|guia-(fav|modo|preview|cache|addons|lembretes|categorias)|epg-extra|recomendacoes|amigos-vistos)[^/]*\.(txt|json|bin|ts|id)(\.tmp[^/]*)?$|(^|/)(trakt|addons|tmdb|mdblist|sessao|simkl[^/]*|fanart|diag-token)\.txt$|collections\.json$|catalogo-rede\.bin|local\.properties|\.env$|(^|/)(trakt|stalker|xtream|listas)-p[0-9]|(^|/)conta-[^/]*\.txt(\.tmp)?$'
 for a in "${APKS[@]}"; do
   L=$(unzip -Z1 "$a")
-  ABIS=(arm64-v8a armeabi-v7a)
+  ABIS=(${NUVIO_ABIS:-arm64-v8a armeabi-v7a})
   case "$a" in *-lite-armv7*.apk) ABIS=(armeabi-v7a);; *-lite-arm64*.apk) ABIS=(arm64-v8a);; esac
   actual_abis=$(printf '%s\n' "$L" | awk -F/ '$1 == "lib" {print $2}' | sort -u)
   expected_abis=$(printf '%s\n' "${ABIS[@]}" | sort -u)
@@ -181,7 +183,7 @@ for a in "${APKS[@]}"; do
       [ "$m" = 0 ] || { echo "android.sh: $a contains the P2P motor" >&2; exit 1; }
     done
   elif [ -n "$NV_P2P_DIR" ]; then   # motor pedido: o simbolo da API C tem de estar nas DUAS libmain.so
-    for abi in arm64-v8a armeabi-v7a; do
+    for abi in ${NUVIO_ABIS:-arm64-v8a armeabi-v7a}; do
       m=$(unzip -p "$a" "lib/$abi/libmain.so" | strings | grep -c 'Nuvio Engine/' || true)
       [ "$m" -ge 1 ] || { echo "android.sh: $a lib/$abi/libmain.so SEM o motor P2P (marca "Nuvio Engine/")" >&2; exit 1; }
     done

@@ -1,3 +1,78 @@
+<h1 align="center">Legacy Kalidora</h1>
+
+<p align="center">
+  <strong>Uma versão pessoal do Nuvio Native Legacy para Android TV</strong><br>
+  <sub>Projeto em desenvolvimento particular · ainda não liberado ao público</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/KalidoraBR/legacy-kalidora/releases/latest"><strong>Última versão</strong></a>
+  &nbsp;·&nbsp; <a href="#novidades">Novidades</a>
+  &nbsp;·&nbsp; <a href="#creditos">Créditos</a>
+</p>
+
+> [!IMPORTANT]
+> **Este app está em desenvolvimento particular.** Ele é usado e testado apenas
+> pelo autor, numa TV box Android (armv7), com um servidor de conta próprio. Ainda
+> não há suporte, instalação guiada nem garantia de funcionamento em outros
+> aparelhos. Em breve, talvez, ele seja aberto ao público.
+
+---
+
+## O que é
+
+O **Legacy Kalidora** é um fork do [Nuvio Native Legacy](https://github.com/VRF-Tech/nuvio-native-legacy),
+o cliente de TV do Nuvio escrito em C (SDL2 + GLES2). A base é a mesma, leve e
+rápida. Por cima dela vêm ajustes pessoais de visual, de sincronização e de uso
+no dia a dia.
+
+- **Conta própria:** login, perfis, addons, progresso e ajustes ficam num servidor Supabase do autor.
+- **Atualização online:** o app avisa quando sai uma versão nova aqui no GitHub, baixa o APK, confere o SHA-256 e instala.
+- **Instala ao lado do oficial:** o pacote é `space.nuvio.nativelegacy.kalidora`, então não substitui o Nuvio Legacy original.
+
+## Novidades
+
+### 2.1.0: o primeiro grande pacote
+
+**Página inicial e Continuar assistindo**
+- Destaque padronizado para toda série, no mesmo formato: `T9:E13 · Nome do episódio • Gênero • Gênero • 1993-2018`, com `A SEGUIR • IMDb` logo abaixo.
+- Nome e sinopse do episódio em português, vindos do TMDB, também para séries que o Cinemeta não conhece.
+- O período da série aparece inteiro ("1993-2018") e os gêneros das séries são traduzidos.
+- O destaque mostra a arte da série, não a imagem do episódio ampliada.
+- Texto dos cartões mais legível sobre miniaturas claras, com véu adaptativo.
+- O Continuar assistindo é salvo ao sair ou minimizar, então o app reabre já no episódio certo.
+- A barra lateral fica mais perto do conteúdo, e o tutorial depois do login foi removido.
+
+**Sinopses**
+- Tamanho da sinopse separado para cada tela (página inicial, página do título, vídeo pausado e tela de descanso), tudo em Ajustes → Tela inicial.
+- A página do título mostra 5 linhas, ajustáveis. Com o foco na sinopse, OK abre o texto inteiro.
+- Na tela de descanso, Grande e Muito grande mostram 2 ou 3 linhas.
+
+**Conta e sincronização**
+- O Simkl fica ligado pela conta, como o Trakt: vincule uma vez e ele vale em todos os aparelhos.
+- A conexão com o Jellyfin/Emby também fica na conta. Entrar no servidor num aparelho já conecta os outros, e a senha nunca é guardada.
+- Addons adicionados, removidos e **ordenados** pela própria TV, com Subir e Descer na prioridade.
+
+**Sistema**
+- Motor P2P (torrent) incluído no APK.
+- Atualização online por esta página de releases.
+
+## Créditos
+
+Todo o crédito do app vai para quem o criou:
+
+- **[Nuvio](https://github.com/NuvioMedia)**, o app original, da NuvioMedia.
+- **[Nuvio Native Legacy](https://github.com/VRF-Tech/nuvio-native-legacy)**, o cliente nativo em C para TVs, base deste fork.
+
+O Legacy Kalidora não é afiliado à NuvioMedia nem aos autores do Nuvio Native
+Legacy. O código segue a licença **GPL v3** do projeto original (veja [LICENSE](LICENSE)).
+
+---
+
+<details>
+<summary><strong>README do projeto original (Nuvio Native Legacy)</strong></summary>
+
+
 **Android TV and Mobile in one APK:** Automatic selects TV on Android TV / Google TV and Mobile on phones and tablets. In Settings > Appearance, **Interface mode** can override it with TV or Mobile. Mobile enables phone layouts, direct touch scrolling, portrait browsing, and the native keyboard; full-screen playback uses landscape. The choice is saved only on this device, and switching keeps the same app, account, and data. See [Android interface modes](docs/android/INTERFACE-MODES.md) for details.
 
 <picture>
@@ -429,3 +504,6 @@ project this one comes from.
 
 Artwork fetched at runtime (TMDB, Trakt, Apple TV, addon CDNs) belongs to its
 owners and isn't covered by this license.
+
+
+</details>

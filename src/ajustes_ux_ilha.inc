@@ -1552,7 +1552,7 @@ static void ajSubLista(const AjSubLinha *L, int n, int foco, const AjDica *d, in
 #ifdef NV_TOUCH_UI
   if (ajTelaCheia()) {
     { static int anterior = -1, tipoAnterior = -1;
-      int tipo = focar == addonsui_ponteiro ? (addonsui_ao_vivo() ? 3 : 1) : 2;
+      int tipo = focar == addonsui_ponteiro ? (addonsui_detalhe() >= 0 ? 4 : addonsui_ao_vivo() ? 3 : 1) : 2;
       if (tipo != tipoAnterior || foco != anterior) ajToqueLivre[AJT_SUB] = 0;
       anterior = foco; tipoAnterior = tipo;
     }
@@ -1582,6 +1582,9 @@ static void ajSubLista(const AjSubLinha *L, int n, int foco, const AjDica *d, in
       if (ajTelaCheia() && focar == pluginsui_ponteiro)
         ponteiro_alvo_faixa(dir - 38.0f, r.y, 54.0f, r.h, topo, base,
                             pluginsui_ponteiro, pluginsui_detalhes, i, 0);
+      if (ajTelaCheia() && focar == addonsui_ponteiro)   // fork Kalidora: a pagina do addon
+        ponteiro_alvo_faixa(dir - 38.0f, r.y, 54.0f, r.h, topo, base,
+                            addonsui_ponteiro, addonsui_detalhes, i, 0);
 #endif
       cw += 34.0f;
     }
@@ -1630,10 +1633,47 @@ static const char *ajSyncAddonsApoio(void) {
   if (sync_manual_addons_rodando()) return "Sincronizando…";
   return "Busca agora os addons da sua conta, sem esperar a volta automática.";
 }
+// Fork Kalidora: a pagina de UM addon, no molde da pagina de um repositorio
+// nos Plugins (cabecalho com o nome, "Remover" com o OK duas vezes).
+static void ajDesenharAddonDetalhe(int d) {
+  AjSubLinha L[3];
+  char sub[96], k[160], host[160] = "", forn[200], pos[80];
+  const char *base0 = addons_base(d), *apoio;
+  GfxRect ir;
+  float y;
+  int rodando = addonconta_rodando();
+  montarTela();
+  ajFundoPagina();
+  snprintf(sub, sizeof sub, "%s", ajAddonFornece(d));
+  ajSubCabecalho("aj_puzzle", "Addons", addons_nome(d), "", sub);
+  snprintf(pos, sizeof pos, i18n("Posição %d de %d na lista"), d + 1, addons_n());
+  apoio = rodando && addonsui_det_foco() == 2 ? "Removendo…" : addonsui_armado() ? "OK de novo remove o addon" : "OK para remover da sua conta";
+  L[0] = (AjSubLinha){ "Subir na prioridade", rodando && addonsui_det_foco() == 0 ? "Salvando…" : pos, "aj_arrow-up", -1, 0, 1 };
+  L[1] = (AjSubLinha){ "Descer na prioridade", rodando && addonsui_det_foco() == 1 ? "Salvando…" : pos, "aj_arrow-down", -1, 0, 1 };
+  L[2] = (AjSubLinha){ "Remover addon", apoio, "aj_x", -1, 0, 1 };
+  { AjDica dc[2] = { { "OK", addonsui_det_foco() == 2 ? "Remover" : "Mover" }, { "Voltar", "Addons" } };
+    ajSubLista(L, 3, addonsui_det_foco(), dc, 2, NULL, addonsui_ponteiro); }
+  if (base0) {
+    const char *p = strstr(base0, "://");
+    p = p ? p + 3 : base0;
+    snprintf(host, sizeof host, "%.*s", (int)strcspn(p, "/"), p);
+  }
+  snprintf(forn, sizeof forn, "%s", ajAddonFornece(d));
+  snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Addons"));
+  ir = aj2InspR();
+  y = ajSubInspetor(AJ_ADDONS, k, addons_nome(d),
+                    i18n("Subir e descer mudam a prioridade do addon na sua conta: com Ordem das fontes em \"Do addon\", as fontes dele aparecem antes. Remover tira o addon de todos os seus aparelhos."));
+  if (y + 3 * 57.0f <= ir.y + ir.h) {
+    y += aj2Meta(i18n("Fornece"), forn, ir.x, y, ir.w, 1);
+    y += aj2Meta(i18n("Nesta TV"), i18n(addons_ativo(d) ? "Ligado" : "Desligado"), ir.x, y, ir.w, 1);
+    aj2Meta(i18n("Endereço"), host, ir.x, y, ir.w, 1);
+  }
+}
 static void ajDesenharAddons(int foco) {
-  static AjSubLinha L[130];
+  static AjSubLinha L[131];   // 128 addons + Adicionar + Sincronizar + TV ao vivo
   int n = addons_n(), i, lig = 0, live = addonsui_ao_vivo();
   char sub[96], val[64], k[160];
+  if (!live && addonsui_detalhe() >= 0 && addonsui_detalhe() < n) { ajDesenharAddonDetalhe(addonsui_detalhe()); return; }
   montarTela();
   if (n > 128) n = 128;
   for (i = 0; i < n; i++) if (live ? addonsui_addon_ao_vivo(i) : addons_ativo(i)) lig++;
@@ -1641,21 +1681,33 @@ static void ajDesenharAddons(int foco) {
   snprintf(val, sizeof val, i18n("%d de %d"), lig, n);
   snprintf(sub, sizeof sub, "%s", n ? i18n(live ? "TV ao vivo" : "Ligados nesta TV") : i18n("Nenhum addon nesta conta."));
   ajSubCabecalho("aj_puzzle", "Fontes e addons", live ? "TV ao vivo" : "Addons", n ? val : "", sub);
-  if (foco > (live ? n - 1 : n + 1)) foco = live ? n - 1 : n + 1;
+  if (foco > (live ? n - 1 : n + 2)) foco = live ? n - 1 : n + 2;
   if (foco < 0) foco = 0;
   { static char apoio[128][96];
     for (i = 0; i < n; i++) {
       snprintf(apoio[i], sizeof apoio[i], "%s", ajAddonFornece(i));   // ajAddonFornece devolve um buffer so
-      L[i] = (AjSubLinha){ addons_nome(i), apoio[i], NULL, live ? addonsui_addon_ao_vivo(i) : addons_ativo(i), 0, 0 };
+      // chevron (fork Kalidora): -> abre a pagina do addon, como os repositorios dos Plugins.
+      L[i] = (AjSubLinha){ addons_nome(i), apoio[i], NULL, live ? addonsui_addon_ao_vivo(i) : addons_ativo(i), !live, 0 };
     } }
-  L[n] = (AjSubLinha){ "Sincronizar addons", ajSyncAddonsApoio(), "aj_rotate-cw", -1, 0, 1 };
-  L[n + 1] = (AjSubLinha){ "TV ao vivo", "Os addons selecionados ignoram os filtros de fontes.", "aj_tv-minimal-play", -1, 0, 1 };
-  { AjDica d[3] = { { "OK", !live && foco == n ? "Sincronizar addons" : "Mudar" }, { "↑ ↓", "Navegar" }, { "Voltar", "Fontes e addons" } };
-    ajSubLista(L, live ? n : n + 2, foco, d, 3, NULL, addonsui_ponteiro); }
+  // Fork Kalidora: "Adicionar addon" com a mesma cara de "Adicionar repositorio" (Plugins).
+  L[n] = (AjSubLinha){ "Adicionar addon", addonconta_rodando() ? "Conferindo o addon…" : "Digite a URL do manifest.json",
+                       "aj_plus", -1, 0, 1 };
+  L[n + 1] = (AjSubLinha){ "Sincronizar addons", ajSyncAddonsApoio(), "aj_rotate-cw", -1, 0, 1 };
+  L[n + 2] = (AjSubLinha){ "TV ao vivo", "Os addons selecionados ignoram os filtros de fontes.", "aj_tv-minimal-play", -1, 0, 1 };
+  if (!live && foco < n) {   // numa linha de addon: a seta abre a pagina dele
+    AjDica d[4] = { { "OK", "Mudar" }, { "→", "Remover" }, { "↑ ↓", "Navegar" }, { "Voltar", "Fontes e addons" } };
+    ajSubLista(L, n + 3, foco, d, 4, NULL, addonsui_ponteiro);
+  } else {
+    AjDica d[3] = { { "OK", live ? "Mudar" : foco == n ? "Adicionar" : foco == n + 1 ? "Sincronizar addons" : "Mudar" },
+                    { "↑ ↓", "Navegar" }, { "Voltar", "Fontes e addons" } };
+    ajSubLista(L, live ? n : n + 3, foco, d, 3, NULL, addonsui_ponteiro);
+  }
   snprintf(k, sizeof k, "%s · %s", i18n("Fontes e addons"), i18n("Addons"));
   if (live) ajSubInspetor(AJ_ADDONS, k, n ? addons_nome(foco) : "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
-  else if (foco == n + 1) ajSubInspetor(AJ_ADDONS, k, "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
-  else if (foco == n) ajSubInspetor(AJ_ADDONS, k, "Sincronizar addons", i18n(ajSyncAddonsApoio()));
+  else if (foco == n + 2) ajSubInspetor(AJ_ADDONS, k, "TV ao vivo", i18n("Os addons selecionados ignoram os filtros de fontes."));
+  else if (foco == n + 1) ajSubInspetor(AJ_ADDONS, k, "Sincronizar addons", i18n(ajSyncAddonsApoio()));
+  else if (foco == n) ajSubInspetor(AJ_ADDONS, k, "Adicionar addon",
+                                    i18n("Cole o endereço do addon (o manifest.json). Ele é salvo na sua conta e aparece em todos os seus aparelhos."));
   else if (n > 0) {
     const char *base0 = addons_base(foco);
     char host[160] = "", forn[200];

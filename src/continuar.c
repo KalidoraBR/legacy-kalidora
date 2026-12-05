@@ -48,6 +48,11 @@ static void pedirEpisodios(int idx, const char *imdb) {
   desc_episodios(idx, 0);
 }
 
+// KALIDORA: luminancia (0..255, -1 = nao se sabe) da arte do proximo cartao.
+// Arte clara ganha um veu mais forte e mais alto, para o texto branco ler.
+static int luzArte = -1;
+void continuar_luz(int lum) { luzArte = lum; }
+
 void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   CatItem copia;
   ProxSugestao prox;
@@ -89,7 +94,14 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   // enquanto a arte usa o raio de Ajustes: com raio maior os cantos do veu
   // passavam por fora da curva da arte e apareciam como cantos escuros e
   // "cortados" na base do cartao.
-  gfx_veu_base(r, raio, NV_CW_VEU_F, NV_CW_VEU_A);
+  { float vf = NV_CW_VEU_F, va = NV_CW_VEU_A;
+    int luz = luzArte;
+    luzArte = -1;
+    if (luz >= 150)      { vf = 0.92f; va = 0.97f; }
+    else if (luz >= 105) { vf = 0.80f; va = 0.93f; }
+    gfx_veu_base(r, raio, vf, va);
+    if (luz >= 150) gfx_veu_base(r, raio, 0.60f, 0.50f);   // segunda camada so atras do texto
+  }
 
   // Um retangulo compacto, nao uma pilula. Nunca inventar status de estreia.
   if (ci->restanteMin > 0 || (ci->progresso == 0 && (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb)))) {
@@ -135,8 +147,10 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
 
   float base = r.y + r.h - 30*esc;
   int serie = !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0;
-  if (serie && ci->nomeEpisodio[0]) {
-    TxtLinha ep = txt_linha_corta(TXT_CW_META, ci->nomeEpisodio, 230, 232, 238, 255, livre);
+  const char *nomeEp = desc_nome_ep(ci->imdb);   // TMDB no idioma escolhido
+  if (!nomeEp[0] || desc_nome_episodio_generico(nomeEp, ci->episodio)) nomeEp = ci->nomeEpisodio;
+  if (serie && nomeEp[0]) {
+    TxtLinha ep = txt_linha_corta(TXT_CW_META, nomeEp, 230, 232, 238, 255, livre);
     base -= ep.h;
     txt_desenhar_alpha(ep, r.x + pad, base, 1);
     base -= 4*esc;

@@ -37,7 +37,7 @@ nv_p2p_resolver() {  # $1 = android | arm | tpk
   [ -n "$NV_P2P_RAIZ" ] || { echo "  motor P2P: DESLIGADO (sem pasta; NUVIO_P2P_MOTOR=${NUVIO_P2P_MOTOR:-<vazio>})" >&2; return 0; }
   local d="$NV_P2P_RAIZ/$1" f falta=""
   case "$1" in
-    android) for f in arm64-v8a armeabi-v7a; do
+    android) for f in ${NUVIO_ABIS:-arm64-v8a armeabi-v7a}; do
                for l in libnuvio_engine.a libtorrent-rasterbar.a libssl.a libcrypto.a; do
                  [ -s "$d/lib/$f/$l" ] || falta="$falta lib/$f/$l"; done; done
              [ -s "$d/include/nuvio_engine/nuvio_engine.h" ] || falta="$falta include/nuvio_engine/nuvio_engine.h" ;;

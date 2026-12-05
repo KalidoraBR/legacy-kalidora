@@ -1,5 +1,79 @@
 #include "servidores.h"
 #include "ajustes.h"
+#include "dados.h"
+#include "sessao.h"
+#include "perfis.h"
+#include "credfio.h"
+#include "jsw.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+// KALIDORA: a conexao do Jellyfin/Emby tambem fica na conta Nuvio (tabela
+// provider_credentials, provider "jellyfin"/"emby", {"txt": arquivo}), para
+// valer em todos os aparelhos. O arquivo do aparelho continua mandando: a
+// conta so preenche quem ainda nao tem conexao. Sair do servidor tira da conta.
+static const char *const SRV_PROV[2] = { "jellyfin", "emby" };
+static const char *const SRV_ARQ[2] = { "jellyfin-p%d.txt", "emby-p%d.txt" };
+
+static int srvTemToken(const char *t) {
+  const char *p = t;
+  while (p && *p) {
+    if (!strncmp(p, "token=", 6)) return p[6] && p[6] != '\n' && p[6] != '\r';
+    p = strchr(p, '\n');
+    if (p) p++;
+  }
+  return 0;
+}
+static unsigned long long srvHash(const char *t) {
+  unsigned long long h = 1469598103934665603ull;
+  for (; *t; t++) { h ^= (unsigned char)*t; h *= 1099511628211ull; }
+  return h ? h : 1;
+}
+static void srvContaEnviar(void) {
+  static unsigned long long ultimo[2];
+  static int tinha[2], perfilVisto = -1, quadros;
+  int k, p;
+  if (++quadros < 240) return;
+  quadros = 0;
+  if (!sessao_logada()) return;
+  p = perfis_ativo();
+  if (p != perfilVisto) { perfilVisto = p; ultimo[0] = ultimo[1] = 0; tinha[0] = tinha[1] = 0; }
+  for (k = 0; k < 2; k++) {
+    char nome[40], *txt;
+    snprintf(nome, sizeof nome, SRV_ARQ[k], p);
+    txt = dados_ler(nome);
+    if (txt && srvTemToken(txt)) {
+      unsigned long long h = srvHash(txt);
+      if (h != ultimo[k]) {
+        Jsw w;
+        jsw_iniciar(&w);
+        jsw_obj_ini(&w);
+        jsw_cs(&w, "txt", txt);
+        jsw_obj_fim(&w);
+        if (credfio_iniciar(SRV_PROV[k], jsw_texto_final(&w))) { ultimo[k] = h; tinha[k] = 1; }
+        jsw_livre(&w);
+      }
+    } else if (tinha[k]) {
+      if (credfio_iniciar(SRV_PROV[k], "null")) { tinha[k] = 0; ultimo[k] = 0; }
+    }
+    if (txt) { memset(txt, 0, strlen(txt)); free(txt); }
+  }
+  { int res; credfio_resultado(SRV_PROV[0], &res); credfio_resultado(SRV_PROV[1], &res); }
+}
+
+void servidores_conta_aplicar(const char *prov, const char *txt) {
+  char nome[40], *ja;
+  int k = !strcmp(prov, "jellyfin") ? 0 : !strcmp(prov, "emby") ? 1 : -1;
+  if (k < 0 || !txt || !srvTemToken(txt)) return;
+  snprintf(nome, sizeof nome, SRV_ARQ[k], perfis_ativo());
+  ja = dados_ler(nome);
+  if (ja) { memset(ja, 0, strlen(ja)); free(ja); return; }   // este aparelho ja tem a dele
+  if (!dados_gravar(nome, txt)) return;
+  printf("[servidores] conexao %s trazida da conta\n", prov);
+  fflush(stdout);
+  if (!ajustes_jellyfin_ligado()) ajustes_definir_jellyfin_ligado(1);
+  servidores_perfil_trocou();
+}
 #include <string.h>
 
 void servidores_carregar(void) {
@@ -78,6 +152,7 @@ void servidores_reproducao_fim(const char *url, double posSeg, double durSeg) {
 
 int servidores_passo(void) {
   static int ligado = -1;
+  srvContaEnviar();
   static unsigned versao;
   int lig = ajustes_jellyfin_ligado(), refazer = 0;
   if (lig != ligado) {

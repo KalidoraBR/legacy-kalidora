@@ -33,4 +33,6 @@ void servidores_reproducao_fim(const char *url, double posSeg, double durSeg);
 // Per-frame housekeeping for app.c: reloads when the option flips and reports
 // whether the Home must be rebuilt. Returns 1 when it should.
 int  servidores_passo(void);
+// KALIDORA: conexao Jellyfin/Emby vinda da conta (sync.c).
+void servidores_conta_aplicar(const char *prov, const char *txt);
 #endif

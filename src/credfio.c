@@ -14,7 +14,7 @@ __attribute__((weak)) int sync_credencial_pedido(SyncCredencialPedido *p) {
 __attribute__((weak)) int sync_empurrar_credencial_pedido(const SyncCredencialPedido *p, const char *prov, const char *j) {
   (void)p; return sync_empurrar_credencial(prov, j);
 }
-#define CF_SLOTS 4
+#define CF_SLOTS 8
 typedef struct { char prov[16]; int estado, res; uint64_t sessao, pedido; } Slot;
 typedef struct { char prov[16]; char *json; SyncCredencialPedido dono; uint64_t pedido; } Pedido;
 static Slot slots[CF_SLOTS];

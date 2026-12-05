@@ -337,7 +337,7 @@ static void desenharVitrine(unsigned agora, float a) {
                                      : c->progresso > 0 ? i18n("Continuar assistindo")
                                      : i18n("No seu catálogo"), 190, 194, 204, 255);
     lMeta = txt_linha_corta(TXT_HERO_META, meta, 226, 228, 234, 255, DESC_TEXTO_W);
-    lSin = sin[0] ? txt_linha_corta(sinopse_estilo(TXT_HERO_SIN), sin, 200, 204, 212, 255, DESC_TEXTO_W)
+    lSin = sin[0] ? txt_linha_corta(SIN_NA_TELA(SIN_TELA_DESCANSO, sinopse_estilo(TXT_HERO_SIN)), sin, 200, 204, 212, 255, DESC_TEXTO_W)
                   : (TxtLinha){ 0 };
     if (okHome) lOk = txt_linha(TXT_CAPTION2, i18n("OK para abrir"), 240, 242, 246, 255);
     // De baixo para cima: dica, sinopse, meta, titulo, origem.
@@ -350,7 +350,17 @@ static void desenharVitrine(unsigned agora, float a) {
       txt_desenhar_alpha(lOk, DESC_X + 22.0f, pill.y + (ph - (float)lOk.h) * 0.5f, k[4]);
       y -= ph + 34.0f;
     }
-    if (lSin.tex) {
+    // KALIDORA: com a sinopse Grande/Muito grande, mais linhas (2 ou 3) do
+    // texto inteiro, em vez de so a primeira frase numa linha.
+    if (lSin.tex && ajustes_sin_tam_tela(SIN_TELA_DESCANSO) > 0 && c->sinopse[0]) {
+      int linhas = ajustes_sin_tam_tela(SIN_TELA_DESCANSO) == 2 ? 3 : 2;
+      TxtEstilo es = SIN_NA_TELA(SIN_TELA_DESCANSO, sinopse_estilo(TXT_HERO_SIN));
+      float ld = (float)lSin.h * 1.18f;
+      float hb = txt_bloco_corta(es, c->sinopse, 200, 204, 212, -1.0f, 0.0f, DESC_TEXTO_W, ld, 0.0f, linhas);
+      y -= hb;
+      txt_bloco_corta(es, c->sinopse, 200, 204, 212, DESC_X, y + (1.0f - k[3]) * 12.0f, DESC_TEXTO_W, ld, k[3], linhas);
+      y -= 16.0f;
+    } else if (lSin.tex) {
       y -= (float)lSin.h;
       txt_desenhar_alpha(lSin, DESC_X, y + (1.0f - k[3]) * 12.0f, k[3]);
       y -= 16.0f;

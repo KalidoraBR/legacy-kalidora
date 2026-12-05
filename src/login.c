@@ -73,6 +73,11 @@ static int qrN(void) { return nuvem_pronta() ? (qrTemRetry() ? 2 : 1) : 0; }
 // Indice do botao "e-mail" na tela do QR.
 static int qrEmail(void) { return qrTemRetry() ? 1 : 0; }
 
+// Fork Kalidora: sem endereco da pagina do QR configurado (TV_LOGIN_WEB_BASE_URL
+// vazio), o QR nao tem como funcionar. A tela abre direto no e-mail e senha e
+// o botao "Usar o codigo QR" some. Com o endereco configurado, nada muda.
+static int semQr(void) { return !nuvem_base_login()[0]; }
+
 static void abrirEmail(void) {
   modo = LG_EMAIL; foco = email[0] ? LE_SENHA : LE_EMAIL; aviso[0] = 0;
 }
@@ -188,6 +193,7 @@ void login_iniciar(void) {
   modo = LG_QR; foco = LE_EMAIL; focoQr = 0; campoAberto = -1; aviso[0] = 0; esperando = 0;
   senhaVisivel = 0;
   apagarTexto(senha, sizeof senha);
+  if (semQr()) { abrirEmail(); return; }
   // Pedir o codigo JA, sem esperar o OK: a pessoa que acabou de instalar o app
   // nao tem nada para decidir nesta tela, e um botao "entrar" antes do codigo
   // so acrescenta um toque e uns segundos de espera depois dele.
@@ -203,7 +209,7 @@ void login_evento(const SDL_Event *e) {
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || e->key.keysym.scancode == NV_SCANCODE_BACK;
   if (modo == LG_EMAIL) {
-    if (voltar) { voltarQr(); return; }
+    if (voltar) { if (!semQr()) voltarQr(); return; }
     if (sessao_estado() == SES_EMAIL) return;   // esperando o servidor
     // Mostrar fica a direita da senha: cima/baixo pulam ele.
     if (k == SDLK_UP)
@@ -213,6 +219,7 @@ void login_evento(const SDL_Event *e) {
     else if (k == SDLK_RIGHT && foco == LE_SENHA) foco = LE_MOSTRAR;
     else if (k == SDLK_LEFT && foco == LE_MOSTRAR) foco = LE_SENHA;
     else if (ok) okEmail();
+    if (semQr() && foco == LE_QR) foco = LE_ENTRAR;
     return;
   }
   if (k == SDLK_UP && focoQr > 0) focoQr--;
@@ -351,9 +358,11 @@ static void desenharEmail(float y, Uint32 agora) {
   pilula(NV_TELA_W * 0.5f, y, LG_EMAIL_PILL_W, st == SES_EMAIL ? "Entrando…" : "Entrar",
          animFoco[LE_ENTRAR], 1.0f, ptFocoEmail, LE_ENTRAR);
   y += LG_PILL_H + 24.0f;
-  pilula(NV_TELA_W * 0.5f, y, LG_EMAIL_PILL_W, "Usar o código QR",
-         animFoco[LE_QR], 1.0f, ptFocoEmail, LE_QR);
-  y += LG_PILL_H + 36.0f;
+  if (!semQr()) {
+    pilula(NV_TELA_W * 0.5f, y, LG_EMAIL_PILL_W, "Usar o código QR",
+           animFoco[LE_QR], 1.0f, ptFocoEmail, LE_QR);
+    y += LG_PILL_H + 36.0f;
+  } else y += 12.0f;
   if (aviso[0]) linhaCentrada(TXT_BODY, aviso, 236, 108, 108, y, 1.0f);
   else if (st != SES_EMAIL && falha[0]) {
     // Ja vem traduzida de sessao.c (formato com i18n): nao passa de novo.

@@ -847,6 +847,25 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
   }
   if (!d->titulo[0]) js_texto(corpo, NULL, "name", d->titulo, sizeof d->titulo);
   if (!d->sinopse[0]) js_texto(corpo, NULL, "description", d->sinopse, sizeof d->sinopse);
+  // KALIDORA: ate 2 generos do meta, como as fileiras de catalogo
+  // ("Programa de TV · Misterio · Drama"); o destaque mostra so os generos.
+  if (!strstr(d->genero, "\xc2\xb7")) {
+    const char *g = js_array(corpo, NULL, "genres");
+    int k = 0;
+    while (g && *g == '"' && k < 2) {
+      char tmp[48]; size_t n = 0;
+      g++;
+      while (*g && *g != '"' && n + 1 < sizeof tmp) tmp[n++] = *g++;
+      tmp[n] = 0;
+      if (*g == '"') g++;
+      if (tmp[0] && strlen(d->genero) + strlen(tmp) + 8 < sizeof d->genero) {
+        size_t l = strlen(d->genero);
+        snprintf(d->genero + l, sizeof d->genero - l, "  \xc2\xb7  %s", desc_genero_pt(tmp));
+        k++;
+      }
+      while (*g == ' ' || *g == ',') g++;
+    }
+  }
   if (!d->backdrop[0] && strlen(d->poster) < sizeof d->backdrop)
     snprintf(d->backdrop, sizeof d->backdrop, "%s", d->poster);
   if (!d->meta[0] || d->restanteMin <= 0) {
@@ -858,8 +877,8 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
                  if (v) js_texto(v, js_fim(v), "runtime", r, sizeof r); }
     metaprov_duracao(r, sizeof r);
     js_texto(corpo, NULL, "releaseInfo", ano, sizeof ano);
-    { char *tr = strstr(ano, "\xe2\x80\x93"); if (tr) *tr = 0; }
-    if (ano[0] >= '0' && ano[0] <= '9' && ano[1] && ano[2] && ano[3] && ano[4] == '-') ano[4] = 0;
+    { char *tr = strstr(ano, "\xe2\x80\x93"); if (tr) { if (tr[3] >= '0' && tr[3] <= '9') { *tr = '-'; memmove(tr + 1, tr + 3, strlen(tr + 3) + 1); } else *tr = 0; } }
+    if (ano[0] >= '0' && ano[0] <= '9' && ano[1] && ano[2] && ano[3] && ano[4] == '-' && !(ano[5] >= '0' && ano[5] <= '9')) ano[4] = 0;
     if (!d->meta[0])
       snprintf(d->meta, sizeof d->meta, "%.20s%s%.20s", ano,
                (ano[0] && r[0]) ? "  \xc2\xb7  " : "", r);
@@ -1528,6 +1547,79 @@ static void consultarProximos(TarefaProx *v, int n, const TkUltimo *ultimo,
   pthread_mutex_destroy(&fila.trava);
 }
 
+// O "UP NEXT" PRONTO DO TRAKT (fork Kalidora). O calculo acima parte de TODAS
+// as series ja vistas (/sync/watched/shows) e pergunta o proximo episodio de
+// cada uma: qualquer serie nao terminada vira "a seguir", inclusive as que a
+// pessoa largou ha anos, e quem comecou pela ultima temporada recebe o
+// primeiro episodio nao visto. O site do Trakt ("Continuar Assistindo") usa
+// GET /sync/progress/up_next: a lista que o PROPRIO Trakt considera em
+// andamento, ja ordenada pela ultima vez assistida e com o proximo episodio
+// calculado por ele. MEDIDO em 05/12/2026: os itens com completed > 0 batem
+// 1 a 1 com o site; os com completed = 0 (nunca comecados, vindos da lista
+// para assistir) o site nao mostra, e aqui tambem ficam de fora.
+// -1 = falhou (quem chama cai no calculo antigo); senao, quantos itens.
+typedef struct { char imdb[24]; int t, e, tvdbEp; long long quandoMs; } TkUpNext;
+#define TK_UPNEXT_MAX 120
+#define TK_UPNEXT_PAG 50
+static int carregarUpNext(const char *const *cab, TkUpNext *v, int max) {
+  int n = 0, pagina;
+  for (pagina = 1; pagina <= (max + TK_UPNEXT_PAG - 1) / TK_UPNEXT_PAG; pagina++) {
+    char url[160], *corpo;
+    const char *p;
+    int st = 0, objetos = 0;
+    snprintf(url, sizeof url, "https://api.trakt.tv/sync/progress/up_next?page=%d&limit=%d",
+             pagina, TK_UPNEXT_PAG);
+    corpo = provedorBaixarSt(url, 12, cab, &st);
+    if (!corpo || st != 200) {
+      printf("[trakt] up next: HTTP %d na pagina %d; uso o calculo antigo\n", st, pagina);
+      fflush(stdout);
+      free(corpo);
+      return pagina == 1 ? -1 : n;
+    }
+    p = filmesPula(corpo);
+    if (*p != '[') { free(corpo); return pagina == 1 ? -1 : n; }
+    p = filmesPula(p + 1);
+    while (*p == '{' && n < max) {
+      const char *f = filmesObjetoFim(p), *sh, *pr, *nx;
+      if (!f) break;
+      objetos++;
+      sh = strstr(p, "\"show\"");
+      pr = strstr(p, "\"progress\"");
+      if (sh && sh < f && pr && pr < f) {
+        const char *shObj = strchr(sh, '{'), *prObj = strchr(pr, '{');
+        const char *shFim = shObj ? filmesObjetoFim(shObj) : NULL;
+        const char *prFim = prObj ? filmesObjetoFim(prObj) : NULL;
+        char id[24] = "", quando[40] = "";
+        if (shFim && prFim && shFim <= f && prFim <= f) {
+          js_texto(shObj, shFim, "imdb", id, sizeof id);
+          nx = strstr(prObj, "\"next_episode\"");
+          if (!strncmp(id, "tt", 2) && js_num(prObj, prFim, "completed", 0.0) > 0.0 &&
+              nx && nx < prFim && (nx = strchr(nx, '{')) && nx < prFim) {
+            const char *nxFim = filmesObjetoFim(nx);
+            int t = nxFim ? (int)js_num(nx, nxFim, "season", -1.0) : -1;
+            int e = nxFim ? (int)js_num(nx, nxFim, "number", -1.0) : -1;
+            if (t >= 0 && e > 0) {
+              js_texto(prObj, prFim, "last_watched_at", quando, sizeof quando);
+              snprintf(v[n].imdb, sizeof v[n].imdb, "%s", id);
+              v[n].t = t; v[n].e = e;
+              v[n].tvdbEp = metaep_tvdb_video(nx, nxFim);
+              v[n].quandoMs = quando[0] ? js_ms_iso(quando) : 0;
+              n++;
+            }
+          }
+        }
+      }
+      p = filmesPula(f);
+      if (*p == ',') p = filmesPula(p + 1);
+    }
+    free(corpo);
+    if (objetos < TK_UPNEXT_PAG || n >= max) break;
+  }
+  printf("[trakt] up next do Trakt: %d serie(s) em andamento\n", n);
+  fflush(stdout);
+  return n;
+}
+
 // TODOS OS FILMES VISTOS (#212). carregarHistoricoReal le as ultimas 100
 // reproducoes, e quem ve serie enche esse limite de episodios: no log da #212
 // ("historico: 12 serie(s) com ultimo episodio visto") nenhum filme entrou, e
@@ -1899,7 +1991,71 @@ int trakt_continuar(CatItem *saida, int max) {
       tarDe[u] = nTar++;
     }
     consultarProximos(tar, nTar, ultLocal, cab, pedido);
-    for (u = 0; ajustes_cw_proximo() && u < nUltLocal; u++) {
+    // Fork Kalidora: com o "up next" do Trakt em maos, ELE decide quais series
+    // estao em andamento e qual e o proximo episodio. O calculo antigo (todas as
+    // series vistas) so roda quando o up next falha.
+    { static TkUpNext up[TK_UPNEXT_MAX];   // fio do Trakt e unico; fora da pilha
+      int nUp = ajustes_cw_proximo() ? carregarUpNext(cab, up, TK_UPNEXT_MAX) : -1, i;
+      for (i = 0; i < nUp; i++) {
+        int k, ja = 0, alvo;
+        size_t L = strlen(up[i].imdb);
+        // A serie ja esta na fileira por um episodio PAUSADO. O Trakt guarda
+        // pausas para sempre: uma pausa no T7E7 de anos atras ganhava do T9E13
+        // que a pessoa esta vendo (MEDIDO, Arquivo X). Pausa ANTERIOR ao up next
+        // esta vencida e da lugar a ele; pausa no proprio episodio (ou depois)
+        // fica, porque guarda a posicao.
+        alvo = -1;
+        for (k = 0; k < n; k++)
+          if (!strncmp(saida[k].imdb, up[i].imdb, L) &&
+              (saida[k].imdb[L] == 0 || saida[k].imdb[L] == ':')) {
+            int antes = saida[k].temporada < up[i].t ||
+                        (saida[k].temporada == up[i].t && saida[k].episodio < up[i].e);
+            // Tambem vencida: pausa em OUTRO episodio, mais velha que o ultimo
+            // episodio assistido (Power Rangers: pausa T14E1 de julho, depois a
+            // pessoa voltou ao inicio e esta no T5E15). Pausa mais nova que o
+            // ultimo visto continua valendo, em qualquer episodio.
+            int outro = saida[k].temporada != up[i].t || saida[k].episodio != up[i].e;
+            int velha = up[i].quandoMs > 0 && saida[k].retomadoMs < up[i].quandoMs;
+            if ((antes || (outro && velha)) && saida[k].temporada > 0) {
+              printf("[trakt] pausa vencida de %s (T%dE%d) trocada pelo up next T%dE%d\n",
+                     up[i].imdb, saida[k].temporada, saida[k].episodio, up[i].t, up[i].e);
+              alvo = k;
+            } else ja = 1;
+            break;
+          }
+        if (ja) continue;
+        if (alvo >= 0) {
+          if (up[i].quandoMs < saida[alvo].retomadoMs) up[i].quandoMs = saida[alvo].retomadoMs;
+        } else if (n < max) alvo = n++;
+        else {
+          int vel = -1;
+          for (k = 0; k < n; k++)
+            if (saida[k].progresso == 0 &&
+                (vel < 0 || saida[k].retomadoMs < saida[vel].retomadoMs)) vel = k;
+          if (vel < 0 || saida[vel].retomadoMs >= up[i].quandoMs) continue;
+          alvo = vel;
+        }
+        { CatItem *d = &saida[alvo];
+          memset(d, 0, sizeof *d);
+          d->temporada = up[i].t;
+          d->episodio = up[i].e;
+          d->tvdbEp = up[i].tvdbEp;
+          snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", up[i].imdb, d->temporada, d->episodio);
+          snprintf(d->tipo, sizeof d->tipo, "series");
+          d->progresso = 0;
+          d->retomadoMs = up[i].quandoMs;
+          if (nProxLocal < TK_ULT_MAX) {
+            TkProximo *pp = &proxIdsLocal[nProxLocal++];
+            snprintf(pp->id, sizeof pp->id, "%s", d->imdb);
+            pp->confirmado = 1;
+          }
+          printf("[trakt] a seguir (up next): %s\n", d->imdb);
+        }
+      }
+      if (nUp >= 0) u = nUltLocal;   // up next valeu: o calculo antigo nao roda
+      else u = 0;
+    }
+    for (; ajustes_cw_proximo() && u < nUltLocal; u++) {
       int k, ja = 0, alvo, proxT = ultLocal[u].temporada, proxE = ultLocal[u].episodio + 1;
       int proxTvdb = 0;
       size_t L = strlen(ultLocal[u].imdb);

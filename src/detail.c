@@ -308,6 +308,9 @@ static GfxRect maisAncora;  // onde o "..." foi desenhado (ilha detmais.h)
 // nela, baixo nela entra nas secoes, cima volta aos botoes. OK pede ao roteador
 // (app.c) para abrir o painel Social na atividade deste titulo.
 static int  focoAmigos = 0;
+// KALIDORA: a sinopse vira um ponto de foco entre os botoes e o resto da pagina;
+// OK abre o texto completo (sinopse_abrir).
+static int  focoSinopse = 0;
 static int  pedAmigos = 0;
 static int  pedExplorar = 0;   // circular "Explorar": o roteador abre a toca neste titulo
 #define DET_PTR_AMIGOS 99
@@ -1570,7 +1573,7 @@ static void abrirInterno(const HomeItem *it) {
   trocaarte_fechar();
   audAberta = 0; audTempAberta = -1; audTempVista = -1; frasesAberta = 0;
   item = *it;
-  aberto = 1; saindo = 0; nivel = 0; botao = 0; focoAmigos = 0;
+  aberto = 1; saindo = 0; nivel = 0; botao = 0; focoAmigos = 0; focoSinopse = 0;
   amtui_fechar();
   detmais_zerar();
   heroReiniciar();
@@ -3088,7 +3091,11 @@ static void detail_evento_(const SDL_Event *e) {
     if (!okDesceEm) return;
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
     okDesceEm = 0;
-    if (nivel == 0 && focoAmigos) {
+    if (nivel == 0 && focoSinopse) {
+      const CatItem *ci = cat_item(idx);
+      const char *t = sinopseDe(idx);
+      if (t && t[0]) sinopse_abrir(ci ? ci->titulo : "", t);
+    } else if (nivel == 0 && focoAmigos) {
       // A lista do que cada amigo achou, AQUI (dono, 06/10/2026), e nao mais a
       // aba Atividade do painel — que repetia so "viu".
       AmigosTitulo at;
@@ -3315,8 +3322,18 @@ static void detail_evento_(const SDL_Event *e) {
     // Up opens the existing rating card; rated titles can edit their stars.
     // CIMA na ilha de amigos volta ao botao em que estava; BAIXO entra nas secoes;
     // ESQUERDA pede o menu lateral como o primeiro botao.
+    if (focoSinopse) {
+      if (k == SDLK_UP) { focoSinopse = 0; return; }
+      if (k == SDLK_LEFT) { pediuMenu = 1; return; }
+      if (k != SDLK_DOWN) return;
+      focoSinopse = 0;   // BAIXO segue o caminho de antes (amigos, secoes)
+      { AmigosTitulo at;
+        if (amigosDoTitulo(&at)) { focoAmigos = 1; return; } }
+    } else if (!focoAmigos && k == SDLK_DOWN && !(carro && !carCheia) && sinopseDe(idx) && sinopseDe(idx)[0]) {
+      focoSinopse = 1; return;
+    }
     if (focoAmigos) {
-      if (k == SDLK_UP) { focoAmigos = 0; return; }
+      if (k == SDLK_UP) { focoAmigos = 0; focoSinopse = sinopseDe(idx) && sinopseDe(idx)[0]; return; }
       if (k == SDLK_LEFT) { pediuMenu = 1; return; }
       if (k != SDLK_DOWN) return;
       focoAmigos = 0;
@@ -4068,7 +4085,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     int alvoHold = (nivel >= 1 && (foco.fileira == SEC_EPISODIOS ||
                                    (foco.fileira == SEC_TEMPORADAS && !ehShuffle(foco.coluna)))) ||
                    (nivel >= 1 && foco.fileira == SEC_COMENTARIOS && ehSerie() && foco.coluna == 1) ||
-                   (nivel == 0 && !focoAmigos && acaoEm(botao) == ACAO_PRIMARIO);
+                   (nivel == 0 && !focoAmigos && !focoSinopse && acaoEm(botao) == ACAO_PRIMARIO);
     if (alvoHold && dur >= 150u) {
       float p = (float)(dur - 150u) / (float)(NV_HOLD_MS - 150);
       if (p > 1.0f) p = 1.0f;
@@ -4720,9 +4737,9 @@ static void heroWeb(float a, float desloc) {
   // o progresso agora e uma barra dentro do proprio botao de retomar.
   float temRetom = 0.0f;
   float hSin = 0.0f;
-  if (sin) hSin = sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
+  if (sin) hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
                             larguraTextoHero(), NV_DETW2_LD_SIN, 0.0f,
-                            NV_DETW2_SIN_LINHAS);
+                            ajustes_sin_detalhe_linhas()));
   // DADO A CAMINHO: sinopse e meta chegam da rede depois que a pagina abre.
   // Enquanto o pedido esta em voo desenha-se o ESQUELETO do texto no lugar e
   // RESERVA-SE a altura dele; quando o texto chega ele esvanece por cima e a
@@ -4944,15 +4961,15 @@ static void heroWeb(float a, float desloc) {
     if (botao >= n) botao = n - 1;
     float bx = NV_DETW2_X;
     GfxRect rp = heroAcaoRect(&bx, &cyBtn, larguraPrimario(rot), NV_DETW2_BTN_H);
-    desenhaBotao(rp, rot, 0, nivel == 0 && botao == nb, a);
+    desenhaBotao(rp, rot, 0, nivel == 0 && !focoSinopse && botao == nb, a);
     player_morph_de(morphLogo, rp);   // A3: o morph da abertura parte daqui
     primarioPct = -1;   // os outros botoes nao tem trilho
     if (a > 0.3f) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroDetalhe, NULL, -1, nb);
-    bx += det_avanco(rp.w, nivel == 0 && botao == nb, NV_DETW2_FOCO_SX, NV_DETW2_BTN_GAP); nb++;
+    bx += det_avanco(rp.w, nivel == 0 && !focoSinopse && botao == nb, NV_DETW2_FOCO_SX, NV_DETW2_BTN_GAP); nb++;
     if (temInicio()) {
       // "Assistir do comeco" entre o primario e os circulares (issue #46).
       const char *rotIni = i18n("Assistir do começo");
-      int selIni = nivel == 0 && botao == nb;
+      int selIni = nivel == 0 && !focoSinopse && botao == nb;
       static float inicioExp;   // largura da pilula (0..1)
       static float inicioRot;   // alpha do rotulo (0..1)
       static Uint32 inicioTick;
@@ -4996,16 +5013,16 @@ static void heroWeb(float a, float desloc) {
     }
     if (temLembrar() && !acoesAgrupadas()) {
       const CatItem *ciL = cat_item(idx);
-      int foc = nivel == 0 && botao == nb;
+      int foc = nivel == 0 && !focoSinopse && botao == nb;
       float ext = foc ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
       bx += ext;
       GfxRect rs = { bx, cyBtn - NV_DETW2_CIRC * 0.5f,
                      NV_DETW2_CIRC, NV_DETW2_CIRC };
       if (detalheRetrato()) rs = heroAcaoRect(&bx, &cyBtn, rs.w, rs.h);
       desenhaLembrete(rs, ciL && agenda_lembrete(ciL->imdb),
-                      nivel == 0 && botao == nb, a);
+                      nivel == 0 && !focoSinopse && botao == nb, a);
       if (a > 0.3f) ponteiro_alvo(rs.x, rs.y, rs.w, rs.h, ponteiroDetalhe, NULL, -1, nb);
-      bx += det_avanco(NV_DETW2_CIRC, nivel == 0 && botao == nb, NV_DETW2_FOCO_SY, NV_DETW2_BTN_GAP); nb++;
+      bx += det_avanco(NV_DETW2_CIRC, nivel == 0 && !focoSinopse && botao == nb, NV_DETW2_FOCO_SY, NV_DETW2_BTN_GAP); nb++;
     }
     if (acoesAgrupadas()) {
       static float reveal, revealVelocity;
@@ -5020,7 +5037,7 @@ static void heroWeb(float a, float desloc) {
         anim_mola2(&revealVelocity,reveal,maisAcoes ? 1.0f : 0.0f,elapsed*.001f,16.0f);
       float progress = anim_clamp(reveal,0,1);
       int first = nb;
-      float ext = nivel == 0 && botao == first ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
+      float ext = nivel == 0 && !focoSinopse && botao == first ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
       bx += ext;   // focused Add grows left: keep the gap to the previous button
       GfxRect anchor = {bx,cyBtn-NV_DETW2_CIRC*.5f,NV_DETW2_CIRC,NV_DETW2_CIRC};
       // Draw outgoing circles behind Add, then keep the anchor in front.
@@ -5031,10 +5048,10 @@ static void heroWeb(float a, float desloc) {
         // the stagger distance; every circle at or past it shifts right —
         // the focused one by one half, the ones beyond by two — so the gaps
         // stay 18.
-        float jext = nivel == 0 && botao > first && botao <= j
+        float jext = nivel == 0 && !focoSinopse && botao > first && botao <= j
           ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) * (1.0f + (botao < j)) *
             anim_clamp((progress-(botao-first-1)*.045f)/.78f,0,1) : 0.0f;
-        int selected = nivel == 0 && botao == j;
+        int selected = nivel == 0 && !focoSinopse && botao == j;
         GfxRect rc = {bx+((j-first)*(NV_DETW2_CIRC+NV_DETW2_BTN_GAP)+ext)*stagger+jext,
           anchor.y,NV_DETW2_CIRC,NV_DETW2_CIRC};
         int action = acaoEm(j);
@@ -5045,10 +5062,10 @@ static void heroWeb(float a, float desloc) {
         if (maisAcoes && a > .3f && stagger > .85f)
           ponteiro_alvo(rc.x,rc.y,rc.w,rc.h,ponteiroDetalhe,NULL,-1,j);
       }
-      desenhaBotao(anchor,NULL,ACAO_LISTA,nivel == 0 && botao == first,a);
+      desenhaBotao(anchor,NULL,ACAO_LISTA,nivel == 0 && !focoSinopse && botao == first,a);
       if (a > .3f) ponteiro_alvo(anchor.x,anchor.y,anchor.w,anchor.h,ponteiroDetalhe,NULL,-1,first);
     } else for (; nb < n; nb++) {
-      int foc = nivel == 0 && botao == nb;
+      int foc = nivel == 0 && !focoSinopse && botao == nb;
       float ext = foc ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
       bx += ext;   // the focused circle grows both ways: keep the gap on its left too
       GfxRect rc = { bx, cyBtn - NV_DETW2_CIRC * 0.5f,
@@ -5159,14 +5176,23 @@ static void heroWeb(float a, float desloc) {
       else f = revela_saida(f);
     }
     if (f < 1.0f) {   // o que saiu esvanece por baixo do que entra
-      if (sinAnt[0]) sinopse_bloco_corta(TXT_DET_SIN, sinAnt, 255, 255, 255, NV_DETW2_X, ySin,
+      if (sinAnt[0]) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sinAnt, 255, 255, 255, NV_DETW2_X, ySin,
                                larguraTextoHero(), NV_DETW2_LD_SIN, a * (1.0f - f),
-                               NV_DETW2_SIN_LINHAS);
+                               ajustes_sin_detalhe_linhas()));
       else esqueletoSinopse(NV_DETW2_X, ySin, a * (1.0f - f));
     }
-    if (sin) sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, NV_DETW2_X, ySin,
+    if (sin && nivel == 0 && focoSinopse) {   // KALIDORA: foco da sinopse
+      float hs = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
+                       larguraTextoHero(), NV_DETW2_LD_SIN, 0.0f, ajustes_sin_detalhe_linhas()));
+      GfxRect fr = { NV_DETW2_X - 22.0f, ySin - 10.0f, larguraTextoHero() + 44.0f, hs + 22.0f };
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor(fr, 22.0f / fminf(fr.w, fr.h), 1.0f, 1.0f, 1.0f, 0.10f * a * f);
+      gfx_cor((GfxRect){ fr.x, fr.y + 12.0f, 4.0f, fr.h - 24.0f }, 0.5f, ar, ag, ab, a * f);
+    }
+    if (sin) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, NV_DETW2_X, ySin,
                        larguraTextoHero(), NV_DETW2_LD_SIN, a * f,
-                       NV_DETW2_SIN_LINHAS);
+                       ajustes_sin_detalhe_linhas()));
     else if (esqSin) esqueletoSinopse(NV_DETW2_X, ySin, a * f); }
 
   // --- meta linha 1: generos • generos  ·  ano  ·  [IMDb] nota ---------------
@@ -5832,8 +5858,8 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     if (epData || total > 0) copyBottom -= 40.0f;
     int lines = (int)floorf((copyBottom-y)/29.0f);
     if (lines > epSinLinhas()) lines = epSinLinhas();
-    if (epSin && lines > 0) y += sinopse_bloco_corta(TXT_CAPTION, epSin,171,177,185,
-                                   textX,y,textW,29,a,lines);
+    if (epSin && lines > 0) y += SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_CAPTION, epSin,171,177,185,
+                                   textX,y,textW,29,a,lines));
     float x = textX, ratingY = y + 10.0f;
     if (epData) {
       const char *date = epData;
@@ -5953,9 +5979,9 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
   // e as notas em negrito para segundo plano. E o estilo que a sinopse ja usa no
   // card do layout Apple (logo acima), com a entrelinha dele (NV_LD_CAPTION).
   if (epSin)
-    sinopse_bloco_corta(TXT_CAPTION, epSin, 255, 255, 255, textoX,
+    SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_CAPTION, epSin, 255, 255, 255, textoX,
                     r.y + epThumbH() + NV_DETP_EPM_SIN_DY,
-                    epTextoW(), NV_DETP_EP_LD_SIN, a * .80f, epSinLinhas());
+                    epTextoW(), NV_DETP_EP_LD_SIN, a * .80f, epSinLinhas()));
 
   // Modern metadata lives only in the second panel row.
   {

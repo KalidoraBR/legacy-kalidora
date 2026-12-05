@@ -23,5 +23,16 @@ void addonsui_ponteiro(int i, int b);
 int  addonsui_foco(void);
 int  addonsui_ao_vivo(void);
 int  addonsui_addon_ao_vivo(int i);
+// Fork Kalidora: a pagina de UM addon (-> na linha dele), com "Remover addon".
+// -1 = na lista. armado = o primeiro OK ja foi (o segundo remove).
+int  addonsui_detalhe(void);
+int  addonsui_det_foco(void);   // KALIDORA: 0 subir, 1 descer, 2 remover
+int  addonsui_armado(void);
+#ifdef NV_TOUCH_UI
+void addonsui_detalhes(int i, int b);   // toque na seta da linha
+#endif
+#ifdef AJUSTES_TESTE
+void addonsui_teste_detalhe(int d, int armado);
+#endif
 
 #endif

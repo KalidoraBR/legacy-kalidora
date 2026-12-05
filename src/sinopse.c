@@ -15,6 +15,11 @@
 #define NV_ESCALA_TELA
 #include "escala.h"
 
+// KALIDORA: cada tela tem o seu tamanho de sinopse (ajustes_sin_tam_tela).
+static int telaAtual = SIN_TELA_INICIO;
+int sinopse_tela(int t) { int a = telaAtual; telaAtual = t; return a; }
+static int tamTela(void) { return ajustes_sin_tam_tela(telaAtual); }
+
 static int corpoOriginal(TxtEstilo e) {
   switch (e) {
     case TXT_ILHA_APOIO: return 16;
@@ -28,13 +33,13 @@ static int corpoOriginal(TxtEstilo e) {
   }
 }
 static int corpo(TxtEstilo original) {
-  int n = corpoOriginal(original), tamanho = ajustes_sinopse_tamanho();
+  int n = corpoOriginal(original), tamanho = tamTela();
   if (!tamanho || !n) return n;
-  if (original == TXT_HERO_SIN) return 24; // Integration: Grande is 24/32.
-  return (n * 125 + 50) / 100;
+  if (original == TXT_HERO_SIN) return tamanho == 2 ? 28 : 24; // Grande 24/32; Muito grande 28/38 (Kalidora)
+  return (n * (tamanho == 2 ? 150 : 125) + 50) / 100;
 }
 TxtEstilo sinopse_estilo(TxtEstilo original) {
-  if (!ajustes_sinopse_tamanho()) return original;
+  if (!tamTela()) return original;
   switch (corpo(original)) {
     case 19: return TXT_SINOPSE_19;
     case 20: return TXT_SINOPSE_20;
@@ -58,12 +63,12 @@ TxtEstilo sinopse_estilo(TxtEstilo original) {
 }
 float sinopse_entrelinha(TxtEstilo original, float leading) {
   int n = corpoOriginal(original);
-  if (!ajustes_sinopse_tamanho()) return leading;
-  if (original == TXT_HERO_SIN) return 32.0f;
+  if (!tamTela()) return leading;
+  if (original == TXT_HERO_SIN) return tamTela() == 2 ? 38.0f : 32.0f;
   return n ? leading * (float)corpo(original) / (float)n : leading;
 }
 int sinopse_linhas(TxtEstilo original, float leading, int maxLinhas) {
-  if (!ajustes_sinopse_tamanho() || original == TXT_HERO_SIN) return maxLinhas;
+  if (!tamTela() || original == TXT_HERO_SIN || telaAtual == SIN_TELA_TITULO || telaAtual == SIN_TELA_PAUSA) return maxLinhas;
   float novo = sinopse_entrelinha(original, leading);
   int n = maxLinhas > 0 && novo > 0 ? (int)floorf((float)maxLinhas * leading / novo + .001f) : maxLinhas;
   return maxLinhas > 0 && n < 1 ? 1 : n;
@@ -77,7 +82,7 @@ float sinopse_bloco_corta(TxtEstilo original, const char *texto, int r, int g, i
 }
 float sinopse_bloco(TxtEstilo original, const char *texto, int r, int g, int b,
                     float x, float y, float larg, float leading, float alpha, int maxLinhas) {
-  if (!ajustes_sinopse_tamanho())
+  if (!tamTela())
     return txt_bloco(original, texto, r, g, b, x, y, larg, leading, alpha, maxLinhas);
   return sinopse_bloco_corta(original, texto, r, g, b, x, y, larg, leading, alpha, maxLinhas);
 }

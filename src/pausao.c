@@ -41,7 +41,7 @@
 #define PAUSAO_BASE      150.0f    // margem inferior da ficha
 #define PAUSAO_LARG      900.0f    // largura da sinopse
 #define PAUSAO_LD_SIN     36.0f    // 23 px x 1,55
-#define PAUSAO_SIN_LINHAS     3
+#define PAUSAO_SIN_LINHAS     4   // KALIDORA: era 3
 #define PAUSAO_CHIP_H     56.0f
 // NOTAS: todas as que o titulo tem (IMDb, TMDB, Rotten Tomatoes, Metacritic,
 // Letterboxd...), numa linha propria embaixo da meta, com vao de 40 entre elas
@@ -311,8 +311,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     if (notas.n > 0) alt += 14.0f + PAUSAO_NOTAS_H; }
   sin = epSinopse[0] ? epSinopse : c->sinopse;
   if (sin[0]) {
-    hSin = sinopse_bloco_corta(TXT_DET_META2, sin, 0, 0, 0, -1.0f, 0.0f,
-                           PAUSAO_LARG, PAUSAO_LD_SIN, 0.0f, PAUSAO_SIN_LINHAS);
+    hSin = SIN_NA_TELA(SIN_TELA_PAUSA, sinopse_bloco_corta(TXT_DET_META2, sin, 0, 0, 0, -1.0f, 0.0f,
+                           PAUSAO_LARG, PAUSAO_LD_SIN, 0.0f, PAUSAO_SIN_LINHAS));
     alt += 16.0f + hSin;
   }
   temCast = c->nElenco > 0 && ajustes_pausa_elenco();
@@ -347,8 +347,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   }
   if (hSin > 0.0f) {
     y += 16.0f;
-    sinopse_bloco_corta(TXT_DET_META2, sin, 243, 242, 239, PAUSAO_X, y, PAUSAO_LARG,
-                    PAUSAO_LD_SIN, a * 0.78f, PAUSAO_SIN_LINHAS);
+    SIN_NA_TELA(SIN_TELA_PAUSA, sinopse_bloco_corta(TXT_DET_META2, sin, 243, 242, 239, PAUSAO_X, y, PAUSAO_LARG,
+                    PAUSAO_LD_SIN, a * 0.78f, PAUSAO_SIN_LINHAS));
     y += hSin;
   }
 

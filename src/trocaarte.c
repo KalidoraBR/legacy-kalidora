@@ -1,6 +1,7 @@
 // "Trocar arte" (#142). Ver trocaarte.h para o que a tela faz e de onde vem
 // cada miniatura; aqui ficam o fio do TMDB, a grade e a previa.
 #include "trocaarte.h"
+#include "logotam.h"
 #include "arteescolha.h"
 #include "artehero.h"
 #include "ajustes.h"
@@ -54,6 +55,9 @@ static float mola;           // 0..1, entrada e saida
 static int aba;              // 0 fundos, 1 logos
 static int naAba;            // foco na linha das abas (e nao na grade)
 static int naFiltro;         // ...e, nela, no chip de idioma
+// KALIDORA (06/12): chip "Tamanho do logo" (aba Logos) e o painel dele:
+// pagina inicial, pagina do titulo e player, cada uma com o seu tamanho.
+static int naTam, tamAberto, tamLinha;
 static char filtro[8];       // idioma mostrado nas duas abas ("" = todos, "-" = sem texto)
 static int foco[2];          // indice em cand[aba], nao na lista visivel
 static int topo[2];          // primeira linha visivel da grade
@@ -292,6 +296,7 @@ void trocaarte_abrir(const CatItem *it) {
   artehero_id_escolha(&item, chave, sizeof chave);
   if (!chave[0]) return;
   aberto = 1; aba = 0; naAba = 0; naFiltro = 0; okDesceu = 0; mudou = 0;
+  naTam = tamAberto = tamLinha = 0;
   filtro[0] = 0;
   foco[0] = foco[1] = 0; topo[0] = topo[1] = 0;
 #ifdef NV_TOUCH_UI
@@ -535,13 +540,18 @@ static void mover(int dx, int dy) {
   if (naAba) {
     char l[TA_FILTROS][8];
     int temFiltro = idiomasDaAba(aba, l) >= 2;
-    if (naFiltro) {
-      if (dx < 0 || !temFiltro) naFiltro = 0;
+    if (naTam) {
+      if (aba != 1 || dx < 0) { naTam = 0; naFiltro = aba == 1 && temFiltro; }
+      else if (dy > 0) { naTam = 0; naAba = 0; }
+    } else if (naFiltro) {
+      if (dx > 0 && aba == 1) { naFiltro = 0; naTam = 1; }
+      else if (dx < 0 || !temFiltro) naFiltro = 0;
       else if (dy > 0) { naFiltro = 0; naAba = 0; }
     } else if (dx) {
       int nova = aba + dx;
       if (nova >= 0 && nova <= 1) { aba = nova; previa[0] = 0; focoDesde = SDL_GetTicks(); }
       else if (nova == 2 && temFiltro) naFiltro = 1;
+      else if (nova == 2 && aba == 1) naTam = 1;
     } else if (dy > 0) naAba = 0;
     pthread_mutex_unlock(&trava);
     return;
@@ -561,8 +571,39 @@ static void mover(int dx, int dy) {
   pthread_mutex_unlock(&trava);
 }
 
+// 0 = segue o ajuste geral; 1..13 = 80%..200%.
+static int tamIndice(int pct) { return pct ? (pct - LOGOTAM_MIN) / LOGOTAM_PASSO + 1 : 0; }
+static int tamPct(int i) { return i <= 0 ? 0 : LOGOTAM_MIN + (i - 1) * LOGOTAM_PASSO; }
+static void tamMudar(int d) {
+  int i = tamIndice(logotam_obter(chave, tamLinha)) + d;
+  int n = (LOGOTAM_MAX - LOGOTAM_MIN) / LOGOTAM_PASSO + 1;
+  if (i < 0) i = 0;
+  if (i > n) i = n;
+  logotam_definir(chave, tamLinha, tamPct(i));
+}
+
 void trocaarte_evento(const SDL_Event *e) {
   if (!aberto) return;
+  if (tamAberto) {
+    if (e->type == SDL_KEYDOWN) {
+      SDL_Keycode k = e->key.keysym.sym;
+      if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+          k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) { tamAberto = 0; return; }
+      switch (k) {
+        case SDLK_UP:    if (tamLinha > 0) tamLinha--; break;
+        case SDLK_DOWN:  if (tamLinha < LOGO_TELAS - 1) tamLinha++; break;
+        case SDLK_LEFT:  tamMudar(-1); break;
+        case SDLK_RIGHT: tamMudar(1); break;
+        case SDLK_RETURN: case SDLK_KP_ENTER: okDesceu = 1; break;
+        default: break;
+      }
+    } else if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN ||
+                                        e->key.keysym.sym == SDLK_KP_ENTER) && okDesceu) {
+      okDesceu = 0;
+      tamAberto = 0;
+    }
+    return;
+  }
   if (e->type == SDL_KEYDOWN) {
     SDL_Keycode k = e->key.keysym.sym;
 #ifdef NV_TOUCH_UI
@@ -590,6 +631,7 @@ void trocaarte_evento(const SDL_Event *e) {
                                e->key.keysym.sym == SDLK_KP_ENTER)) {
     if (!okDesceu) return;
     okDesceu = 0;
+    if (naAba && naTam) { tamAberto = 1; tamLinha = 0; return; }
     if (naAba && naFiltro) {
       pthread_mutex_lock(&trava);
       filtroProximo(aba);
@@ -608,7 +650,7 @@ static void ponteiroFoco(int a, int b) {
 #endif
   if (a == -2) { naAba = 1; naFiltro = 1; return; }
   if (a < 0) { naAba = 1; naFiltro = 0; if (b != aba) { aba = b; previa[0] = 0; } focoDesde = SDL_GetTicks(); return; }
-  naAba = 0; naFiltro = 0;
+  naAba = 0; naFiltro = 0; naTam = 0;
   if (b >= 0 && b < nCand[aba] && foco[aba] != b) { foco[aba] = b; focoDesde = SDL_GetTicks(); }
 }
 #ifdef NV_TOUCH_UI
@@ -705,12 +747,13 @@ void trocaarte_desenhar(const char *logoPagina) {
         TxtLinha l = txt_linha(TXT_DET_META2, rot[k], 255, 255, 255, 255);
         GfxRect r = { x, y, l.w + 56.0f, 52.0f };
         if (telefoneui_ativo()) r.w = fminf(r.w, (NV_TELA_W - TA_X0 * 2 - 14) * .5f);
-        desenhaAba(r, rot[k], aba == k, naAba && !naFiltro && aba == k, a);
+        desenhaAba(r, rot[k], aba == k, naAba && !naFiltro && !naTam && aba == k, a);
         if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFoco, NULL, -1, k);
         x += r.w + 14.0f;
       }
       // CHIP DE IDIOMA: so quando o TMDB trouxe mais de um idioma nesta aba.
       // OK troca (todos -> cada idioma -> todos); um degrau a direita de Logos.
+      float xTam = x + 8.0f;
       { char l[TA_FILTROS][8];
         if (idiomasDaAba(aba, l) >= 2) {
           char rf[80];
@@ -723,8 +766,16 @@ void trocaarte_desenhar(const char *logoPagina) {
           if (telefoneui_ativo()) r.w = fminf(r.w, NV_TELA_W - TA_X0 - r.x);
           desenhaAba(r, rf, filtro[0] != 0, naAba && naFiltro, a);
           if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFoco, NULL, -2, 0);
+          xTam = r.x + r.w + 22.0f;
         } else if (naFiltro) naFiltro = 0;
-      } }
+      }
+      // KALIDORA: "Tamanho do logo" so na aba Logos.
+      if (aba == 1 && !(telefoneui_ativo() && NV_TELA_W < 1500)) {
+        const char *rt = i18n("Tamanho do logo");
+        TxtLinha lt = txt_linha(TXT_DET_META2, rt, 255, 255, 255, 255);
+        int algum = logotam_obter(chave, 0) || logotam_obter(chave, 1) || logotam_obter(chave, 2);
+        desenhaAba((GfxRect){ xTam, y, lt.w + 56.0f, 52.0f }, rt, algum, naAba && naTam, a);
+      } else if (naTam) naTam = 0; }
     { const char *dica = buscando ? i18n("Buscando mais artes…")
                                   : i18n("OK escolhe  ·  Voltar cancela");
       TxtLinha l = txt_linha(TXT_DET_META2, dica, 170, 174, 184, 255);
@@ -808,6 +859,32 @@ void trocaarte_desenhar(const char *logoPagina) {
     txt_desenhar_alpha(l, NV_TELA_W - 96.0f - l.w, TA_Y0 + TA_LINHAS * TA_PASSO - 30.0f, a * 0.8f);
   }
   pthread_mutex_unlock(&trava);
+  if (tamAberto) {
+    static const char *nomes[LOGO_TELAS] = { "Página inicial", "Página do título", "Player (controles e pausa)" };
+    GfxRect pn = { TA_X0, 612.0f, 820.0f, 84.0f + LOGO_TELAS * 76.0f + 56.0f };
+    int k;
+    plrui_material(pn, 28.0f, 1, a);
+    { TxtLinha l = txt_linha(TXT_DET_META2, i18n("Tamanho do logo deste título"), 245, 248, 255, 255);
+      txt_desenhar_alpha(l, pn.x + 36.0f, pn.y + 30.0f, a); }
+    for (k = 0; k < LOGO_TELAS; k++) {
+      GfxRect r = { pn.x + 20.0f, pn.y + 84.0f + k * 76.0f, pn.w - 40.0f, 64.0f };
+      int foc = k == tamLinha, pct = logotam_obter(chave, k), c;
+      char val[48];
+      float tinta = 235.0f / 255.0f, cr, cg, cb;
+      if (foc) { tinta = ajustes_acento_tinta(&cr, &cg, &cb); gfx_cor(r, NV_RAIO_PILL, cr, cg, cb, a); }
+      c = (int)(tinta * 255.0f + 0.5f);
+      if (pct) snprintf(val, sizeof val, "\xe2\x80\xb9  %d%%  \xe2\x80\xba", pct);
+      else snprintf(val, sizeof val, "\xe2\x80\xb9  %s (%d%%)  \xe2\x80\xba", i18n("Geral"),
+                    (int)(ajustes_logo_escala_tela(k) * 100.0f + 0.5f));
+      { TxtLinha l = txt_linha(TXT_DET_META2, i18n(nomes[k]), c, c, c, 255);
+        txt_desenhar_alpha(l, r.x + 26.0f, r.y + (r.h - l.h) * 0.5f, a); }
+      { TxtLinha l = txt_linha(TXT_DET_META2, val, c, c, c, 255);
+        txt_desenhar_alpha(l, r.x + r.w - 26.0f - l.w, r.y + (r.h - l.h) * 0.5f, a); }
+    }
+    { TxtLinha l = txt_linha(TXT_MINI, i18n("\xe2\x97\x80 \xe2\x96\xb6 muda o tamanho  \xc2\xb7  OK ou Voltar fecha  \xc2\xb7  Geral segue os Ajustes"),
+                             170, 174, 184, 255);
+      txt_desenhar_alpha(l, pn.x + 36.0f, pn.y + pn.h - 42.0f, a); }
+  }
 }
 
 // --- teste -------------------------------------------------------------------

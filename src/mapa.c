@@ -1403,7 +1403,7 @@ static unsigned assinatura(const MapaSemente *s, int n) {
 // (explorar-viz.txt), que guarda mais duas coisas: Q da a data dos creditos de
 // uma pessoa (no mapa eles valem enquanto a semente valer) e T abre o
 // /discover de uma palavra-chave, com as obras em linhas O.
-#define VIZ_TEMA_MAX 10
+#define VIZ_TEMA_MAX 16   // KALIDORA: era 10
 typedef struct { long kw; int serie; long long quando; int n; MapaObra o[VIZ_TEMA_MAX]; } VizTema;
 typedef struct {
   MapaSemente *s; int n, maxS;
@@ -2259,7 +2259,7 @@ void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *tema
 // 5. CLIMAS: o estado.
 
 #define CLIMA_NOME     "explorar-climas.txt"
-#define CLIMA_REMOTO   16
+#define CLIMA_REMOTO   48   // KALIDORA: era 16 (duas paginas do /discover)
 #define CLIMA_KW_TAB   48
 #define CLIMA_TAB      4096    // potencia de 2: titulos distintos do catalogo
 
@@ -2274,6 +2274,11 @@ static int nClimaKw;
 static unsigned climaVistos[VIZ_VISTOS];
 static int nClimaVistos;
 static int climaFioVivo, climaCarregado, climaPedeId = -1, climaIndo = -1;
+// KALIDORA (06/12): com o Explorar aberto, os climas que ainda nao tem nada
+// do TMDB sao buscados um a um no fundo (antes so ao abrir cada um, e o
+// portal mostrava "Nada deste clima no seu catalogo").
+static int climaPrefetch;
+static unsigned char climaTentou[MAPA_CLIMA_N];
 static char climaChaveApi[96], climaIdioma[12];
 
 int mapa_climas_copiar(MapaClimas *dst, unsigned *revisao) {
@@ -2420,6 +2425,12 @@ static void *climaTrabalhar(void *arg) {
     carregar = !climaCarregado;
     id = climaPedeId;
     climaPedeId = -1;
+    if (id < 0 && climaPrefetch && !carregar) {
+      int k;
+      for (k = 0; k < MAPA_CLIMA_N; k++)
+        if (!climaTentou[k] && climaRem[k].n <= 0) { climaTentou[k] = 1; id = k; break; }
+      if (id < 0) climaPrefetch = 0;
+    }
     if (!carregar && id < 0) { climaFioVivo = 0; pthread_mutex_unlock(&travaClima); break; }
     snprintf(chave, sizeof chave, "%s", climaChaveApi);
     snprintf(idioma, sizeof idioma, "%s", climaIdioma);
@@ -2434,7 +2445,8 @@ static void *climaTrabalhar(void *arg) {
     }
     if (id < 0 || id >= MAPA_CLIMA_N || !chave[0]) continue;
     pthread_mutex_lock(&travaClima);
-    if (climaRem[id].n > 0 && agora - climaRem[id].quando <= CACHE_DIAS * 86400LL) {
+    if (climaRem[id].n > 0 && agora - climaRem[id].quando <= CACHE_DIAS * 86400LL &&
+        !(climaRem[id].n <= 16 && climaRem[id].total > climaRem[id].n)) {
       pthread_mutex_unlock(&travaClima);
       continue;                      // em cache: sem rede
     }
@@ -2451,10 +2463,22 @@ static void *climaTrabalhar(void *arg) {
       if (mapa_clima_consulta(id, 0, ids, CLIMA_KW_MAX, q, sizeof q)) {
         snprintf(cam, sizeof cam, "discover/movie?%s&sort_by=popularity.desc&vote_count.gte=150", q);
         nf = listaDoTmdb(cam, 0, chave, idioma, filmes, CLIMA_REMOTO, &tf);
+        if (nf >= 20 && tf > nf) {   // KALIDORA: a 2a pagina
+          int n2;
+          snprintf(cam, sizeof cam, "discover/movie?%s&sort_by=popularity.desc&vote_count.gte=150&page=2", q);
+          n2 = listaDoTmdb(cam, 0, chave, idioma, filmes + nf, CLIMA_REMOTO - nf, NULL);
+          if (n2 > 0) nf += n2;
+        }
       }
       if (mapa_clima_consulta(id, 1, ids, CLIMA_KW_MAX, q, sizeof q)) {
         snprintf(cam, sizeof cam, "discover/tv?%s&sort_by=popularity.desc&vote_count.gte=100", q);
         ns = listaDoTmdb(cam, 1, chave, idioma, series, CLIMA_REMOTO, &ts);
+        if (ns >= 20 && ts > ns) {   // KALIDORA: a 2a pagina
+          int n2;
+          snprintf(cam, sizeof cam, "discover/tv?%s&sort_by=popularity.desc&vote_count.gte=100&page=2", q);
+          n2 = listaDoTmdb(cam, 1, chave, idioma, series + ns, CLIMA_REMOTO - ns, NULL);
+          if (n2 > 0) ns += n2;
+        }
       }
     }
     pthread_mutex_lock(&travaClima);
@@ -2562,6 +2586,13 @@ void mapa_climas_pedir(void) {
   climaFundir();
   if (!climaCarregado) { climaAcordar(); return; }   // le o cache do disco fora do fio principal
   pthread_mutex_unlock(&travaClima);
+}
+
+void mapa_climas_prebuscar(void) {
+  pthread_mutex_lock(&travaClima);
+  if (!climaChaveApi[0]) { pthread_mutex_unlock(&travaClima); return; }
+  climaPrefetch = 1;
+  climaAcordar();
 }
 
 void mapa_clima_abrir(int id) {

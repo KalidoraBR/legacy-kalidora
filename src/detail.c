@@ -4947,7 +4947,8 @@ static void heroWeb(float a, float desloc) {
       }
       snprintf(hLogoDe, sizeof hLogoDe, "%s", arqLogo); }
     float h, w;
-    logo_caixa(asp, larguraLogoHero(), hLogoVis, &w, &h);   // KALIDORA: por area + ajuste
+    { const CatItem *cl = cat_item(idx);
+      logo_caixa(cl ? cl->imdb : NULL, LOGO_TELA_TITULO, asp, larguraLogoHero(), hLogoVis, &w, &h); }   // KALIDORA
     GfxRect r = { NV_DETW2_X, baseLogo - h, w, h };
     gfx_tex_aspect_atual = 0.0f;   // o logo ja vem na proporcao certa
     morphLogo = r;
@@ -5374,17 +5375,6 @@ static void heroWeb(float a, float desloc) {
         algo = 1;
       }
     }
-    { char mine[96], value[24];
-      int n = reacao_nota(cat_item(idx)->imdb);
-      if (n) { snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value); }
-      else snprintf(value, sizeof value, "—");
-      snprintf(mine, sizeof mine, "%s  %s", i18n("Sua nota"), value);
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      x += 24;
-      gfx_icone((GfxRect){x, yc - 10, 20, 20}, "pl_star", ar, ag, ab, a);
-      plrui_kicker(mine, x + 28, yc - 9, 208, 195, 181, a);
-    }
     // QUANTO DA SERIE VOCE JA VIU, no fim da linha de meta.
     //
     // Fica AQUI e nao no bloco de estado logo acima dos botoes porque aquilo
@@ -5416,6 +5406,18 @@ static void heroWeb(float a, float desloc) {
             x += lp.w;
           } }
       }
+    }
+    // KALIDORA (06/12): "Sua nota" depois do "% assistido" (antes um cobria o outro).
+    { char mine[96], value[24];
+      int n = reacao_nota(cat_item(idx)->imdb);
+      if (n) { snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value); }
+      else snprintf(value, sizeof value, "—");
+      snprintf(mine, sizeof mine, "%s  %s", i18n("Sua nota"), value);
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      x += 24;
+      gfx_icone((GfxRect){x, yc - 10, 20, 20}, "pl_star", ar, ag, ab, a);
+      x += 28.0f + plrui_kicker(mine, x + 28, yc - 9, 208, 195, 181, a);   // KALIDORA: o "% assistido" vinha por cima
     }
   }
 

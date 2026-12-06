@@ -32,6 +32,28 @@ no dia a dia.
 
 ## Novidades
 
+### 2.3.5: Notas do Trakt, Explorar turbinado e tela de carregamento
+
+- Notas sincronizadas com o Trakt nos dois sentidos: as notas da conta aparecem no app (a mais recente vale).
+- Explorar: mais recomendações nos grupos (até 54 títulos), fileira de séries rola junto com o foco, climas carregam no fundo.
+- Busca: sugestões "Filmes populares" e "Séries populares"; a tecla apagar apaga a letra.
+- Nova opção "Fileiras do Jellyfin na Home" (vem desligada).
+- Tela de carregamento da fonte: logo no tamanho da página do título e nome do episódio maior, em negrito.
+- Página inicial: logo grande empurra o texto para baixo em vez de ficar pequeno.
+- Página do título: "Sua nota" não fica mais em cima do "% assistido".
+- Agenda mostra "Carregando…" enquanto busca os dados da série.
+- Aviso de addon fora do ar aparece só uma vez.
+- Imagens mais leves (w1280 no lugar do original de 4K): abrem mais rápido na TV box.
+
+### 2.3.4: Logos maiores, Agenda do Trakt e busca só com AIOMetadata
+
+- Tamanho do logo separado para a página inicial, a página do título e o player, de 80% até 200%.
+- Tamanho do logo por título: Trocar arte > Logos > Tamanho do logo, com um tamanho para cada tela.
+- Agenda mostra as séries que a conta do Trakt acompanha (em andamento, no calendário e vistas no último ano).
+- Listas do Trakt na Biblioteca: lista só de séries agora abre direto nas séries.
+- Busca e sugestões da busca mostram só os catálogos do AIOMetadata.
+- Continuar assistindo: ao sair do player volta para a página inicial, e o episódio começa a buscar fontes sem demora.
+
 ### 2.3.3: Continuar assistindo, episódios e logos
 
 - Continuar assistindo: nome e sinopse do episódio sempre do episódio mostrado no cartão (antes podia aparecer o do episódio anterior).

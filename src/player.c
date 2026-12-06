@@ -55,6 +55,7 @@
 #include "detail.h"
 #include "logotitulo.h"
 #include "logocaixa.h"
+#include "logotam.h"
 #include "extplayer.h"
 #include "corviva.h"
 
@@ -6261,11 +6262,15 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   gfx_tex_aspect_atual = 0.0f;
 
   // O LOGO: a mesma textura do detalhe, so o quad anda e escala ate o centro.
-  lg = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
+  // KALIDORA (dono, 06/12): o logo da abertura segue o tamanho do logo da
+  // PAGINA DO TITULO (ajuste geral ou o deste titulo, Trocar arte > Logos).
+  lg = marca ? tex_obter_larg_qualquer(marca, fminf(640.0f * logotam_fator(c ? c->imdb : NULL, LOGO_TELA_TITULO), 1000.0f)) : 0;
   if (lg) {
-    float ar = tex_aspecto(marca), lw = 560.0f * sc, lh = ar > 0.0f ? lw / ar : 172.0f * sc;
+    float ar = tex_aspecto(marca), lw = 0.0f, lh = 0.0f;
     GfxRect r;
-    if (lh > 172.0f * sc) { lh = 172.0f * sc; lw = lh * ar; }
+    if (ar <= 0.0f) ar = 560.0f / 172.0f;
+    logo_caixa(c ? c->imdb : NULL, LOGO_TELA_TITULO, ar, 560.0f * sc, 172.0f * sc, &lw, &lh);
+    if (lw > NV_TELA_W * 0.8f) { lw = NV_TELA_W * 0.8f; lh = lw / ar; }
     r = (GfxRect){ canto ? lx : cx - lw * 0.5f, anel.y - gap - lh, lw, lh };
     if (morph && l0.w > 0.0f) {
       r.x = l0.x + (r.x - l0.x) * k; r.y = l0.y + (r.y - l0.y) * k;
@@ -6310,9 +6315,10 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   base = canto ? ra.y + 4.0f : ra.y + ra.h + 30.0f; y = base;
   tx = ra.x + ra.w + 20.0f;
   if (linhaEp[0]) {
-    TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, linhaEp, 243, 242, 239, 170, 1100.0f);
+    // KALIDORA (dono, 06/12): o nome do episodio maior e em negrito.
+    TxtLinha l = txt_linha_corta(TXT_ILHA_NOME_L, linhaEp, 246, 245, 242, 235, 1300.0f);
     txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, v * entra);
-    y += 34.0f;
+    y += 44.0f;
   }
   if (ajustes_abertura_addon()) {
     const Stream *st = stream_item(stream_atual());
@@ -7235,7 +7241,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       float ar = tex_aspecto(marca), w, h, teto = yBase - 160.0f;
       // KALIDORA (06/12): por area + "Tamanho dos logos"; sobe a partir da
       // linha do episodio e nunca passa do teto (o alto da tela fica livre).
-      logo_caixa(ar, 480.0f, 150.0f, &w, &h);
+      logo_caixa(c ? c->imdb : NULL, LOGO_TELA_PLAYER, ar, 480.0f, 150.0f, &w, &h);
       if (w > cw * 0.6f) { w = cw * 0.6f; h = ar > 0.0f ? w / ar : h; }
       if (teto > 40.0f && h > teto) { h = teto; w = ar > 0.0f ? h * ar : w; }
       gfx_rect((GfxRect){ cx, yBase - h, w, h }, logo,

@@ -307,6 +307,10 @@ static int pickSel = 0;          // qual dos tres seletores esta em foco
 static LstLista aberta;          // lista aberta (EST_ITENS)
 static int  temAberta;
 static char abertaMidia[8] = "MOVIE";
+// KALIDORA (06/12): a lista abre em Filmes; se Filmes vier vazio, troca
+// sozinha para Series uma vez ("minhas listas do Trakt nao abrem": eram
+// listas so de series abrindo na metade dos filmes).
+static int abertaTrocou;
 static int  acaoSel = 0;
 
 static char recado[160];         // resposta de uma acao ("Fixada", o porque do nao)
@@ -936,6 +940,7 @@ static void abrirLista(int i) {
   snprintf(abertaMidia, sizeof abertaMidia, "%s",
            l->midia[0] ? l->midia : "MOVIE");
   temAberta = 1;
+  abertaTrocou = 0;
   acaoSel = 0;
   recado[0] = 0;
   lst_abrir(&aberta, abertaMidia);
@@ -1240,6 +1245,14 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   (void)agora;
   lerPref();
   atualizarFonte();
+  if (estado() == EST_ITENS && temAberta && !abertaTrocou && !lst_itens_carregando() &&
+      lst_itens_n() == 0 && !strcasecmp(abertaMidia, "MOVIE")) {
+    abertaTrocou = 1;
+    snprintf(abertaMidia, sizeof abertaMidia, "TV");
+    printf("[listas] %s sem filmes: abrindo as series\n", aberta.titulo);
+    lst_abrir(&aberta, abertaMidia);
+    remapear(0);
+  }
   if (teclado_aberto()) teclado_atualizar(dt, agora);
   if (buscaAberta && !teclado_aberto()) {
     // O resultado e CONSUMIDO NA LEITURA (contrato de teclado.h): perguntar

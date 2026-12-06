@@ -11,6 +11,7 @@
 //   2. detalhe — camada sobre a tela corrente
 //   3. menu    — camada sobre a tela corrente
 //   4. a tela corrente (home, busca, biblioteca ou ajustes)
+#include "continuar.h"
 #include "mediaurl.h"
 #include "arranque.h"
 #include "celbotao.h"
@@ -328,6 +329,7 @@ static int consumirFolhaTocar(int *t, int *e) {
 // proximo, em vez de recomecar o terminado. `cwEsperaItem` e uma copia: a
 // fileira pode ser refeita enquanto a lista chega.
 static int cwEspera;
+static int cwVoltarHome;   // KALIDORA: o video saiu do Continuar assistindo
 static CatItem cwEsperaItem;
 static Uint32 cwEsperaDesde;
 #define CW_ESPERA_MS 15000u
@@ -5704,6 +5706,7 @@ void app_atualizar(float dt, Uint32 agora) {
     } else if (tela == TELA_EXPLORAR && explorar_pediu_abrir(&idx)) {
       abrirPorIndice(idx);
     } else if (tela == TELA_HOME && home_pediu_tocar()) {
+      cwVoltarHome = 0;
       // OK no card da retomada com "OK no card" = Retomar (issue #93): abre a
       // pagina do titulo E pede reproducao no mesmo passe. A pagina fica
       // aberta por baixo — Voltar do player cai nela, como o dono espera.
@@ -5740,14 +5743,29 @@ void app_atualizar(float dt, Uint32 agora) {
               } else
                 printf("[cw] %s terminado e sem proximo: abrindo so a pagina\n", cw->imdb);
             } else {
+              // KALIDORA (06/12): o CARTAO ja anuncia o proximo (continuar_proximo,
+              // com o cache cw_proximo.txt): toca ele na hora, sem esperar a
+              // lista de episodios chegar da rede ("demora para buscar fontes").
+              CatItem px;
+              if (continuar_proximo(cw, &px) && px.episodio > 0 && cw->imdb[0] == 't' && cw->imdb[1] == 't') {
+                cwTocarT = px.temporada; cwTocarE = px.episodio;
+                tocar = 1;
+                printf("[cw] %s terminado: toca o proximo do cartao T%dE%d sem esperar a lista\n",
+                       cw->imdb, px.temporada, px.episodio);
+              } else {
               cwEsperaItem = *cw;
               cwEsperaDesde = SDL_GetTicks();
               cwEspera = 1;
               printf("[cw] %s terminado, lista a caminho: o toque espera o proximo\n", cw->imdb);
+              }
             }
           }
         }
+        // KALIDORA (06/12): com id do IMDb ("tt...") o pedido de fonte e
+        // "tt:T:E" e nao depende do video id dos metadados; esperar a lista so
+        // atrasava a busca. Ids de anime (kitsu/mal) continuam esperando.
         if (tocar && cw && !strcmp(cw->tipo, "series") &&
+            !(cw->imdb[0] == 't' && cw->imdb[1] == 't') &&
             !cat_episodio_existe_final(cat_indice_titulo(cw->imdb, it.indice),
                                       cw->imdb, cwTocarT, cwTocarE)) {
           cwEsperaItem = *cw;
@@ -5758,6 +5776,9 @@ void app_atualizar(float dt, Uint32 agora) {
         abrirTitulo(&it, 1, 1);
         if (cwEspera) desc_episodios(detail_indice(), 0);
         if (tocar) detail_pedir_reproduzir();
+        // KALIDORA (dono, 06/12): veio do Continuar assistindo -> ao sair do
+        // video, a pagina inicial (nao a pagina da serie que abriu por baixo).
+        cwVoltarHome = tocar || cwEspera;
       }
     } else if (tela == TELA_BUSCA && busca_pediu_pessoa(&pedPessoa)) {
       abrirPessoa(&pedPessoa);
@@ -5787,6 +5808,7 @@ void app_atualizar(float dt, Uint32 agora) {
         SDL_GetTicks() - cwEsperaDesde > CW_ESPERA_MS) {
       printf("[cw] %s: lista nao chegou a tempo; fica so a pagina\n", cwEsperaItem.imdb);
       cwEspera = 0; cwTocarT = cwTocarE = 0;
+      if (!player_aberto()) cwVoltarHome = 0;
     } else {
       int k = cat_indice_titulo(cwEsperaItem.imdb, detail_indice());
       if (cat_episodios_finais(k, cwEsperaItem.imdb) &&
@@ -6811,7 +6833,7 @@ void app_atualizar(float dt, Uint32 agora) {
         // partir do proprio video parado (ilha_minimizar_dissolver).
         ilha_minimizar_dissolver(player_retido());
 #endif
-      } else if (ajustes_saida_player_home_seca()) {
+      } else if (ajustes_saida_player_home_seca() || cwVoltarHome) {
         // KALIDORA (dono, 06/12): "saio do video e quero a pagina inicial, nao
         // a pagina do episodio". Fecha o que estiver por cima e vai para a home.
         if (detail_aberto()) detail_fechar_seco();
@@ -6819,7 +6841,8 @@ void app_atualizar(float dt, Uint32 agora) {
         if (menu_aberto()) menu_fechar();
         trocarTela(TELA_HOME);
         menu_definir_destino(MENU_INICIO);
-      } }
+      }
+      cwVoltarHome = 0; }
     }
   }
 

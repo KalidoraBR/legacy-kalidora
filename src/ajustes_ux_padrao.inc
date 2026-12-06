@@ -363,4 +363,7 @@
   0, /* KALIDORA: synopsis lines on the home: 3 */
   0, /* KALIDORA: expanded hero: On (as before) */
   0, /* KALIDORA: episode style: Highlight (0), Cards (1) */
-  2, /* KALIDORA: logo size: 100% (2) */
+  2, /* KALIDORA: logo size on home: 100% (2) */
+  2, /* KALIDORA: logo size on title page: 100% */
+  2, /* KALIDORA: logo size in player: 100% */
+  1, /* KALIDORA: personal server rows on Home: off */

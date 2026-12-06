@@ -381,6 +381,11 @@ static void addonFora(void) {
   addonForaVisto = s;
   // Sem internet nenhum addon responde: o aviso e o da rede, nao o do addon.
   if (!nome[0] || rede_saude_offline()) return;
+  // KALIDORA (06/12): uma vez por addon em cada abertura do app (o mesmo
+  // addon fora do ar repetia o aviso a cada pedido).
+  { static char avisados[16][64]; static int nAv; int k;
+    for (k = 0; k < nAv; k++) if (!strcmp(avisados[k], nome)) return;
+    if (nAv < 16) snprintf(avisados[nAv++], sizeof avisados[0], "%s", nome); }
   snprintf(chave, sizeof chave, "addon:%s", nome);
   snprintf(txt, sizeof txt, i18n("O addon %s não respondeu"), ilha_forte(f, sizeof f, nome));
   ilha_avisar(chave, ILHA_ERRO, "aj_puzzle", txt, 6000u, 0);

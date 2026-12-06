@@ -37,6 +37,7 @@
 // da barra de tempo, que e onde o olho ja vai no fim do filme.
 #define RX_MARGEM     96.0f
 #define RX_MAX        400    // reacoes guardadas por perfil
+#define NT_MAX        4000   // KALIDORA: notas por perfil (as do Trakt descem todas)
 
 static const char *const ROTULO[3] = { "Gostei", "Mais ou menos", "Não gostei" };
 static const int VALOR[3] = { REACAO_GOSTEI, REACAO_MAIS_MENOS, REACAO_NAO };
@@ -72,7 +73,7 @@ static char *campo(char **p);
 // do titulo ou "tt:S:E" do episodio. Os tres botoes dos creditos sao o atalho:
 // 8, 5 e 2 (4, 2,5 e 1 estrela).
 typedef struct { char id[40]; int nota; long long quando; unsigned tags; } Nota;
-static Nota notas[RX_MAX];
+static Nota notas[NT_MAX];
 static int  nNotas, notasPerfil = -999;
 
 static const char *arquivoNotas(void) {
@@ -90,7 +91,7 @@ static void carregarNotas(void) {
   nNotas = 0;
   b = dados_ler(arquivoNotas());
   if (!b) return;
-  for (p = b; *p && nNotas < RX_MAX;) {
+  for (p = b; *p && nNotas < NT_MAX;) {
     char *fim = strchr(p, '\n'), *q = p;
     if (fim) *fim = 0;
     if (!strncmp(q, "tt", 2)) {
@@ -108,9 +109,48 @@ static void carregarNotas(void) {
   free(b);
 }
 
+static void gravarNotas(void);
+// KALIDORA (06/12): junta as notas que vieram do Trakt. A mais nova vence;
+// nada daqui volta ao Trakt (ja e de la).
+static int cmpImp(const void *a, const void *b) {
+  long long x = ((const TkNotaImp *)a)->quando, y = ((const TkNotaImp *)b)->quando;
+  return x < y ? -1 : x > y;
+}
+static void importarTrakt(void) {
+  static TkNotaImp v[TK_NOTAS_MAX];
+  static unsigned rev;
+  static int perfilRev = -999;
+  int n, i, k, mudou = 0;
+  if (perfilRev != perfis_ativo()) { perfilRev = perfis_ativo(); rev = 0; }
+  n = trakt_notas_copiar(v, TK_NOTAS_MAX, &rev);
+  if (n <= 0) return;
+  qsort(v, (size_t)n, sizeof v[0], cmpImp);   // a mais velha primeiro: as novas ficam
+  for (i = 0; i < n; i++) {
+    Nota *x = NULL;
+    for (k = 0; k < nNotas; k++) if (!strcmp(notas[k].id, v[i].id)) { x = &notas[k]; break; }
+    if (x) {
+      if (x->nota == v[i].nota || x->quando >= v[i].quando) continue;
+    } else {
+      if (nNotas >= NT_MAX) { memmove(notas, notas + 1, sizeof notas[0] * (size_t)(NT_MAX - 1)); nNotas--; }
+      x = &notas[nNotas++];
+      memset(x, 0, sizeof *x);
+      snprintf(x->id, sizeof x->id, "%s", v[i].id);
+    }
+    x->nota = v[i].nota;
+    x->quando = v[i].quando;
+    mudou++;
+  }
+  if (mudou) {
+    gravarNotas();
+    printf("[reacao] %d nota(s) vinda(s) do Trakt\n", mudou);
+    fflush(stdout);
+  }
+}
+
 static Nota *achaNota(const char *id) {
   int i;
   carregarNotas();
+  importarTrakt();
   for (i = 0; i < nNotas; i++) if (!strcmp(notas[i].id, id)) return &notas[i];
   return NULL;
 }
@@ -126,18 +166,22 @@ int reacao_nota(const char *imdb) {
 }
 
 static void salvarNota(const char *id, int nota) {
-  static char buf[RX_MAX * 64 + 32];
-  size_t k = 0;
-  int i;
   Nota *n = achaNota(id);
   if (!n) {
-    if (nNotas >= RX_MAX) { memmove(notas, notas + 1, sizeof notas[0] * (size_t)(RX_MAX - 1)); nNotas--; }
+    if (nNotas >= NT_MAX) { memmove(notas, notas + 1, sizeof notas[0] * (size_t)(NT_MAX - 1)); nNotas--; }
     n = &notas[nNotas++];
     memset(n, 0, sizeof *n);
     snprintf(n->id, sizeof n->id, "%s", id);
   }
   n->nota = nota;
   n->quando = (long long)time(NULL);
+  gravarNotas();
+}
+
+static void gravarNotas(void) {
+  static char buf[NT_MAX * 64 + 32];
+  size_t k = 0;
+  int i;
   for (i = 0; i < nNotas && k < sizeof buf; i++)
     k += (size_t)snprintf(buf + k, sizeof buf - k, "%s\t%d\t%lld\t%u\n", notas[i].id, notas[i].nota, notas[i].quando, notas[i].tags);
   dados_gravar(arquivoNotas(), buf);

@@ -720,8 +720,10 @@ const char *artehero_url_logo_larg(const char *logo, float larg) {
   // decodificacao sobe de tamanho localmente, sem rede). O card paga um PNG
   // maior (~150 KB contra ~60), uma vez por titulo.
   (void)larg;
-  if (qualidadeImg == 2) tam = "original";
-  else tam = qualidadeImg == 0 ? "w500" : "w1280";
+  // KALIDORA (06/12): na Alta o logo vinha no "original" (ate 4127 px e
+  // 11,9 MB); o maior logo da tela tem ~1000 px. Alta = w1280, Padrao = w780.
+  if (qualidadeImg == 2) tam = "w1280";
+  else tam = qualidadeImg == 0 ? "w500" : "w780";
   if (!logo || !logo[0]) return logo;
   // SVG NAO DECODIFICA. Item com logo .svg pode ja estar gravado no cache do
   // catalogo (entrado antes do filtro da descoberta); devolver a url faria o

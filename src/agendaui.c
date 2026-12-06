@@ -1600,7 +1600,7 @@ static void desenhaEsquerda(const AgC1 *L, float a) {
     y += altLinha(TXT_AJ_CAPS13, kr) + P(10); }
 
   // O titulo, 46/700.
-  txC1(TXT_ILHA_TITULO, 40, it->titulo[0] ? it->titulo : i18n("Série"), AG_INK,
+  txC1(TXT_ILHA_TITULO, 40, it->titulo[0] ? it->titulo : i18n("Carregando…"), AG_INK,
        L->x0, y, 46.0f, w, a);
   y += hC1(TXT_ILHA_TITULO, 40, 46.0f, 244) + P(8);
 
@@ -1848,7 +1848,7 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
     if (temChip(it)) gfx_icone((GfxRect){x + w - pad - sinoW, y + (r.h - sinoW) * .5f, sinoW, sinoW},
                               it->lembrete ? "sino" : "aj_bell", .88f, .9f, .94f, apaga);
     textY = y + (r.h - nh - P(agTelefonePx(8)) - mh) * .5f;
-    txC1(TXT_TITULO3, 48, it->titulo[0] ? it->titulo : i18n("Série"), AG_INK,
+    txC1(TXT_TITULO3, 48, it->titulo[0] ? it->titulo : i18n("Carregando…"), AG_INK,
          tx, textY, corpo, tw, apaga);
     metaTelefone(it, meta, sizeof meta);
     blocoC1(TXT_G28R, 28, meta, tx, textY + nh + P(agTelefonePx(8)), apoio, tw,
@@ -1877,7 +1877,7 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
   { float sw = selo[0] ? seloC1(selo, 0, 0, 0, 1.0f, 0) : 0.0f;
     float nh = hC1(TXT_ILHA_NOME, 24, 24.0f, 244), mh = hC1(TXT_ILHA_APOIO, 16, 18.0f, 179);
     float ny = y + (r.h - nh - P(2) - mh) * 0.5f, nw;
-    nw = txC1(TXT_ILHA_NOME, 24, it->titulo[0] ? it->titulo : i18n("Série"), AG_INK,
+    nw = txC1(TXT_ILHA_NOME, 24, it->titulo[0] ? it->titulo : i18n("Carregando…"), AG_INK,
               tx, ny, 24.0f, sw > 0.0f ? tw - sw - P(10) : tw, apaga);
     if (sw > 0.0f)
       seloC1(selo, tx + nw + P(10), ny + (nh - hC1(TXT_AJ_CAPS13, 14, 15.0f, 255) - P(8)) * 0.5f,
@@ -1904,7 +1904,7 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
       const char *sit = situacaoTxt(it);
       linhaEpisodio(it, ep, sizeof ep);
       if (sit && ep[0]) snprintf(meta, sizeof meta, "%s \xc2\xb7 %s", sit, ep);
-      else snprintf(meta, sizeof meta, "%s", sit ? sit : ep[0] ? ep : i18n("Sem data"));
+      else snprintf(meta, sizeof meta, "%s", sit ? sit : ep[0] ? ep : !it->titulo[0] ? i18n("Buscando os dados da série") : i18n("Sem data"));
     }
     txC1(TXT_ILHA_APOIO, 16, meta, AG_INK2, tx, ny + nh + P(2), 18.0f, tw, apaga); }
 }
@@ -2215,7 +2215,7 @@ static void desenhaModalSerie(const AgItem *it, float a) {
   wTxt = r.x + r.w - AGC_PAD - xTxt;
   { char ep[220], linha[300], falta[64];
     float yt = y + 6.0f;
-    TxtLinha t = txt_linha_corta(TXT_TITULO3, it->titulo[0] ? it->titulo : i18n("Série"),
+    TxtLinha t = txt_linha_corta(TXT_TITULO3, it->titulo[0] ? it->titulo : i18n("Carregando…"),
                                  246, 247, 250, 255, wTxt);
     txt_desenhar_alpha(t, xTxt, yt, a);
     yt += (float)t.h + 6.0f;
@@ -2935,7 +2935,7 @@ static void desenhaEventoCalendario(GfxRect r, const AgItem *it, int foco) {
         gfx_tex_aspect_atual = 0;
       }
     }
-    txC1(TXT_TITULO3, 48, it->titulo[0] ? it->titulo : i18n("Série"),
+    txC1(TXT_TITULO3, 48, it->titulo[0] ? it->titulo : i18n("Carregando…"),
          foco ? 250 : 224, foco ? 250 : 224, foco ? 250 : 224,
          r.x + P(agTelefonePx(112)), r.y + P(agTelefonePx(14)),
          agTelefonePx(40), r.w - P(agTelefonePx(132)), 1);
@@ -2946,7 +2946,7 @@ static void desenhaEventoCalendario(GfxRect r, const AgItem *it, int foco) {
          r.w - P(agTelefonePx(132)), 1);
     return;
   }
-  t = txt_linha_corta(TXT_HERO_SEC, it->titulo[0] ? it->titulo : i18n("Série"),
+  t = txt_linha_corta(TXT_HERO_SEC, it->titulo[0] ? it->titulo : i18n("Carregando…"),
                       foco ? 250 : 224, foco ? 250 : 224, foco ? 250 : 224, 255,
                       r.w - 68.0f);
   txt_desenhar_alpha(t, r.x + 58.0f, r.y + 9.0f, 1.0f);

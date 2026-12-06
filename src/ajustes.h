@@ -358,7 +358,8 @@ int   ajustes_selos_streaming(void);   // KALIDORA: selos Netflix/Prime... (desl
 int   ajustes_hero_pasta_detalhes(void); // folder group, metadata and explore hint
 int   ajustes_hero_sinopse_grande(void); // Normal (22/30) ou Grande (24/32)
 int   ajustes_hero_tamanho(void);       // heroSizeLocal: 0 Normal, 1 Grande, 2 Muito grande (logo + informacoes)
-float ajustes_logo_escala(void);   // KALIDORA: Tamanho dos logos (0.8 a 1.5, de 10 em 10%)
+int ajustes_srv_fileiras_home(void);   // KALIDORA: 1 = fileiras do Jellyfin/Emby/Plex na Home
+float ajustes_logo_escala_tela(int tela);   // KALIDORA: 0 home, 1 titulo, 2 player (0.8 a 2.0)
 float ajustes_hero_escala_logo(void);   // hero logo scale for ajustes_hero_tamanho: 1, 1.25, 1.5
 float ajustes_hero_escala_info(void);   // hero info line scale: 1, 1.15, 1.3
 int   ajustes_hero_cheio(void);         // modernHeroFullScreenBackdropEnabled

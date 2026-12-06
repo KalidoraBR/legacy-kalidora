@@ -933,6 +933,16 @@ typedef struct {
 
 static AlvoBusca alvos[BUSCA_ALVOS];
 static int       nAlvos;
+// KALIDORA (dono, 06/12): "so o catalogo do AIOMetadata visivel na busca".
+// Quando existe um alvo do AIOMetadata, os outros (inclusive o Nuvio) saem.
+static int       soAio;
+static int ehAio(const char *addon) {
+  char m[160]; size_t i;
+  for (i = 0; addon && addon[i] && i + 1 < sizeof m; i++)
+    m[i] = (char)((addon[i] >= 'A' && addon[i] <= 'Z') ? addon[i] + 32 : addon[i]);
+  m[i] = 0;
+  return strstr(m, "aiometadata") || strstr(m, "aio metadata");
+}
 
 // Resultado POR ALVO, com a geracao em que foi obtido. Guardar por alvo (e nao
 // numa lista unica) e o que permite uma fileira por catalogo, com a origem, e o
@@ -955,6 +965,7 @@ void desc_alvos_busca_zerar(void) {
   // ele, quando ele falha): e a fonte que nao depende de addon nenhum, entao a
   // busca continua funcionando numa instalacao limpa.
   nAlvos = 0;
+  soAio = 0;
   { int t; const char *tt[2] = { "movie", "series" };
     const char *rot[2] = { "Filmes", "Séries" };
     for (t = 0; t < 2; t++) {
@@ -985,6 +996,17 @@ void desc_alvos_busca_zerar(void) {
 void desc_alvo_busca(const char *base, const char *tipo, const char *id,
                      const char *titulo, const char *addon) {
   pthread_mutex_lock(&buscaTrava);
+  if (ehAio(addon) || ehAio(base)) {
+    if (!soAio) {   // primeiro alvo do AIOMetadata: tira os outros
+      int k, j = 0;
+      for (k = 0; k < nAlvos; k++) if (!alvos[k].nuvio && (ehAio(alvos[k].addon) || ehAio(alvos[k].base))) alvos[j++] = alvos[k];
+      nAlvos = j;
+      memset(resAlvo, 0, sizeof resAlvo);
+      buscaPedido[0] = 0; buscaTermo[0] = 0; proximoAlvo = 0; geracao++;
+      soAio = 1;
+      printf("[desc] busca: so o AIOMetadata\n");
+    }
+  } else if (soAio) { pthread_mutex_unlock(&buscaTrava); return; }
   if (nAlvos < BUSCA_ALVOS) {
     AlvoBusca *a = &alvos[nAlvos++];
     snprintf(a->base,   sizeof a->base,   "%s", base ? base : "");
@@ -5433,7 +5455,7 @@ static void *montar(void *u) {
   // network here; the module fetched them on its own worker. Fixed rows
   // (empty base) so they never take an addon row's place in the limit, placed
   // right after the leading fixed rows (Continue watching, social).
-  if (ajustes_jellyfin_ligado() && servidores_conectado()) {
+  if (ajustes_jellyfin_ligado() && servidores_conectado() && ajustes_srv_fileiras_home()) {
     int cabe = SRV_ITENS_MAX, jn = 0, jnf, k, pos = 0;
     CatItem *jfItens = malloc(sizeof(CatItem) * (size_t)cabe);
     CatFileira jfFils[SRV_FIL_MAX];

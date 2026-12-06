@@ -119,6 +119,14 @@ int  trakt_continuar_falhou(void);
 // O id ("tt:S:E") e um item "a seguir" da ultima leitura — proximo episodio de
 // serie cujo ultimo visto terminou. Entra na fileira com progresso 0.
 int trakt_e_a_seguir(const char *id);
+// KALIDORA: series que a conta acompanha (up next + calendario + vistas no ano).
+int trakt_agenda_ids(char (*ids)[24], int max);
+// KALIDORA: notas que a conta deu no Trakt (filmes, series e episodios).
+// id = "tt..." ou "tt...:T:E"; quando = epoch do rated_at.
+typedef struct { char id[40]; int nota; long long quando; } TkNotaImp;
+#define TK_NOTAS_MAX 4000
+// Copia quando a lista mudou desde *rev (e atualiza *rev); senao -1.
+int trakt_notas_copiar(TkNotaImp *v, int max, unsigned *rev);
 // Historico lido confirmou o mesmo episodio depois do progresso informado.
 int trakt_cw_concluiu(const char *id, long long progressoMs);
 int trakt_cw_concluiu_tvdb(const char *id, int tvdbEp, long long progressoMs);

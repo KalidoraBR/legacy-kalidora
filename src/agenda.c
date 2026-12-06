@@ -1030,6 +1030,16 @@ int agenda_montar(void) {
       poe(regs[k].contentId, ci ? ci->titulo : NULL, ci ? ci->poster : NULL);
     } }
 
+  // 2b. KALIDORA (dono, 06/12): as series que o TRAKT acompanha — em
+  //     andamento, no calendario dos proximos 33 dias e vistas no ultimo ano.
+  { static char tk[160][24];
+    int q = trakt_agenda_ids(tk, 160), k;
+    for (k = 0; k < q && nLista < AG_MAX; k++) {
+      int idc = cat_indice_por_imdb(tk[k]);
+      const CatItem *ci = idc >= 0 ? cat_item(idc) : NULL;
+      poe(tk[k], ci ? ci->titulo : NULL, ci ? ci->poster : NULL);
+    } }
+
   // 3. Series que so o CACHE conhece (o catalogo ainda nao publicou, ou o
   //    titulo saiu da lista mas o lembrete continua). Um lembrete que some da
   //    tela sem o dono ter desligado e pior que uma linha a mais.

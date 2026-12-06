@@ -266,7 +266,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   logo = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
   if (logo) {
     float ar = tex_aspecto(marca);
-    logo_caixa(ar, 420.0f, 120.0f, &lw, &lh);   // KALIDORA: por area + ajuste
+    logo_caixa(c->imdb, LOGO_TELA_PLAYER, ar, 420.0f, 120.0f, &lw, &lh);   // KALIDORA: por area + ajuste
     if (lw > PAUSAO_LARG) { lw = PAUSAO_LARG; lh = ar > 0.0f ? lw / ar : lh; }
   } else lh = (float)txt_linha_corta(TXT_TITULO2, c->titulo, 255, 255, 255, 255, PAUSAO_LARG).h;
   alt = 18.0f + 18.0f + lh;                         // kicker + vao + logo

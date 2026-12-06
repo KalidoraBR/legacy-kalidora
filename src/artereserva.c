@@ -380,11 +380,9 @@ static int reservaStill(const char *chave, const char *id, int temp, int ep,
   // Na Samsung nunca `original`: o decode do navegador devolve o still inteiro
   // (3840 px em varias series) e foi um fundo desses que zerou o heap no
   // registro 1450 — ver fundoOriginal() em artehero.c.
-#ifdef __EMSCRIPTEN__
+  // KALIDORA (06/12): w1280 tambem fora da Samsung. O original (3840 px)
+  // levava 1,5 s para abrir na TV box e a tela e de 1920.
   snprintf(saida, tam, "https://image.tmdb.org/t/p/w1280%s", caminho);
-#else
-  snprintf(saida, tam, "https://image.tmdb.org/t/p/original%s", caminho);
-#endif
   printf("[tex] reserva do TMDB para still de %s S%dE%d\n", id, temp, ep);
   fflush(stdout);
   return 1;

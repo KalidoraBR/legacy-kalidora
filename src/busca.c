@@ -392,26 +392,54 @@ static void montarPessoas(const char *alvo) {
 // fileiras de filme/serie que o catalogo ja tem (as mesmas da home), com a
 // mesma maquina dos resultados — foco, rolagem, abrir. A primeira leva o rotulo
 // "Populares"; a segunda, o nome do proprio catalogo.
-static void montarSugestoes(void) {
-  int nCat = cat_n_fileiras(), r;
-  for (r = 0; r < nCat && nFil < 2; r++) {
-    const CatFileira *cf = cat_fileira(r);
-    int achou = 0, i;
-    if (!cf || !cf->titulo[0] || !strcmp(cf->tipo, "channel") || !strcmp(cf->tipo, "tv") ||
-        !strcmp(cf->tipo, "channels") || !strcmp(cf->tipo, "live") || !strcmp(cf->tipo, "iptv")) continue;
-    for (i = 0; i < cf->n && achou < BU_MAX_POR_FIL; i++) {
-      const CatItem *ci = cat_item(cf->ini + i);
-      if (!ci || !ci->titulo[0] || (!ci->poster[0] && !ci->backdrop[0])) continue;
-      if (!strcmp(ci->tipo, "channel")) continue;
-      fil[nFil].itens[achou++] = cf->ini + i;
-    }
-    if (achou < 3) continue;
-    fil[nFil].titulo = nFil == 0 ? i18n("Populares") : cf->titulo;
-    fil[nFil].origem = NULL;
-    fil[nFil].n = achou;
-    fil[nFil].melhor = 0; fil[nFil].pessoas = 0;
-    nFil++;
+// KALIDORA (dono, 06/12): as sugestoes da busca vem so do AIOMetadata.
+static int fileiraAio(const CatFileira *cf) {
+  return strstr(cf->base, "aiometadata") || !strncmp(cf->chave, "aio-metadata", 12);
+}
+// Uma fileira de sugestao a partir da fileira `cf` do catalogo. 1 = entrou.
+static int sugestaoPor(const CatFileira *cf, const char *titulo) {
+  int achou = 0, i;
+  if (!cf || !cf->titulo[0] || !strcmp(cf->tipo, "channel") || !strcmp(cf->tipo, "tv") ||
+      !strcmp(cf->tipo, "channels") || !strcmp(cf->tipo, "live") || !strcmp(cf->tipo, "iptv")) return 0;
+  for (i = 0; i < cf->n && achou < BU_MAX_POR_FIL; i++) {
+    const CatItem *ci = cat_item(cf->ini + i);
+    if (!ci || !ci->titulo[0] || (!ci->poster[0] && !ci->backdrop[0])) continue;
+    if (!strcmp(ci->tipo, "channel")) continue;
+    fil[nFil].itens[achou++] = cf->ini + i;
   }
+  if (achou < 3) return 0;
+  fil[nFil].titulo = titulo ? titulo : cf->titulo;
+  fil[nFil].origem = NULL;
+  fil[nFil].n = achou;
+  fil[nFil].melhor = 0; fil[nFil].pessoas = 0;
+  nFil++;
+  return 1;
+}
+// KALIDORA (dono, 06/12): campo vazio = "Filmes populares" e "Series
+// populares", do AIOMetadata (o catalogo "em alta"/popular de cada tipo).
+static void montarSugestoes(void) {
+  static const char *tipos[2] = { "movie", "series" };
+  static const char *nomes[2] = { "Filmes populares", "Séries populares" };
+  int nCat = cat_n_fileiras(), r, t, temAio = 0;
+  for (r = 0; r < nCat && !temAio; r++) { const CatFileira *cf = cat_fileira(r); if (cf && fileiraAio(cf)) temAio = 1; }
+  for (t = 0; t < 2 && nFil < 2; t++) {
+    int passo, feito = 0;
+    // 1o: catalogo de populares/em alta do tipo; 2o: qualquer um do tipo.
+    for (passo = 0; passo < 2 && !feito; passo++)
+      for (r = 0; r < nCat && !feito; r++) {
+        const CatFileira *cf = cat_fileira(r);
+        if (!cf || (temAio && !fileiraAio(cf)) || strcmp(cf->tipo, tipos[t])) continue;
+        if (passo == 0 && !strstr(cf->chave, "trending") && !strstr(cf->chave, "popular")) continue;
+        feito = sugestaoPor(cf, i18n(nomes[t]));
+      }
+  }
+  // Sem filme nem serie (catalogo so de canais, por ex.): as 2 primeiras.
+  if (nFil == 0)
+    for (r = 0; r < nCat && nFil < 2; r++) {
+      const CatFileira *cf = cat_fileira(r);
+      if (!cf || (temAio && !fileiraAio(cf))) continue;
+      sugestaoPor(cf, nFil == 0 ? i18n("Populares") : NULL);
+    }
 }
 
 // --- Filtro ------------------------------------------------------------------

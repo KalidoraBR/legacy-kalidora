@@ -189,7 +189,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_EP_TAMANHO: return "aj_layout-dashboard";
     case AJ_EP_ESTILO: return "aj_list-video";
     case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS: return "aj_layout-dashboard";
-    case AJ_HERO_SINOPSE_TAM: case AJ_HERO_TAMANHO: case AJ_LOGO_TAMANHO: case AJ_HERO_PASTA_DETALHES: return "aj_layout-dashboard";
+    case AJ_HERO_SINOPSE_TAM: case AJ_HERO_TAMANHO: case AJ_LOGO_TAMANHO: case AJ_LOGO_TAM_TITULO: case AJ_LOGO_TAM_PLAYER: case AJ_SRV_FILEIRAS: case AJ_HERO_PASTA_DETALHES: return "aj_layout-dashboard";
     case AJ_ESTAT_TAMANHO: return "aj_gauge";
     case AJ_ESTAT_LADO: return "aj_gauge";
     case AJ_REACAO_CREDITOS: return "aj_circle-play";

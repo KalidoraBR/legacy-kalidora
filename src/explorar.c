@@ -171,6 +171,9 @@ static ExPasso trilha[EX_TRILHA_MAX];
 static int nTrilha;
 static int origem;
 static int vzLinha = -1, vzCol;       // -1 = botao "Abrir titulo"
+// KALIDORA (06/12): deslocamento de cada fileira de grupo na TV (antes so
+// cabiam 4 cartazes e o resto nao aparecia).
+static float vzOffTv[MAPA_VIZ_GRUPOS];
 
 // --- utilidades -----------------------------------------------------------------
 
@@ -401,6 +404,7 @@ static void comecarToca(const MapaObra *o, int org) {
   pedirPasso(&trilha[0]);
   if (mapa_vizinhos_copiar(&viz, &vizRev)) vizFiltrarTrilha();
   vzLinha = 0; vzCol = 0;
+  memset(vzOffTv, 0, sizeof vzOffTv);
   vizAjustarFoco();
   trocarModo(MODO_VIZ);
 }
@@ -464,6 +468,7 @@ static void descer(const MapaVizGrupo *g, const MapaVizItem *it) {
   }
   pedirPasso(p);
   vzLinha = 0; vzCol = 0;
+  memset(vzOffTv, 0, sizeof vzOffTv);
   entrada = 0.0f;
   focoT = 0.0f;
   abrindo = 0;
@@ -665,8 +670,9 @@ static void desenharFundo(void) {
 }
 
 static void desenharDica(const char *s) {
-  TxtLinha l = txt_linha(TXT_CAPTION2, s, 140, 146, 162, 255);
-  txt_desenhar(l, EX_DIR - l.w, EX_DICA_Y);
+  // KALIDORA (06/12): dica maior e mais clara (lia-se mal de longe).
+  TxtLinha l = txt_linha(TXT_ILHA_SUB_L, s, 196, 200, 212, 255);
+  txt_desenhar(l, EX_DIR - l.w, EX_DICA_Y - 6.0f);
 }
 
 static void desenharTitulo(const char *sub) {
@@ -1129,6 +1135,25 @@ static void desenharGrupos(float a) {
     x -= toqueVzOffset[g[li]];
     }
 #endif
+#ifdef NV_TOUCH_UI
+    if (!layout_modo_mobile())
+#endif
+    { float largura = EX_DIR - x0, passo = EX_VZ_CARD + EX_VZ_GAP;
+      float *o = &vzOffTv[g[li]], mx = fmaxf(0.0f, gr->n * passo - EX_VZ_GAP - largura);
+      if (vzLinha == li) {
+        float xc = vzCol * passo;
+        if (xc < *o) *o = xc;
+        if (xc + EX_VZ_CARD > *o + largura) *o = xc + EX_VZ_CARD - largura;
+      }
+      // de cartaz em cartaz: o primeiro visivel sempre encosta na margem
+      mx = ceilf(mx / passo - 0.001f) * passo;
+      *o = anim_clamp(ceilf(*o / passo - 0.001f) * passo, 0.0f, mx);
+      x -= *o;
+      // setinhas: ha mais cartazes para a direita/esquerda
+      if (*o > 1.0f) { TxtLinha s = txt_linha(TXT_CAPTION2, "\xe2\x80\xb9", tr, tg, tb, 255);
+        txt_desenhar_alpha(s, x0 - 30.0f, posterY + EX_VZ_PH * 0.5f - s.h * 0.5f, ae); }
+      if (*o < mx - 1.0f) { TxtLinha s = txt_linha(TXT_CAPTION2, "\xe2\x80\xba", tr, tg, tb, 255);
+        txt_desenhar_alpha(s, EX_DIR + 10.0f, posterY + EX_VZ_PH * 0.5f - s.h * 0.5f, ae); } }
     for (i = 0; i < gr->n; i++, x += EX_VZ_CARD + EX_VZ_GAP) {
       const MapaVizItem *it = &gr->itens[i];
       int sel = vzLinha == li && vzCol == i;
@@ -1145,6 +1170,7 @@ static void desenharGrupos(float a) {
 #endif
       {
       if (x + EX_VZ_CARD > EX_DIR + 4.0f) break;
+      if (x < x0 - 10.0f) continue;   // KALIDORA: rolou para fora a esquerda
       ponteiro_alvo(x - 10.0f, p.y - 10.0f, EX_VZ_CARD + 14.0f, EX_VZ_PH + 20.0f, ponteiroViz, NULL, li, i);
       }
       if (sel) {
@@ -1441,6 +1467,7 @@ void explorar_iniciar(void) {
   origem = ORIGEM_NADA;
   trocarModo(MODO_CLIMAS);
   mapa_climas_pedir();
+  mapa_climas_prebuscar();   // KALIDORA
   mapa_climas_copiar(&climas, &climasRev);
 }
 

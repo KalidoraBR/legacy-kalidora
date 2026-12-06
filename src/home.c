@@ -4715,6 +4715,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                              float aCopy, float cin, float btnH, float btnGap,
                              float slot) {
   logoH *= ajustes_hero_escala_logo();
+  const float logoHBase = logoH;   // KALIDORA: a altura antes do encaixe do layout
   sinW = fminf(homeLarguraUtil(), sinW * ajustes_hero_escala_info());
   CatItem proxBuf;
   int temProx;
@@ -4794,7 +4795,9 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   float maxWLogo = heroLogoMaxW(lay, cheio);
   // Durante a promoção para o hero, entregar a textura menor já pronta evita
   // um quadro vazio; o cache continua reprocessando para o teto final.
-  GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo, maxWLogo) : 0;
+  // KALIDORA: logo ampliado pede textura maior (senao sai borrado).
+  GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo,
+      fminf(maxWLogo * 1.3f * logotam_fator(ci ? ci->imdb : NULL, LOGO_TELA_HOME), 1000.0f)) : 0;
   if (principal && ci) {
     if (!heroTempo.id[0]) heroTempoInicio(heroAtual);
     if (!strcmp(heroTempo.id, ci->imdb)) {
@@ -4890,11 +4893,30 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   logoH = copy.logoHeight;
   float ySin = copy.synopsis, ySec = copy.secondary, yMeta = copy.meta;
   float logoY = copy.logo - cin * NV_CINEMA_DESCE;
+  // KALIDORA (06/12): logo grande que encosta no topo empurra o bloco de
+  // texto (logo, meta, sinopse) ate 44 px para baixo, no vao livre antes das
+  // fileiras, em vez de parar de crescer.
+  if (tlogo && !telefoneui_ativo()) {
+    float ap0 = tex_aspecto(urlLogo), w0, h0, falta;
+    if (ap0 <= 0.0f) ap0 = 4.0f;
+    logo_caixa(ci ? ci->imdb : NULL, LOGO_TELA_HOME, ap0, maxWLogo, fmaxf(logoH, logoHBase), &w0, &h0);
+    falta = h0 - (logoY + logoH - 40.0f);
+    if (falta > 0.0f) {
+      float d = fminf(falta, 44.0f);
+      logoY += d; ySin += d; ySec += d; yMeta += d;
+      copy.caption += d; copy.friends += d; copy.action += d;
+    }
+  }
   if (tlogo) {
     float ap = tex_aspecto(urlLogo);
     if (ap <= 0.0f) ap = 4.0f;
     float hTit, wTit;
-    logo_caixa(ap, maxWLogo, logoH, &wTit, &hTit);   // KALIDORA: por area + ajuste
+    // KALIDORA (06/12): a caixa e a do destaque ANTES do encaixe (o encaixe
+    // encolhia o logo junto com a sinopse); ele cresce para cima a partir
+    // da base e para 40 px abaixo do topo da tela.
+    logo_caixa(ci ? ci->imdb : NULL, LOGO_TELA_HOME, ap, maxWLogo, fmaxf(logoH, logoHBase), &wTit, &hTit);
+    { float teto = logoY + logoH - 40.0f;
+      if (teto > 40.0f && hTit > teto) { hTit = teto; wTit = hTit * ap; } }
     // Align the image to the slot base so actions sit directly below even
     // when a wide logo uses less than the maximum reserved height.
     GfxRect rl = { x, logoY + logoH - hTit, wTit, hTit };

@@ -1566,6 +1566,197 @@ static void consultarProximos(TarefaProx *v, int n, const TkUltimo *ultimo,
 typedef struct { char imdb[24]; int t, e, tvdbEp; long long quandoMs; } TkUpNext;
 #define TK_UPNEXT_MAX 120
 #define TK_UPNEXT_PAG 50
+// KALIDORA (06/12): AS SERIES QUE A CONTA DO TRAKT ACOMPANHA, para a Agenda.
+// Tres fontes, num pedido cada, dentro do fio do Continuar assistindo:
+//   - o "up next" (series em andamento), que esse fio ja baixa;
+//   - o calendario do Trakt (/calendars/my/shows): episodios dos proximos 33
+//     dias das series que a pessoa ve, inclusive as que esperam temporada nova;
+//   - /sync/watched/shows: series vistas no ultimo ano.
+#define TK_AG_MAX 160
+static char agIds[TK_AG_MAX][24];
+static int agN;
+static pthread_mutex_t agTrava = PTHREAD_MUTEX_INITIALIZER;
+static void agPor(char (*v)[24], int *n, const char *id) {
+  int i;
+  if (!id || strncmp(id, "tt", 2) || *n >= TK_AG_MAX) return;
+  for (i = 0; i < *n; i++) if (!strcmp(v[i], id)) return;
+  snprintf(v[(*n)++], 24, "%s", id);
+}
+// Cada "imdb":"tt..." dentro de "show":{...} de um corpo em lista. `desde`
+// (opcional): so objetos com "last_watched_at" >= desde (texto ISO compara).
+static void agLerShows(const char *corpo, char (*v)[24], int *n, const char *desde) {
+  const char *p = corpo ? filmesPula(corpo) : NULL;
+  if (!p || *p != '[') return;
+  p = filmesPula(p + 1);
+  while (p && *p == '{' && *n < TK_AG_MAX) {
+    const char *f = filmesObjetoFim(p), *sh, *im;
+    if (!f) break;
+    sh = strstr(p, "\"show\"");
+    im = sh && sh < f ? strstr(sh, "\"imdb\"") : NULL;
+    if (im && im < f) {
+      char id[24] = "";
+      const char *q = strchr(im + 6, '"');
+      int ok = 1;
+      if (q && q < f) {
+        size_t k = 0;
+        for (q++; *q && *q != '"' && k + 1 < sizeof id; q++) id[k++] = *q;
+        id[k] = 0;
+      }
+      if (desde) {
+        const char *lw = strstr(p, "\"last_watched_at\"");
+        char quando[24] = "";
+        if (lw && lw < f && (lw = strchr(lw + 17, '"'))) {
+          size_t k = 0;
+          for (lw++; *lw && *lw != '"' && k + 1 < sizeof quando; lw++) quando[k++] = *lw;
+          quando[k] = 0;
+        }
+        ok = quando[0] && strcmp(quando, desde) >= 0;
+      }
+      if (ok) agPor(v, n, id);
+    }
+    p = filmesPula(f);
+    if (*p == ',') p = filmesPula(p + 1);
+  }
+}
+static void agendaColetar(const char *const *cab, const TkUpNext *up, int nUp) {
+  static char v[TK_AG_MAX][24];
+  int n = 0, i, st = 0;
+  char url[160], hoje[16], desde[16], *corpo;
+  time_t agora = time(NULL);
+  struct tm tmv;
+  for (i = 0; i < nUp; i++) agPor(v, &n, up[i].imdb);
+  gmtime_r(&agora, &tmv); strftime(hoje, sizeof hoje, "%Y-%m-%d", &tmv);
+  { time_t ano = agora - 365 * 86400; gmtime_r(&ano, &tmv); strftime(desde, sizeof desde, "%Y-%m-%d", &tmv); }
+  snprintf(url, sizeof url, "https://api.trakt.tv/calendars/my/shows/%s/33", hoje);
+  corpo = provedorBaixarSt(url, 12, cab, &st);
+  if (corpo && st == 200) agLerShows(corpo, v, &n, NULL);
+  free(corpo);
+  st = 0;
+  corpo = provedorBaixarSt("https://api.trakt.tv/sync/watched/shows?extended=noseasons", 20, cab, &st);
+  if (corpo && st == 200) agLerShows(corpo, v, &n, desde);
+  free(corpo);
+  pthread_mutex_lock(&agTrava);
+  memcpy(agIds, v, sizeof agIds);
+  agN = n;
+  pthread_mutex_unlock(&agTrava);
+  printf("[trakt] agenda: %d serie(s) acompanhada(s) (up next + calendario + vistas no ano)\n", n);
+  fflush(stdout);
+}
+// KALIDORA (dono, 06/12): "sincronizar as avaliacoes". As notas do Trakt
+// descem para o app (reacao.c junta com as locais, a mais nova vence). Um
+// pedido por tipo, no maximo a cada 20 min, dentro do fio do Continuar.
+static TkNotaImp ntV[TK_NOTAS_MAX];
+static int ntN;
+static unsigned ntRev;
+static pthread_mutex_t ntTrava = PTHREAD_MUTEX_INITIALIZER;
+static long long ntEpoch(const char *s) {
+  struct tm t;
+  memset(&t, 0, sizeof t);
+  if (sscanf(s, "%d-%d-%dT%d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) != 6) return 0;
+  t.tm_year -= 1900; t.tm_mon -= 1;
+  return (long long)timegm(&t);
+}
+// Valor texto de "chave" a partir de p (antes de f). dst vazio se nao achar.
+static void ntTexto(const char *p, const char *f, const char *chave, char *dst, size_t n) {
+  const char *k = strstr(p, chave), *q;
+  size_t i = 0;
+  dst[0] = 0;
+  if (!k || k >= f) return;
+  q = strchr(k + strlen(chave), ':');
+  if (!q || q >= f) return;
+  for (q++; *q == ' '; q++) {}
+  if (*q != '"') return;
+  for (q++; *q && *q != '"' && i + 1 < n; q++) dst[i++] = *q;
+  dst[i] = 0;
+}
+static int ntNum(const char *p, const char *f, const char *chave) {
+  const char *k = strstr(p, chave), *q;
+  if (!k || k >= f) return -1;
+  q = strchr(k + strlen(chave), ':');
+  if (!q || q >= f) return -1;
+  return atoi(q + 1);
+}
+static void ntLer(const char *corpo, int tipo, TkNotaImp *v, int *n) {
+  const char *p = corpo ? filmesPula(corpo) : NULL;
+  if (!p || *p != '[') return;
+  p = filmesPula(p + 1);
+  while (p && *p == '{' && *n < TK_NOTAS_MAX) {
+    const char *f = filmesObjetoFim(p);
+    char quando[32], imdb[24];
+    int nota;
+    if (!f) break;
+    nota = ntNum(p, f, "\"rating\"");
+    ntTexto(p, f, "\"rated_at\"", quando, sizeof quando);
+    if (nota >= 1 && nota <= 10) {
+      TkNotaImp *x = &v[*n];
+      const char *ob = strstr(p, tipo == 0 ? "\"movie\"" : "\"show\"");
+      if (ob && ob < f) {
+        ntTexto(ob, f, "\"imdb\"", imdb, sizeof imdb);
+        if (!strncmp(imdb, "tt", 2)) {
+          if (tipo == 2) {
+            const char *ep = strstr(p, "\"episode\"");
+            int t = ep && ep < ob ? ntNum(ep, ob, "\"season\"") : -1;
+            int e = ep && ep < ob ? ntNum(ep, ob, "\"number\"") : -1;
+            if (t >= 0 && e >= 1) snprintf(x->id, sizeof x->id, "%s:%d:%d", imdb, t, e);
+            else x->id[0] = 0;
+          } else snprintf(x->id, sizeof x->id, "%s", imdb);
+          if (x->id[0]) { x->nota = nota; x->quando = ntEpoch(quando); (*n)++; }
+        }
+      }
+    }
+    p = filmesPula(f);
+    if (*p == ',') p = filmesPula(p + 1);
+  }
+}
+static void notasColetar(const char *const *cab) {
+  static TkNotaImp v[TK_NOTAS_MAX];
+  static long long ultima;
+  static const char *const URL[3] = {
+    "https://api.trakt.tv/sync/ratings/movies",
+    "https://api.trakt.tv/sync/ratings/shows",
+    "https://api.trakt.tv/sync/ratings/episodes" };
+  long long agora = (long long)time(NULL);
+  int n = 0, i, ok = 0;
+  if (ultima && agora - ultima < 20 * 60) return;
+  ultima = agora;
+  for (i = 2; i >= 0; i--) {   // episodios e series antes: os filmes enchem o teto
+    int st = 0;
+    char *corpo = provedorBaixarSt(URL[i], 30, cab, &st);
+    if (corpo && st == 200) {
+      ntLer(corpo, i, v, &n); ok++;
+    }
+    free(corpo);
+  }
+  if (!ok) { ultima = 0; return; }
+  pthread_mutex_lock(&ntTrava);
+  memcpy(ntV, v, sizeof v[0] * (size_t)n);
+  ntN = n;
+  ntRev++;
+  pthread_mutex_unlock(&ntTrava);
+  printf("[trakt] notas da conta: %d (filmes, series e episodios)\n", n);
+  fflush(stdout);
+}
+int trakt_notas_copiar(TkNotaImp *v, int max, unsigned *rev) {
+  int n = -1;
+  pthread_mutex_lock(&ntTrava);
+  if (rev && *rev != ntRev && ntRev) {
+    n = ntN < max ? ntN : max;
+    memcpy(v, ntV, sizeof v[0] * (size_t)n);
+    *rev = ntRev;
+  }
+  pthread_mutex_unlock(&ntTrava);
+  return n;
+}
+
+int trakt_agenda_ids(char (*ids)[24], int max) {
+  int n;
+  pthread_mutex_lock(&agTrava);
+  n = agN < max ? agN : max;
+  memcpy(ids, agIds, sizeof ids[0] * (size_t)n);
+  pthread_mutex_unlock(&agTrava);
+  return n;
+}
+
 static int carregarUpNext(const char *const *cab, TkUpNext *v, int max) {
   int n = 0, pagina;
   for (pagina = 1; pagina <= (max + TK_UPNEXT_PAG - 1) / TK_UPNEXT_PAG; pagina++) {
@@ -2001,6 +2192,8 @@ int trakt_continuar(CatItem *saida, int max) {
     // series vistas) so roda quando o up next falha.
     { static TkUpNext up[TK_UPNEXT_MAX];   // fio do Trakt e unico; fora da pilha
       int nUp = ajustes_cw_proximo() ? carregarUpNext(cab, up, TK_UPNEXT_MAX) : -1, i;
+      agendaColetar(cab, up, nUp > 0 ? nUp : 0);   // KALIDORA: series para a Agenda
+      notasColetar(cab);                            // KALIDORA: notas do Trakt
       for (i = 0; i < nUp; i++) {
         int k, ja = 0, alvo;
         size_t L = strlen(up[i].imdb);

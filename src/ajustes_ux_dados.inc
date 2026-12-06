@@ -215,6 +215,7 @@ static const char *uxSinonimos(int op) {
     case AJ_ABAS_ESTILO: return "abas estilo colecao streaming chips menu suspenso dropdown barra central paginas carrossel tabs style collection pages carousel";
     case AJ_LEG_CONTORNO_COR: return "legenda contorno sombra borda cor preto branco cinza outline edge shadow subtitle color";
     case AJ_MENU_TOPO: return "menu barra topo alto cima lateral esquerda rail posicao navegacao top bar toolbar sidebar left position";
+    case AJ_EP_ESTILO: return "estilo episodios destaque cartoes miniaturas lista temporada visual antigo episode style";
     case AJ_EP_TAMANHO: return "tamanho episodio cards cartao moderno pequeno medio grande serie episode card size small medium large";
     case AJ_ABERTURA_ADDON: return "addon add-on provedor fonte nome abertura cinema tela carregando tentativa provider name opening source";
     case AJ_TITULO_FIL: return "titulo fileira fileiras estilo classico ilha editorial acento pilula vidro home row title style island accent classic";
@@ -281,6 +282,7 @@ static const char *uxSinonimos(int op) {
     case AJ_HERO_PASTA_DETALHES: return "pasta colecao detalhes destaque hero folder collection details title";
     case AJ_TRADUZ_CRITICAS: return "traduzir traducao criticas comentarios trakt pausa ingles portugues mymemory deepl";
     case AJ_DEEPL_CHAVE: return "deepl chave traducao traduzir criticas api key";
+    case AJ_HERO_EXPANDIDO: return "destaque expandido banner grande hero expandir seta cima continuar assistindo animacao";
     case AJ_SELOS_STREAMING: return "selos streaming netflix prime video disney provedor emblema logo esconder mostrar";
     case AJ_HERO_DURACAO: return "duracao tempo destaque hero runtime minutos horas esconder mostrar";
     case AJ_HERO_TRAILER: return "trailer trailers destaque topo hero autoplay automatico";

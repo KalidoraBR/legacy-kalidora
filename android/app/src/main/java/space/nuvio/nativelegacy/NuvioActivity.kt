@@ -77,10 +77,15 @@ class NuvioActivity : SDLActivity() {
         original[1] = options.outHeight
         var sample = 1
         while (options.outWidth / (sample * 2) >= width) sample *= 2
+        // KALIDORA: fundos do TMDB em 2025x1139 ou 3840x2160 passavam do teto de
+        // pixels sem chegar ao dobro da largura pedida, entao eram RECUSADOS
+        // (banner da Home sumia). Agora reduz em potencias de 2 ate caber.
+        fun px(s: Int) = ((options.outWidth.toLong() + s - 1) / s) *
+            ((options.outHeight.toLong() + s - 1) / s)
+        val teto = 2560L * 1024
+        while (sample < 16 && px(sample) > teto) sample *= 2
         // Reject pathological aspect ratios before allocating codec pixels.
-        val pixels = ((options.outWidth.toLong() + sample - 1) / sample) *
-            ((options.outHeight.toLong() + sample - 1) / sample)
-        if (pixels > 2L * 1024 * 1024) return null
+        if (px(sample) > teto) return null
         options.inSampleSize = sample
         options.inJustDecodeBounds = false
         options.inScaled = false
@@ -216,7 +221,13 @@ class NuvioActivity : SDLActivity() {
         // do fio da interface livre.
         if (!mBrokenLibraries) vigia = ArranqueVigia(this).also { it.iniciar() }
         observarRede()
-        entregarDeepLink(intent)
+        // KALIDORA (06/12): o app REABRIA DIRETO NO PLAYER. Quando o Android
+        // recria a tela (app morto em segundo plano e aberto de novo pelos
+        // recentes), ele entrega OUTRA VEZ o ultimo link de "assistir". So vale
+        // um link novo de verdade: sem estado salvo e sem vir do historico.
+        val doHistorico = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !doHistorico) entregarDeepLink(intent)
+        consumirDeepLink()
 
         // SDLActivity.mLayout e um RelativeLayout com a SDLSurface dentro.
         // O video fica no indice 0 (atras); a SDLSurface fica por cima, em
@@ -307,6 +318,15 @@ class NuvioActivity : SDLActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         entregarDeepLink(intent)
+        consumirDeepLink()
+    }
+
+    // Ja entregue: a intent guardada vira uma abertura comum, para que nenhuma
+    // recriacao posterior toque o mesmo titulo de novo.
+    private fun consumirDeepLink() {
+        val i = intent ?: return
+        if (i.action == Intent.ACTION_VIEW)
+            setIntent(Intent(i).setAction(Intent.ACTION_MAIN).setData(null))
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

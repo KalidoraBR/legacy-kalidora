@@ -3297,6 +3297,15 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
         // sendo "a seguir" (progresso 0); do fim para cima (>90%) sai, como
         // antes, porque ai terminou. Vale para Trakt e Simkl (aSeguir).
         if (pct < 1 && aSeguir(v[i].imdb)) pct = 0;
+        // KALIDORA: episodio TERMINADO aqui, e o Trakt ainda nao refletiu (o up
+        // next continua nele). Antes a serie sumia da fileira; agora fica como
+        // semente terminada e o cartao ja anuncia o proximo (continuar.c).
+        else if (pct >= ajustes_cw_concluido() && v[i].temporada >= 0 && v[i].episodio > 0) {
+          if (pct > 100) pct = 100;
+          v[i].restanteMin = 0;
+          v[i].retomadoMs = r.lastWatchedMs;
+          printf("[desc] continuar assistindo: %s terminado aqui; o cartao passa ao proximo\n", v[i].imdb);
+        }
         else if (!emAndamento(pct)) { (*fora)++; continue; }
         v[i].progresso = pct;
       } }
@@ -3550,6 +3559,25 @@ static int montarContinuar(CatItem *saida, int max) {
       remotos[achou] = &doSimkl[i];
   }
   nL = querConta ? continuarLocal(daConta, CONT_MAX) : 0;
+  // KALIDORA: "SO O TRAKT" NAO APAGA O QUE ESTA TV ACABOU DE GRAVAR. Filme
+  // pausado aqui aparecia na fileira (registro local) e sumia na refacao
+  // seguinte, porque o /sync/playback nao o trazia (MEDIDO: so series ali).
+  // Entra o pausado daqui dos ultimos 30 dias de OBRA QUE O TRAKT NAO TROUXE;
+  // obra que o Trakt trouxe ja foi cruzada com o registro local em filtrarRemoto.
+  if (!querConta && querTrakt) {
+    long long agora = (long long)time(NULL) * 1000LL;
+    int nA = continuarLocal(daConta, CONT_MAX), w = 0;
+    for (i = 0; i < nA; i++) {
+      int temRemoto = 0;
+      for (j = 0; j < nR && !temRemoto; j++) temRemoto = mesmaObra(remotos[j], &daConta[i]);
+      if (temRemoto || daConta[i].retomadoMs <= 0 ||
+          agora - daConta[i].retomadoMs > 30LL * 24 * 3600 * 1000) continue;
+      if (w != i) daConta[w] = daConta[i];
+      w++;
+    }
+    nL = w;
+    if (nL) printf("[desc] continuar assistindo: %d pausado(s) nesta TV que o Trakt nao trouxe\n", nL);
+  }
   // Fonte "Conta" escolhida: a conta da o "a seguir" mesmo com Trakt/Simkl
   // vinculado (decisao do dono). Em "Ambas" ele continua sendo do vinculo.
   if (querConta && (fonte == AJ_CWF_CONTA || (!trakt_ativo() && !simkl_ativo())))

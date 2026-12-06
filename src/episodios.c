@@ -114,13 +114,17 @@ static int semMolaScroll;
 // este menu, entao ele precisa carregar a porta que tomou. Dentro da folha de
 // episodios a opcao nao existe — quem abriu a folha veio do player e ja tem
 // fonte tocando; oferece-la ali seria uma linha que nao leva a lugar nenhum.
-enum { VM_ESTE = 0, VM_ATE, VM_TEMP, VM_FONTES, VM_DAQUI, VM_SINOPSE, VM_NOTA, VM_COMENT, VM_N };
+enum { VM_ESTE = 0, VM_ATE, VM_TEMP, VM_FONTES, VM_DAQUI, VM_SINOPSE, VM_NOTA, VM_COMENT, VM_SERIE, VM_N };
 static int vmAcoes[VM_N], vmN; // linhas visiveis -> gesto (daqui em diante e opcional)
 // O MENU DA TEMPORADA (issue #108, "Pressing 'Season' brings up option to mark
 // all as watched"): o mesmo cartao, aberto pela ABA e nao por um episodio, com
 // so as duas linhas que o dono pediu. vmModoTemp escolhe qual dos dois; as
 // opcoes sao indices proprios porque nao ha "este" nem "ate aqui" numa aba.
-enum { VT_MARCAR = 0, VT_DESMARCAR, VT_N };
+// KALIDORA: VT_SERIE e a serie inteira (todos os episodios ja lancados, sem
+// especiais). Mora so aqui, no menu da temporada da tela da serie; o cartao do
+// Continuar assistindo marca so o episodio dele (visto.c).
+enum { VT_MARCAR = 0, VT_DESMARCAR, VT_SERIE, VT_N };
+static int vmSerieToda;   // a serie inteira ja esta vista: a opcao desmarca
 static int vmModoTemp;
 static int vmQuantos[VM_N];   // tamanho do lote de cada opcao, da abertura
 static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max);
@@ -142,7 +146,7 @@ static int vmFeito, vmFeitoN, vmFeitoVisto; static Uint32 vmFeitoAte;
 // desta tela —, e por isso so podia existir dentro dela. Guardando o alvo o
 // menu passa a servir tambem a pagina de detalhe, onde a folha nem esta aberta.
 static int  vmIdx = -1, vmT, vmE;
-static char vmNome[120], vmSinopse[420];
+static char vmNome[120], vmSinopse[1024];
 // O TITULO, e nao so a posicao (#190). `titulo` e `vmIdx` sao indices no
 // catalogo, e o catalogo e refeito com a folha aberta — a refacao de
 // "Continuar assistindo" roda com o player tocando. A mesma posicao passava a
@@ -215,7 +219,11 @@ static void montarRotulos(void) {
     int modo = vmAcoes[i];
     int quantos = vmModoTemp ? vmQuantos[VM_TEMP] : vmQuantos[modo];
     const char *ic;
-    if (vmModoTemp) {
+    if (vmModoTemp && i == VT_SERIE) {
+      snprintf(vmRot[i], sizeof vmRot[i], vmSerieToda ? i18n("Desmarcar a série inteira (%d)")
+                                                      : i18n("Marcar a série inteira (%d)"), vmQuantos[VM_SERIE]);
+      ic = "aj_list-video";
+    } else if (vmModoTemp) {
       snprintf(vmRot[i], sizeof vmRot[i], i == VT_MARCAR ? i18n("Marcar temporada como assistida (%d)")
                                                          : i18n("Desmarcar temporada (%d)"), quantos);
       ic = i == VT_MARCAR ? "aj_eye" : "aj_eye-off";
@@ -373,6 +381,18 @@ static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max)
     if (saida && max > 0) { saida[0].temporada = (short)t; saida[0].episodio = (short)e; }
     return 1;
   }
+  // A SERIE INTEIRA = "ate aqui" a partir do ultimo episodio do catalogo: a
+  // mesma regra deixa de fora o que ainda nao foi ao ar e a temporada 0.
+  if (modo == VM_SERIE) {
+    int ut = -1, ue = 0;
+    for (i = 0; i < cat_n_episodios(idx); i++) {
+      const CatEp *ce = cat_episodio(idx, i);
+      if (!ce || ce->temporada < 1) continue;
+      if (ce->temporada > ut || (ce->temporada == ut && ce->episodio > ue)) { ut = ce->temporada; ue = ce->episodio; }
+    }
+    if (ut < 1 || ue < 1) return 0;
+    return montarLote(idx, VM_ATE, ut, ue, saida, max);
+  }
   for (i = 0; i < cat_n_episodios(idx) && nc < VM_LOTE; i++) {
     const CatEp *ce = cat_episodio(idx, i);
     if (!ce) continue;
@@ -400,7 +420,7 @@ static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max)
 // caso em que o remoto ainda precisa do reparo. Pedidos em lotes por destino,
 // nunca por episodio. Desmarcar idem: so sai quem estava visto. Nada mudou: nada sai.
 static const char *nomeModo(int modo) {
-  return modo == VM_ESTE ? "este" : modo == VM_ATE ? "ate aqui" :
+  return modo == VM_ESTE ? "este" : modo == VM_ATE ? "ate aqui" : modo == VM_SERIE ? "serie inteira" :
          modo == VM_DAQUI ? "daqui em diante" : "temporada";
 }
 static int aplicarVisto(int modo, int visto) {
@@ -450,6 +470,12 @@ static void menuAbrirTemporada(int idx, int t, int so) {
   for (i = 0; i < n; i++)
     if (vistoep_estado(ci->imdb, lote[i].temporada, lote[i].episodio) == 1) vistos++;
   vmFoco = (n > 0 && vistos == n) ? VT_DESMARCAR : VT_MARCAR;
+  { static VistoPar serie[VM_LOTE];
+    int ns = montarLote(idx, VM_SERIE, t, 0, serie, VM_LOTE), vs = 0;
+    for (i = 0; i < ns; i++)
+      if (vistoep_estado(ci->imdb, serie[i].temporada, serie[i].episodio) == 1) vs++;
+    vmQuantos[VM_SERIE] = ns;
+    vmSerieToda = ns > 0 && vs == ns; }
   montarRotulos();
 }
 
@@ -738,6 +764,7 @@ static void menuEvento(const SDL_Event *ev) {
   if (vmFeito) { vmAberto = 0; vmFeito = 0; return; }   // qualquer tecla encerra a confirmacao
   if (ehOk) {
     if (vmModoTemp) {
+      if (vmFoco == VT_SERIE) { int v = !vmSerieToda; menuFeito(aplicarVisto(VM_SERIE, v), v); return; }
       int v = vmFoco == VT_MARCAR;
       menuFeito(aplicarVisto(VM_TEMP, v), v);
       return;

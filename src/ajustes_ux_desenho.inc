@@ -312,7 +312,10 @@ static void ajFundoPagina(void) {
 #define AJI_INSP_X     1276.0f
 #define AJI_LN_H         76.0f
 #define AJI_LN_GAP        4.0f
-static float ajX0(void) { return (48.0f + ajustes_rail_largura_fixa()) / ajustes_tamanho_ajustes(); }
+static float ajX0(void) {
+  float rail = ajustes_rail_largura_fixa();
+  return (48.0f + rail + (rail > 0.0f ? NV_MENU_RAIL_FOLGA_TELA : 0.0f)) / ajustes_tamanho_ajustes();
+}
 static float ajFolhaX(void) { return ajX0() + AJI_IDX_W + 24.0f; }
 // TAMANHO DA INTERFACE (escala.h): na tela virtual menor as tres ilhas nao
 // cabem com as larguras de 1080p. A folha fica com pelo menos AJI_FOLHA_MIN (o
@@ -363,7 +366,8 @@ static float aj2X0(void) {
   gfx_escala_sair(gfx_escala_txt());
   float rail = ajustes_rail_largura_fixa();
   gfx_escala_sair(previous);
-  return ((ajTelaCheia() && rail <= 0.0f ? 0.0f : 48.0f) + rail) / AJ2_S;
+  return ((ajTelaCheia() && rail <= 0.0f ? 0.0f : 48.0f) + rail +
+          (rail > 0.0f ? NV_MENU_RAIL_FOLGA_TELA : 0.0f)) / AJ2_S;
 }
 // A3: linhas compactas (58 + 2 de vao, rotulo 24), o dobro de linhas na tela.
 #define AJ2_LN_H        (ajRetrato() ? 96.0f : 60.0f)

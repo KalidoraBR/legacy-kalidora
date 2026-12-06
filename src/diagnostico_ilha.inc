@@ -20,7 +20,7 @@ static float ajCapsDg(const char *s, float x, float y) { return dgCapsCom(TXT_AJ
 static float ajCapsCor(const char *s, float x, float y, float r, float g, float b) {
   return dgCapsCom(TXT_MINI, s, 2.1f, x, y, (int)(r * 255), (int)(g * 255), (int)(b * 255), 1);
 }
-static float dgX0(void) { return 48.0f + ajustes_rail_largura_fixa(); }
+static float dgX0(void) { float r = ajustes_rail_largura_fixa(); return 48.0f + r + (r > 0.0f ? NV_MENU_RAIL_FOLGA_TELA : 0.0f); }
 
 static TxtLinha dgT(TxtEstilo e, const char *s) { return txt_linha(e, s, DG_TX); }
 static TxtLinha dgTC(TxtEstilo e, const char *s, float w) { return txt_linha_corta(e, s, DG_TX, w); }

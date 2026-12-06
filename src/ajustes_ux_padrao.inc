@@ -361,3 +361,5 @@
   0, /* KALIDORA: translate Trakt comments: On */
   0, /* KALIDORA: DeepL key (action) */
   0, /* KALIDORA: synopsis lines on the home: 3 */
+  0, /* KALIDORA: expanded hero: On (as before) */
+  0, /* KALIDORA: episode style: Highlight (0), Cards (1) */

@@ -6811,6 +6811,14 @@ void app_atualizar(float dt, Uint32 agora) {
         // partir do proprio video parado (ilha_minimizar_dissolver).
         ilha_minimizar_dissolver(player_retido());
 #endif
+      } else if (ajustes_saida_player_home_seca()) {
+        // KALIDORA (dono, 06/12): "saio do video e quero a pagina inicial, nao
+        // a pagina do episodio". Fecha o que estiver por cima e vai para a home.
+        if (detail_aberto()) detail_fechar_seco();
+        if (vertudo_aberta()) vertudo_fechar_seco();
+        if (menu_aberto()) menu_fechar();
+        trocarTela(TELA_HOME);
+        menu_definir_destino(MENU_INICIO);
       } }
     }
   }

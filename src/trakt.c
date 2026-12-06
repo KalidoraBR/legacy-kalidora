@@ -27,6 +27,7 @@ extern int simkl_e_a_seguir(const char *) NV_PERFIL_OPCIONAL;
 #include <stdint.h>
 #include <math.h>
 #include "provedorhttp.h"
+#include "dados.h"
 
 
 static char token[128], cliente[80];
@@ -2642,6 +2643,76 @@ static int recusar(int evento) {
   return SCR_NADA;
 }
 
+// KALIDORA: TRAVA CONTRA "VISTO" DUPLICADO NO TRAKT. Pausar perto do fim e
+// largar a TV parada fazia o Android suspender o app: o player saia (SCR_EV_SAIU)
+// acima de 80% e mandava o stop de conclusao. Ao voltar e terminar o episodio,
+// saia outro stop — e o Trakt guardava o mesmo episodio DUAS vezes (relato do
+// dono, Arquivo X). Aqui cada titulo/episodio fecha no Trakt UMA vez a cada
+// TK_VISTO_JANELA_S; o segundo stop nao sai. Em disco, porque a suspensao pode
+// matar o processo entre um stop e outro.
+#define TK_VISTO_JANELA_S (4 * 3600)
+#define TK_VISTO_N 24
+typedef struct { char id[64]; int tvdb; long long quando; } TkVistoRecente;
+static TkVistoRecente tkVistos[TK_VISTO_N];
+static int tkVistosLidos;
+static pthread_mutex_t travaVistos = PTHREAD_MUTEX_INITIALIZER;
+
+static void tkVistosLer(void) {
+  char *b;
+  if (tkVistosLidos) return;
+  tkVistosLidos = 1;
+  b = dados_ler("trakt-vistos-recentes.txt");
+  for (char *p = b; p && *p;) {
+    char *fim = strchr(p, '\n');
+    if (fim) *fim = 0;
+    { long long q = 0; int tv = 0; char id[64] = "";
+      if (sscanf(p, "%lld %d %63s", &q, &tv, id) == 3) {
+        int k = 0;
+        for (int i = 1; i < TK_VISTO_N; i++) if (tkVistos[i].quando < tkVistos[k].quando) k = i;
+        snprintf(tkVistos[k].id, sizeof tkVistos[k].id, "%s", id);
+        tkVistos[k].tvdb = tv; tkVistos[k].quando = q;
+      } }
+    p = fim ? fim + 1 : NULL;
+  }
+  free(b);
+}
+
+static void tkVistosGravar(void) {
+  char buf[TK_VISTO_N * 96], *w = buf;
+  size_t resto = sizeof buf;
+  buf[0] = 0;
+  for (int i = 0; i < TK_VISTO_N; i++) {
+    int n;
+    if (!tkVistos[i].id[0]) continue;
+    n = snprintf(w, resto, "%lld %d %s\n", tkVistos[i].quando, tkVistos[i].tvdb, tkVistos[i].id);
+    if (n < 0 || (size_t)n >= resto) break;
+    w += n; resto -= (size_t)n;
+  }
+  dados_gravar("trakt-vistos-recentes.txt", buf);
+}
+
+// 1 = este titulo/episodio ja fechou no Trakt ha pouco: nao mandar outro stop.
+// 0 = pode mandar; e ja fica anotado (o stop sai logo em seguida).
+static int tkVistoRepetido(const TraktScrobbleAlvo *alvo) {
+  long long agora = (long long)time(NULL);
+  int rep = 0, k = 0;
+  pthread_mutex_lock(&travaVistos);
+  tkVistosLer();
+  for (int i = 0; i < TK_VISTO_N && !rep; i++)
+    if (tkVistos[i].id[0] && !strcmp(tkVistos[i].id, alvo->id) &&
+        (tkVistos[i].tvdb == alvo->tvdbEp || !tkVistos[i].tvdb || !alvo->tvdbEp) &&
+        agora - tkVistos[i].quando >= 0 && agora - tkVistos[i].quando < TK_VISTO_JANELA_S)
+      rep = 1;
+  if (!rep) {
+    for (int i = 1; i < TK_VISTO_N; i++) if (tkVistos[i].quando < tkVistos[k].quando) k = i;
+    snprintf(tkVistos[k].id, sizeof tkVistos[k].id, "%s", alvo->id);
+    tkVistos[k].tvdb = alvo->tvdbEp; tkVistos[k].quando = agora;
+    tkVistosGravar();
+  }
+  pthread_mutex_unlock(&travaVistos);
+  return rep;
+}
+
 // Enfileira. Devolve a acao decidida (SCR_NADA quando nao ha o que mandar).
 int trakt_scrobble_alvo(int evento, const TraktScrobbleAlvo *alvo, double posSeg,
                         double durSeg, double assistidoSeg, int assistiu) {
@@ -2664,6 +2735,11 @@ int trakt_scrobble_alvo(int evento, const TraktScrobbleAlvo *alvo, double posSeg
   if (!pedido.aut[0] || !nv_perfil_sessao_travar(pedido.sessao)) return recusar(evento);
   pthread_mutex_lock(&travaScr);
   acao = scrobble_decidir(&scrEstado, evento, imdb, pct);
+  if (acao == SCR_STOP && tkVistoRepetido(alvo)) {
+    printf("[trakt] stop de %s ignorado: ja contou como visto ha menos de 4 h (trava de duplicado)\n", imdb);
+    fflush(stdout);
+    acao = SCR_NADA;
+  }
   if (acao != SCR_NADA) {
     if (acao == SCR_STOP) {
       printf("[visto] marcado por trakt-scrobble-player pos=%.3f dur=%.3f assistido=%.3fs id=%s\n",

@@ -32,6 +32,24 @@ no dia a dia.
 
 ## Novidades
 
+### 2.3.0: episódios em destaque e correções
+
+**Página da série**
+- Episódios em Destaque: com o foco nos episódios, o topo mostra o episódio escolhido (nome, notas, duração, data e sinopse grande) e embaixo fica uma fileira de miniaturas. Quem prefere o visual antigo escolhe "Cartões" em Ajustes.
+- Nome da série não aparece mais repetido embaixo do logo, e a linha da agenda ficou maior e mais legível.
+- Leitor de sinopse redesenhado, e a sinopse do episódio vem inteira.
+
+**Página inicial e Continuar assistindo**
+- Corrigido o banner que não aparecia em algumas séries no Android (imagens de fundo muito grandes).
+- Pôsteres "quebrados" (imagem baixada pela metade) são baixados de novo sozinhos.
+- O Continuar assistindo não volta mais para o episódio já visto entre uma abertura e outra.
+- Filme pausado nesta TV não some da fileira quando a fonte é só o Trakt.
+- No cartão do Continuar, "Marcar como assistido" vale só para o episódio, nunca para a série inteira.
+
+**Player**
+- Nova opção em "Ao sair do player": Voltar para a home (sem minimizar).
+- O app não reabre mais sozinho no player quando o Android o recria.
+
 ### 2.2.0: destaque mais limpo e críticas traduzidas
 
 **Página inicial**

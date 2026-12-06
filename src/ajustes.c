@@ -736,6 +736,12 @@ typedef enum {
   AJ_TRADUZ_CRITICAS, AJ_DEEPL_CHAVE,
   // KALIDORA: linhas da sinopse na pagina inicial. LOCAL.
   AJ_HERO_SIN_LINHAS,
+  // KALIDORA: destaque expandido (foco no banner grande). Desligado: a home abre
+  // no Continuar assistindo, com o banner curto, e a seta para cima nao sobe. LOCAL.
+  AJ_HERO_EXPANDIDO,
+  // KALIDORA: estilo da lista de episodios (Moderna). 0 Destaque (painel do
+  // episodio focado + fileira de miniaturas), 1 Cartoes (o de antes). LOCAL.
+  AJ_EP_ESTILO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -751,6 +757,7 @@ static const char *V_SELOS_PACOTE[] = { "Do Nuvio", "Pacote 1", "Pacote 2", "Pac
 // Selo de assistido: a ordem e a do disco (0 = Ligado do V_LIGA antigo vira Icone,
 // 1 = Desligado continua), entao o que ja foi gravado nao precisa migrar.
 static const char *V_EP_TAMANHO[] = { "Pequeno", "Médio", "Grande" };
+static const char *V_EP_ESTILO[] = { "Destaque", "Cartões" };
 static const char *V_SELO_VISTO[] = { "Ícone", "Desligado", "Escrito" };
 // "Listas e guias por URL": so o TAMANHO importa (nenhuma + LTV_URLS_MAX); o texto
 // de cada valor vem de urlTextoValor.
@@ -918,7 +925,8 @@ static const char *V_LEG2_COR[] = { "Igual à principal", "Branco", "Amarelo", "
 static const char *V_LEG2_FUNDO[] = { "Igual à principal", "Nenhum", "Escuro 25%", "Escuro 50%", "Escuro 75%", "Escuro 100%" };
 static const char *V_LEG2_BORDA[] = { "Igual à principal", "Nenhuma", "Contorno", "Sombra" };
 static const char *V_SAIDA_PLAYER[] = { "Voltar para a home (minimizar na ilha)",
-                                        "Voltar para a página do título" };
+                                        "Voltar para a página do título",
+                                        "Voltar para a home (sem minimizar)" };
 static const char *V_LIVETV_MODO[] = { "A (padrão)", "B (sem seleção de faixa)", "C (payload de live)" };
 // Troca do destaque: 0 = a arte nova entra colada na velha, de lado; 1 = o
 // esvanecimento de antes.
@@ -1643,7 +1651,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Testar chave do Seekr"),
   ESC("Fita de miniaturas",              V_LIGA, 2),          // local: seekrFitaLocal
   NUM("Sincronia da miniatura",          -60, 60, 1, " s"),   // local: seekrAjusteLocal
-  ESC("Ao sair do player",               V_SAIDA_PLAYER, 2),  // local: saidaPlayerLocal
+  ESC("Ao sair do player",               V_SAIDA_PLAYER, 3),  // local: saidaPlayerLocal
   ESC("Perguntar o que achou nos créditos", V_LIGA, 2),     // local: reacaoCreditosLocal
   ESC("Espera pelos add-ons",            V_FONTE_PRAZO, 7),   // local: fonteEsperaLocal
   ACAO("Ver o registro na tela"),
@@ -1884,6 +1892,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Traduzir críticas", V_LIGA, 2),    // local: traduzCriticasLocal
   ACAO("Chave da DeepL"),
   ESC("Linhas da sinopse da página inicial", V_SIN_LINHAS, 5),
+  ESC("Destaque expandido", V_LIGA, 2),   // local: heroExpandidoLocal
+  ESC("Estilo dos episódios", V_EP_ESTILO, 2),   // local: epEstiloLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2221,6 +2231,8 @@ static const char *CHAVE[] = {
   "selosStreamingLocal",
   "traduzCriticasLocal", "-deeplChave",
   "heroSinLinhasLocal",
+  "heroExpandidoLocal",
+  "epEstiloLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3405,6 +3417,8 @@ void ajustes_leg2_estilo(const VideoLegendaEstilo *principal, VideoLegendaEstilo
 }
 
 int ajustes_saida_player_home(void) { return lig(AJ_RELOGIO) && valor[AJ_SAIDA_PLAYER] == 0; }
+// KALIDORA (dono, 06/12): sair do video vai para a home, sem ilha nem pagina.
+int ajustes_saida_player_home_seca(void) { return valor[AJ_SAIDA_PLAYER] == 2; }
 int ajustes_manter_video(void) { return ajustes_saida_player_home() && lig(AJ_MANTER_VIDEO) && !SEGURO; }
 int ajustes_retomada_morna(void) { return lig(AJ_RETOMADA_MORNA); }
 unsigned ajustes_manter_video_ms(void) {
@@ -3629,6 +3643,8 @@ int ajustes_hero_notas(void)   { return lig(AJ_HERO_NOTAS); }
 int ajustes_hero_ano(void)     { return lig(AJ_HERO_ANO); }
 int ajustes_hero_duracao(void) { return lig(AJ_HERO_DURACAO); }
 int ajustes_selos_streaming(void) { return lig(AJ_SELOS_STREAMING); }
+int ajustes_hero_expandido(void) { return lig(AJ_HERO_EXPANDIDO); }
+int ajustes_ep_destaque(void) { return valor[AJ_EP_ESTILO] != 1; }
 int ajustes_traduz_criticas(void) { return lig(AJ_TRADUZ_CRITICAS); }
 int ajustes_hero_pasta_detalhes(void) { return lig(AJ_HERO_PASTA_DETALHES); }
 int ajustes_hero_cheio(void)          { return lig(AJ_HERO_CHEIO); }
@@ -6055,6 +6071,8 @@ static int somenteDesteAparelho(int op) {
     case AJ_HERO_FUNDO:
     case AJ_HERO_SINOPSE_TAM:
     case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS:
+    case AJ_HERO_EXPANDIDO:
+    case AJ_EP_ESTILO:
     case AJ_HERO_TAMANHO:
     case AJ_HERO_PASTA_DETALHES:
     case AJ_HERO_ARTE_DIF:
@@ -7455,6 +7473,7 @@ static int inativa(int op) {
     // Dinamica ele e sempre de ponta a ponta e rola junto com as fileiras.
     case AJ_HERO_CHEIO:   return ajustes_home_layout() != HOME_LAYOUT_MODERNA;
     case AJ_EP_TAMANHO:   return ajustes_home_layout() != HOME_LAYOUT_MODERNA;
+    case AJ_EP_ESTILO:    return ajustes_home_layout() == HOME_LAYOUT_PADRAO;
     // #162: o Descobrir do app web (navegar catalogos por tipo e genero) ainda
     // nao existe nesta TV — o "Explorar" daqui e outra tela. A escolha vem e
     // vai para a conta, mas aqui nao muda nada, e a linha tem de dizer isso.
@@ -7483,7 +7502,8 @@ static int inativa(int op) {
     case AJ_SELOS_PACOTE_REM: return selospacote_ativo() < 0 || !selospacote_da_tv(selospacote_ativo());
     case AJ_URL_REM: return valor[AJ_URL_LISTA] < 1;
     // Sem o relogio nao ha ilha para onde minimizar: sai para a pagina, como antes.
-    case AJ_SAIDA_PLAYER: return !lig(AJ_RELOGIO);
+    // KALIDORA: "home (sem minimizar)" nao precisa do relogio.
+    case AJ_SAIDA_PLAYER: return 0;
     // So existe sessao para manter quando a saida vai para a ilha.
     case AJ_MANTER_VIDEO: return !ajustes_saida_player_home();
     case AJ_MANTER_PRAZO: return !ajustes_manter_video();
@@ -8000,6 +8020,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_SIN_DETALHE_TAM: return "Tamanho da sinopse na página do título (filme ou série) e nos episódios. Para ler o texto completo, aperte OK na sinopse.";
     case AJ_SIN_PAUSA_TAM: return "Tamanho da sinopse no painel do vídeo pausado (precisa da tela de pausa ligada, em Reprodução).";
     case AJ_SIN_DESCANSO_TAM: return "Tamanho da sinopse na tela de descanso (estilo Vitrine, em Aparência). Grande mostra 2 linhas e Muito grande, 3. Se a do vídeo pausado for maior, a tela de descanso usa a dela.";
+    case AJ_HERO_EXPANDIDO: return "Ligado, a página inicial abre no destaque grande e a seta para cima volta para ele. Desligado, ela abre direto no Continuar assistindo, com o destaque curto (logo, informações e sinopse), e a seta para cima não faz nada.";
     case AJ_HERO_SIN_LINHAS: return "Quantas linhas da sinopse aparecem no destaque da página inicial antes das reticências.";
     case AJ_SIN_DETALHE_LINHAS: return "Quantas linhas da sinopse aparecem na página do título antes das reticências. Para ler tudo, aperte OK na sinopse.";
     case AJ_TAMANHO_UI: return "Aumenta os controles do player, os painéis e os avisos. Os Ajustes têm um tamanho próprio.";
@@ -8080,7 +8101,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_BUSCA_ORIGEM: return "Ligado (padrão): cada grupo de resultados diz de qual fonte veio, como de AIOMetadata. Desligado: só o nome do grupo. Com uma única fonte de busca ativa, a fonte nunca aparece.";
     case AJ_ENQUETES: return "Ligado, o Nuvio pode convidar você a votar numa enquete curta na ilha do relógio. Desligado, nenhuma aparece. A escolha fica na sua conta.";
     case AJ_RELOGIO: return "Desligado, a pílula do relógio não fica na tela em repouso. Os avisos continuam saindo dela: ela aparece só para o aviso e some depois.";
-    case AJ_SAIDA_PLAYER: return "Ao sair de um filme ou episódio no meio. Home: o vídeo encolhe até a pílula do relógio, que fica com o título para você retomar (CH+). Página do título: volta para onde você estava. Só vale com o relógio na tela; terminar o título segue para o próximo episódio como sempre.";
+    case AJ_SAIDA_PLAYER: return "Ao sair de um filme ou episódio no meio. Home: o vídeo encolhe até a pílula do relógio, que fica com o título para você retomar (CH+). Página do título: volta para onde você estava. Home (sem minimizar): fecha o vídeo e vai direto para a página inicial. Minimizar só vale com o relógio na tela; terminar o título segue para o próximo episódio como sempre.";
     case AJ_TAM_MAX: return "Na escolha automática, fontes maiores que este tamanho ficam para o fim da fila. Serve para quem tem franquia de internet limitada. Só vale para arquivos com tamanho conhecido; se só houver fontes fora da faixa, a melhor delas ainda toca.";
     case AJ_FONTE_ESCOPO: return "De onde o automático pode tocar: todas as fontes, só os add-ons instalados ou só os plugins ligados. Fica no seu perfil.";
     case AJ_FONTE_ADDONS_PERM: return "Os add-ons que o automático usa primeiro, como os do seu idioma. Nenhum marcado = todos. A lista de fontes continua mostrando tudo.";
@@ -8111,6 +8132,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DV_MKV: return "Arquivos MKV em Dolby Vision perfil 5 ou 8 tocam com o Dolby Vision ligado, em vez de HDR10. O áudio Dolby Digital e Dolby Digital Plus vai direto para a TV. Se a conexão não acompanhar, o vídeo continua em HDR10. Só em TVs LG com webOS 4 ou mais novo.";
     case AJ_DV7: return "Converte MKV Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
     case AJ_CW_RETIDO_TAMBEM: return "Quando o título está na ilha ou em Retomar agora, mostra também na fileira Continuar assistindo.";
+    case AJ_EP_ESTILO: return "Destaque: com o foco nos episódios, o topo da página mostra o episódio escolhido (nome, nota, duração, data e a sinopse grande) e embaixo fica uma fileira de miniaturas. Cartões: o visual antigo, com o texto dentro de cada cartão. Vale só nesta TV.";
     case AJ_EP_TAMANHO: return "Pequeno, Médio (padrão) ou Grande. Só vale no layout Moderno, na página de séries. Vale só nesta TV.";
     case AJ_ABERTURA_ADDON: return "Desligado (padrão): a tela Cinema mostra só a arte, o logo e a barra. Ligado: o nome do add-on aparece sob a barra. Vale só nesta TV.";
     case AJ_TELA_ABERTURA: return "Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.";
@@ -10833,6 +10855,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_FIL_ORDEM: case AJ_RAIL: case AJ_RAIL_MODERNA: case AJ_MENU_TOPO: case AJ_ABAS_ESTILO:
     case AJ_RAIL_BLUR: case AJ_MIC_BUSCA: case AJ_HERO: case AJ_HERO_CATALOGOS: case AJ_HERO_GENERO:
     case AJ_HERO_SINOPSE: case AJ_HERO_NOTAS: case AJ_HERO_ANO: case AJ_HERO_DURACAO: case AJ_SELOS_STREAMING:
+    case AJ_HERO_EXPANDIDO:
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: case AJ_DESCOBRIR: case AJ_ROTULOS:
     case AJ_NOME_ADDON: case AJ_SUFIXO_TIPO: case AJ_OCULTAR_NLANC: case AJ_MURAL_TITULOS:
     case AJ_NOTAS_HOME: case AJ_GRAD_CLASSICO: case AJ_SELO_VISTO: case AJ_OCULTAR_FILMES_VISTOS: case AJ_BIB_HOME: case AJ_TITULO_FIL:
@@ -10841,7 +10864,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_BLUR_PROX:
     case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM:
       return AJPV_CONTINUAR;
-    case AJ_EP_TAMANHO: case AJ_SIN_DETALHE_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS:
+    case AJ_EP_TAMANHO: case AJ_EP_ESTILO: case AJ_SIN_DETALHE_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:
     case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM:
     case AJ_DET_DATA_CHEIA: case AJ_DET_VEU: case AJ_DET_TRAILER_AUTO:

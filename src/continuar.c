@@ -12,6 +12,8 @@
 #include "simkl.h"
 #include "cwordem.h"
 #include "descoberta.h"
+#include "dados.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -53,6 +55,75 @@ static void pedirEpisodios(int idx, const char *imdb) {
 static int luzArte = -1;
 void continuar_luz(int lum) { luzArte = lum; }
 
+// KALIDORA (dono, 06/12): "O CONTINUAR ASSISTINDO MUDA SOZINHO". Power Rangers
+// mostrava T5E17 numa abertura e T5E16 na outra; Arquivo X, T9E15 e T9E14. O
+// cartao guarda o episodio TERMINADO e so anuncia o proximo quando a lista de
+// episodios do titulo ja esta na memoria; numa abertura em que ela ainda nao
+// chegou (ou nao chegou nunca), o cartao voltava para o episodio ja visto.
+// Agora cada "terminado -> proximo" calculado fica guardado em disco
+// (cw_proximo.txt) e vale enquanto a lista nao estiver carregada.
+#define CW_PROX_MAX 48
+static struct { char chave[48]; int t, e; char nome[120]; } cwProx[CW_PROX_MAX];
+static int nCwProx = -1;
+static void cwProxChave(char *dst, size_t tam, const CatItem *ci) {
+  char base[64];
+  snprintf(base, sizeof base, "%s", ci->imdb);
+  { char *dp = strchr(base, ':'); if (dp) *dp = 0; }
+  snprintf(dst, tam, "%s|%d|%d", base, ci->temporada, ci->episodio);
+}
+static void cwProxCarregar(void) {
+  char cam[512], linha[256];
+  FILE *f;
+  nCwProx = 0;
+  if (!dados_caminho(cam, sizeof cam, "cw_proximo.txt") || !(f = fopen(cam, "r"))) return;
+  while (nCwProx < CW_PROX_MAX && fgets(linha, sizeof linha, f)) {
+    char *c1 = strchr(linha, '\t'), *c2, *c3;
+    if (!c1) continue; *c1++ = 0;
+    if (!(c2 = strchr(c1, '\t'))) continue; *c2++ = 0;
+    if (!(c3 = strchr(c2, '\t'))) continue; *c3++ = 0;
+    c3[strcspn(c3, "\r\n")] = 0;
+    snprintf(cwProx[nCwProx].chave, sizeof cwProx[0].chave, "%s", linha);
+    cwProx[nCwProx].t = atoi(c1); cwProx[nCwProx].e = atoi(c2);
+    snprintf(cwProx[nCwProx].nome, sizeof cwProx[0].nome, "%s", c3);
+    if (cwProx[nCwProx].t > 0 && cwProx[nCwProx].e > 0) nCwProx++;
+  }
+  fclose(f);
+}
+static void cwProxGravar(void) {
+  static char buf[CW_PROX_MAX * 200];
+  size_t n = 0;
+  for (int i = 0; i < nCwProx && n < sizeof buf - 200; i++)
+    n += (size_t)snprintf(buf + n, sizeof buf - n, "%s\t%d\t%d\t%s\n", cwProx[i].chave,
+                          cwProx[i].t, cwProx[i].e, cwProx[i].nome);
+  buf[n] = 0;
+  dados_gravar_leve("cw_proximo.txt", buf);
+}
+static int cwProxAchar(const char *chave) {
+  if (nCwProx < 0) cwProxCarregar();
+  for (int i = 0; i < nCwProx; i++) if (!strcmp(cwProx[i].chave, chave)) return i;
+  return -1;
+}
+static void cwProxLembrar(const CatItem *ci, const ProxSugestao *p) {
+  char chave[48];
+  int i;
+  cwProxChave(chave, sizeof chave, ci);
+  i = cwProxAchar(chave);
+  if (i >= 0 && cwProx[i].t == p->temporada && cwProx[i].e == p->episodio &&
+      !strcmp(cwProx[i].nome, p->nome)) return;   // nada mudou: nao grava
+  if (i < 0) {
+    if (nCwProx >= CW_PROX_MAX) {   // cheio: sai o mais antigo (o primeiro)
+      memmove(&cwProx[0], &cwProx[1], sizeof cwProx[0] * (CW_PROX_MAX - 1));
+      nCwProx--;
+    }
+    i = nCwProx++;
+  }
+  snprintf(cwProx[i].chave, sizeof cwProx[i].chave, "%s", chave);
+  cwProx[i].t = p->temporada; cwProx[i].e = p->episodio;
+  snprintf(cwProx[i].nome, sizeof cwProx[i].nome, "%s", p->nome);
+  { char *q; for (q = cwProx[i].nome; *q; q++) if (*q == '\t' || *q == '\n' || *q == '\r') *q = ' '; }
+  cwProxGravar();
+}
+
 int continuar_proximo(const CatItem *ci, CatItem *saida) {
   ProxSugestao prox;
   int idx;
@@ -60,10 +131,26 @@ int continuar_proximo(const CatItem *ci, CatItem *saida) {
   idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
   if (idx >= 0 && !strcmp(ci->tipo, "series") && ci->temporada > 0 &&
       ci->episodio > 0 && ci->progresso >= ajustes_cw_concluido()) {
-    if (cat_n_episodios(idx) <= 0) pedirEpisodios(idx, ci->imdb);
-    else if (prox_seguinte(ci, cat_episodio(idx, 0), cat_n_episodios(idx),
+    if (cat_n_episodios(idx) <= 0) {
+      char chave[48];
+      int i;
+      pedirEpisodios(idx, ci->imdb);
+      // Sem a lista ainda: o proximo que ja foi calculado antes (KALIDORA).
+      cwProxChave(chave, sizeof chave, ci);
+      if ((i = cwProxAchar(chave)) >= 0) {
+        *saida = *ci;
+        saida->temporada = cwProx[i].t;
+        saida->episodio  = cwProx[i].e;
+        snprintf(saida->nomeEpisodio, sizeof saida->nomeEpisodio, "%s", cwProx[i].nome);
+        saida->sinopseEp[0] = 0;
+        saida->restanteMin = 0;
+        saida->progresso = 0;
+        return 1;
+      }
+    } else if (prox_seguinte(ci, cat_episodio(idx, 0), cat_n_episodios(idx),
                            ajustes_cw_concluido(),
                            (long long)time(NULL) * 1000LL, &prox)) {
+      cwProxLembrar(ci, &prox);
       *saida = *ci;
       saida->temporada = prox.temporada;
       saida->episodio  = prox.episodio;

@@ -2747,8 +2747,46 @@ static int fallbackCabe(int w, int h) {
 #endif
 }
 
+/* KALIDORA (dono, 06/12): POSTER "GLITCH" / BORRADO QUE NUNCA SE CONSERTA.
+ * A libjpeg NAO falha num JPEG cortado: "Premature end of JPEG file" e so um
+ * AVISO (aqui silenciado), e ela completa o resto da imagem com cinza/borrao.
+ * O decode "dava certo", a textura saia estragada e o arquivo cortado ficava
+ * no cache para sempre — so trocar a arte na mao (outra URL) resolvia. Um JPEG
+ * inteiro termina no marcador EOI (FF D9); sem ele nos ultimos bytes, o arquivo
+ * chegou pela metade. Recusar aqui cai no caminho de falha de sempre, que APAGA
+ * o arquivo do cache e baixa de novo com recuo (2 s, 10 s). */
+static int jpegSemFimMem(const unsigned char *b, size_t n) {
+  size_t i, ini;
+  if (!b || n < 4 || b[0] != 0xFF || b[1] != 0xD8) return 0;   /* nao e JPEG */
+  ini = n > 128 ? n - 128 : 2;
+  for (i = n - 1; i > ini; i--) if (b[i] == 0xD9 && b[i - 1] == 0xFF) return 0;
+  return 1;
+}
+static int jpegSemFimArquivo(const char *caminho) {
+  unsigned char cab[2], cauda[128];
+  long tam; size_t lidos;
+  int r = 0;
+  FILE *f = fopen(caminho, "rb");
+  if (!f) return 0;
+  if (fread(cab, 1, 2, f) == 2 && cab[0] == 0xFF && cab[1] == 0xD8 &&
+      fseek(f, 0, SEEK_END) == 0 && (tam = ftell(f)) > 4) {
+    long de = tam > (long)sizeof cauda ? tam - (long)sizeof cauda : 0;
+    if (fseek(f, de, SEEK_SET) == 0) {
+      lidos = fread(cauda, 1, sizeof cauda, f);
+      r = 1;
+      for (size_t i = lidos; i-- > 1;) if (cauda[i] == 0xD9 && cauda[i - 1] == 0xFF) { r = 0; break; }
+    }
+  }
+  fclose(f);
+  return r;
+}
+
 static SDL_Surface *decodeArteMem(const unsigned char *b, size_t n, int limite,
                                   int *ow, int *oh) {
+  if (jpegSemFimMem(b, n)) {
+    printf("[tex] jpeg cortado (sem FF D9, %zu B): recusado, baixa de novo\n", n); fflush(stdout);
+    return NULL;
+  }
   SDL_Surface *s = jpeg_rapido_carregar_mem(b, n, limite, ow, oh);
 #ifndef __EMSCRIPTEN__
   if (!s && fallbackCabe(*ow, *oh)) {
@@ -2766,6 +2804,10 @@ static SDL_Surface *decodeArteMem(const unsigned char *b, size_t n, int limite,
 
 static SDL_Surface *decodeArteArquivo(const char *caminho, int limite,
                                       int *ow, int *oh) {
+  if (jpegSemFimArquivo(caminho)) {
+    printf("[tex] jpeg cortado no disco (sem FF D9): recusado, apaga e baixa de novo\n"); fflush(stdout);
+    return NULL;
+  }
   SDL_Surface *s = jpeg_rapido_carregar(caminho, limite, ow, oh);
   if (!s && fallbackCabe(*ow, *oh)) {
     s = webp_carregar_larg(caminho, limite, ow, oh);

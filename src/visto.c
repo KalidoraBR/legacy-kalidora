@@ -249,6 +249,24 @@ int visto_episodios_item(int indice, const char *imdb, const char *tipo,
 int visto_titulo(const char *imdb, const char *tipo, const int *temporadas,
                  int nt, int visto, int destinos) {
   if (!imdb || !imdb[0]) return 0;
+  // KALIDORA: CARTAO DE EPISODIO NAO MARCA A SERIE INTEIRA. O cartao do
+  // Continuar assistindo traz a serie com o episodio no id ("tt6334758:6:9").
+  // Ia como titulo: o Trakt recebia {"shows":[{"ids":{"imdb":...}}]} e marcava
+  // TODOS os episodios lancados (MasterChef Profissionais, 05/12/2026: 69 de uma
+  // vez, T1E1 a T6E9). Com episodio no id, vai so aquele episodio.
+  { const char *dp = strchr(imdb, ':');
+    int t = -1, e = 0;
+    if (dp && (!tipo || !strcmp(tipo, "series") || !tipo[0]) &&
+        sscanf(dp, ":%d:%d", &t, &e) == 2 && t >= 0 && e > 0 &&
+        (size_t)(dp - imdb) < 64) {
+      char base[64];
+      VistoPar par = { (short)t, (short)e };
+      memcpy(base, imdb, (size_t)(dp - imdb)); base[dp - imdb] = 0;
+      vistoep_definir(base, t, e, visto);
+      printf("[visto] cartao de episodio: so %s T%dE%d, nao a serie inteira\n", base, t, e);
+      fflush(stdout);
+      return visto_episodios(base, "series", &par, 1, visto, destinos);
+    } }
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
   if (!nv_perfil_sessao_travar(sessao)) return 0;
   vistoep_titulo_gesto(imdb, visto);

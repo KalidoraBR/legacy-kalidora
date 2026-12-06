@@ -49,6 +49,10 @@ int layout_modo_mobile(void);
 #define NV_MENU_RAIL_BORDA_MODERNA (48.0f + 88.0f * NV_MENU_MODERNA_AUMENTO)
 #define NV_MENU_RAIL_BORDA_PADRAO   88.0f
 #define NV_MENU_RAIL_VAO            36.0f   // KALIDORA: era 64 (barra fixa mais perto do conteudo)
+// KALIDORA: telas que comecam em "48 + rail" (Ajustes, diagnostico, guia ao vivo)
+// contavam com o vao de 64; com 36 a ilha delas entrava embaixo da pilula.
+// Esta folga devolve o que o vao menor tirou e deixa 24 px ate a pilula.
+#define NV_MENU_RAIL_FOLGA_TELA    (64.0f - NV_MENU_RAIL_VAO + 16.0f)
 
 // Hero em TELA CHEIA (`modernHeroFullScreenBackdropEnabled`, tambem true no
 // perfil do dono). MEDIDO: .home-modern-hero-media 1920x1062 em (0,0), imagem

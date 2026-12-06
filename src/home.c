@@ -2382,6 +2382,22 @@ static int primeiraFileiraNavegavel(void) {
   return -1;
 }
 
+// KALIDORA: "Destaque expandido" desligado (Ajustes > Tela inicial). O destaque
+// grande nunca recebe foco: a home abre na primeira fileira (o Continuar
+// assistindo), com o banner curto, e a seta para cima nao sobe. Sem fileira
+// navegavel ainda (arranque), o destaque fica com o foco ate a primeira chegar.
+static int heroSemFoco(void) {
+  return !ajustes_hero_expandido() && primeiraFileiraNavegavel() >= 0;
+}
+static void heroSairDoFoco(void) {
+  if (!focoHero || !heroSemFoco()) return;
+  if (foco.fileira < 0 || foco.fileira >= foco.nFileiras || foco.nColunas[foco.fileira] < 1) {
+    foco.fileira = primeiraFileiraNavegavel();
+    foco.coluna = 0;
+  }
+  focoHero = 0;
+}
+
 // Restaura a chave somente quando tem cards. Se ficou vazia, usa a primeira
 // fileira navegavel; sem nenhuma, conserva o destaque.
 static int posAplicarTabela(const HomePos *t, int n,
@@ -2551,6 +2567,7 @@ static int focoVertical(int dy) {
 static void home_evento_(const SDL_Event *e) {
   pedidoRelogio = 0;
   if (e->type == SDL_QUIT) { sair = 1; return; }
+  heroSairDoFoco();
   if (homevazio_ativo(nFileiras)) {
     if (homevazio_evento(e)) return;
     if (e->type == SDL_KEYDOWN) {
@@ -2704,7 +2721,16 @@ static void home_evento_(const SDL_Event *e) {
     //      (estava no meio da home e queria voltar ao topo).
     //   2. Ja no canto, o primeiro Voltar so PERGUNTA, por 3 s. So o segundo
     //      dentro da janela sai.
-    if (!focoHero) {
+    // KALIDORA: sem destaque expandido o topo e a primeira fileira, coluna 0.
+    if (!focoHero && heroSemFoco()) {
+      int pr = primeiraFileiraNavegavel();
+      if (foco.fileira != pr || foco.coluna != 0) {
+        foco.fileira = pr; foco.coluna = 0;
+        if (pr >= 0 && pr < FOCUS_MAX_FILEIRAS) foco.colunaLembrada[pr] = 0;
+        sairPerguntadoEm = 0;
+        return;
+      }
+    } else if (!focoHero) {
       // O canto superior esquerdo passou a ser o DESTAQUE: subir ate a fileira
       // 0 e parar ali deixaria um degrau invisivel entre "o topo" e "o topo de
       // verdade", e o segundo Voltar fecharia o app com a pessoa achando que
@@ -2792,6 +2818,8 @@ static void home_evento_(const SDL_Event *e) {
   }
   else if (k == SDLK_DOWN)  focoVertical(1);
   else if (k == SDLK_UP && !focoVertical(-1)) {
+    // KALIDORA: sem destaque expandido, nada acima da primeira fileira.
+    if (heroSemFoco()) return;
     if (ajustes_hero_ligado() && cat_n() > 0) focoHero = 1;
     else if (ajustes_menu_topo()) pedidoMenu = 1;
     else pedidoRelogio = 1;
@@ -3744,6 +3772,7 @@ static void heroAquecerVizinhos(Uint32 agora) {
 
 static void home_atualizar_(float dt, Uint32 agora) {
   curadoria_passo();   // a curadoria da fileira Herói, no seu tempo (curadoria.h)
+  heroSairDoFoco();
 #ifdef NV_TOUCH_UI
   if (!telefoneui_ativo()) { toqueHomeLimpar(); toqueHeroCancelar(); }
 #endif
@@ -4794,6 +4823,19 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   if (ajustes_hero_tamanho() && !heroCompactoTelefone()) {
     // Keep the enlarged block above the same row boundary and below the header.
     while (copy.logo + copy.logoHeight - minTop < logoH && sinopse[0] && sinLinhas > 1) {
+      sinLinhas--;
+      hSin = txt_bloco_corta(heroSinEstilo(), sinopse, 255, 255, 255, -1, 0,
+                             sinW, heroSinEntrelinha(), 0, sinLinhas);
+      hSin += txt_linha(heroSinEstilo(), "Ag", 255, 255, 255, 255).h - heroSinEntrelinha();
+      copy = heroCopyLayout(base, hSin, metaLinha[0] != 0, temSec,
+                            captionH, logoH, btnH, btnGap, minTop, slot, friendsH);
+    }
+  }
+  // KALIDORA: com a sinopse em mais linhas, o logo era quem cedia espaco e
+  // podia cair ate 48 px. O logo guarda 75% da altura dele; quem cede e a
+  // ultima linha da sinopse (nunca menos de 2).
+  if (tlogo && vitTeto <= 0.0f && !heroCompactoTelefone() && !homeRetratoTelefone()) {
+    while (copy.logo + copy.logoHeight - minTop < logoH * 0.75f && sinopse[0] && sinLinhas > 2) {
       sinLinhas--;
       hSin = txt_bloco_corta(heroSinEstilo(), sinopse, 255, 255, 255, -1, 0,
                              sinW, heroSinEntrelinha(), 0, sinLinhas);
@@ -7783,9 +7825,15 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
               // MEDIDO na TCL no card aberto: logo de 163 px num card de 565
               // (29% da largura) e 66 de altura num card de 320 (21%). O teto de
               // altura existe para logo quadrado nao virar um bloco.
-              maxW = w * 0.30f;
-              wL = maxW; hL = wL / ap;
-              if (hL > h * 0.22f) { hL = h * 0.22f; wL = hL * ap; }
+              // KALIDORA: tamanho pela AREA, nao so pela largura. Com 30% fixos
+              // de largura, logo comprido (6:1) saia com 30 px de altura e o
+              // quadrado ficava grande: "um fica grande e outro pequeno". A
+              // area igual deixa todos com o mesmo peso visual.
+              { float area = 0.0432f * w * w;   // um logo 3:1 sai com 36% do card
+                hL = sqrtf(area / ap); wL = hL * ap; }
+              maxW = w * 0.48f;   // a faixa de nota fica no canto oposto
+              if (wL > maxW) { wL = maxW; hL = wL / ap; }
+              if (hL > h * 0.26f) { hL = h * 0.26f; wL = hL * ap; }
               // GFX_MARCA/GFX_TEXTO, NAO GFX_CARD. O modo de cartao e para
               // ARTE: ele faz cover com 3% de over-scan de proposito (a margem
               // de parallax) e descarta o alfa da textura. Num logo isso corta

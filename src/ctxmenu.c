@@ -382,6 +382,16 @@ static int infoPossivel(const CatItem *ci) {
 }
 
 // -1 nao consultado, 0 nao visto, 1 visto. Por id, para valer tambem na copia.
+// KALIDORA: cartao de serie que fala de UM episodio ("tt..:6:9", o Continuar
+// assistindo). Nele o gesto e so do episodio (visto_titulo). A serie inteira se
+// marca na tela da serie, nas temporadas — nunca pelo cartao (MasterChef,
+// 05/12/2026: 69 episodios de uma vez).
+static int cartaoEpisodio(const CatItem *ci) {
+  return ci && !strcmp(ci->tipo, "series") && ci->episodio > 0 && strchr(ci->imdb, ':');
+}
+static int cartaoSerieInteira(const CatItem *ci) {
+  return ci && !strcmp(ci->tipo, "series") && !cartaoEpisodio(ci);
+}
 static int historicoDe(const CatItem *ci) {
   return ci ? cat_historico_estado_id(ci->imdb, ci->tipo) : -1;
 }
@@ -481,12 +491,13 @@ static void montar(void) {
   // NO PAINEL, SERIE SO COM O CATALOGO. A copia da lista local nao tem as
   // temporadas, e desmarcar uma serie no Simkl sem elas apaga a serie da
   // biblioteca de la (ver visto.c/simkl.c). Filme nao tem esse risco.
-  if (assistidoPossivel(ci, i) && extraJunta() < 0) {
+  if (assistidoPossivel(ci, i) && extraJunta() < 0 && !cartaoSerieInteira(ci)) {
+    int ep = cartaoEpisodio(ci);
     juntar(estadoOperacao == CTX_PENDENTE && operacao == CTX_OP_HISTORICO
              ? (intencao ? "Marcando como assistido..."
                          : "Desmarcando como assistido...")
-             : (historicoDe(ci) == 1 ? "Desmarcar como assistido"
-                                     : "Marcar como assistido"),
+             : (historicoDe(ci) == 1 ? (ep ? "Desmarcar episódio como assistido" : "Desmarcar como assistido")
+                                     : (ep ? "Marcar episódio como assistido" : "Marcar como assistido")),
            OP_ASSISTIDO);
   } else if (extraJunta() >= 0) {
     // "JA ASSISTI" DA RECOMENDACAO: UMA acao so, no lugar de "Marcar como
@@ -1851,7 +1862,8 @@ static CtxInfoEstado estInline(const CatItem *ci) {
 static const char *pilulaRot(int i, const CatItem *ci) {
   switch (ops[i].acao) {
     case OP_LISTA:     return tituloSalvo(ci) ? "Remover" : "Salvar";
-    case OP_ASSISTIDO: return historicoDe(ci) == 1 ? "Não assistido" : "Assistido";
+    case OP_ASSISTIDO: return cartaoEpisodio(ci) ? (historicoDe(ci) == 1 ? "Episódio não visto" : "Episódio visto")
+                                                 : historicoDe(ci) == 1 ? "Não assistido" : "Assistido";
     case OP_CATEGORIA: return "Categoria";
     default:           return ops[i].rot;
   }

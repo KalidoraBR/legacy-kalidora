@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include "gfx.h"
 #include "idioma.h"
+#include "idiomacod.h"
+#include "text.h"
 #include "perfis.h"
 #include "plrui.h"
 #include "ponteiro.h"
@@ -32,14 +34,20 @@ static int corpoOriginal(TxtEstilo e) {
     default: return 0;
   }
 }
+// KALIDORA: a tela de descanso e um painel inteiro de 1920 visto do sofa: o
+// 22/24/28 da pagina inicial ficava miudo ali. Escala propria, bem maior.
+static int descansoGrande(TxtEstilo original) {
+  return telaAtual == SIN_TELA_DESCANSO && original == TXT_HERO_SIN;
+}
 static int corpo(TxtEstilo original) {
   int n = corpoOriginal(original), tamanho = tamTela();
+  if (descansoGrande(original)) return tamanho == 2 ? 35 : tamanho == 1 ? 31 : 26;
   if (!tamanho || !n) return n;
   if (original == TXT_HERO_SIN) return tamanho == 2 ? 28 : 24; // Grande 24/32; Muito grande 28/38 (Kalidora)
   return (n * (tamanho == 2 ? 150 : 125) + 50) / 100;
 }
 TxtEstilo sinopse_estilo(TxtEstilo original) {
-  if (!tamTela()) return original;
+  if (!tamTela() && !descansoGrande(original)) return original;
   switch (corpo(original)) {
     case 19: return TXT_SINOPSE_19;
     case 20: return TXT_SINOPSE_20;
@@ -228,7 +236,98 @@ static float textoCompleto(TxtEstilo estilo, float x, float y, float w, float le
   }
   return (float)leitor.nLinhas * lead;
 }
+// KALIDORA (dono, 06/12): LEITOR DE SINOPSE REDESENHADO. Antes era uma folha da
+// altura da tela inteira com o texto em cima, um vazio enorme e uma barra
+// "Fechar" solta no rodape — "muito bruto", destoando do resto. Agora a folha
+// tem a altura do TEXTO (com teto), o mesmo material e raio dos menus do app,
+// um cabecalho de duas linhas (rotulo "SINOPSE" + nome do titulo), um fio
+// separando o corpo e, no rodape, a pilula branca de foco ("Fechar") que os
+// botoes primarios usam, com a dica de rolagem quando o texto passa do teto.
+// Entra com um esmaecer curto. Comentarios do Trakt seguem no desenho antigo.
+static void sinopseDesenharComentario(void);
 void sinopse_desenhar(void) {
+  if (!sinopse_aberta()) return;
+  if (leitor.comentario) { sinopseDesenharComentario(); return; }
+  ESCALA_INI();
+  TxtEstilo estilo = sinopse_estilo(TXT_DET_SIN);
+  const float w = fminf(1180.0f, NV_TELA_W - 160.0f);
+  const float pad = 48.0f;
+  const float lead = sinopse_entrelinha(TXT_DET_SIN, 44);
+  Uint32 agora = SDL_GetTicks();
+  if (!leitor.tick) leitor.tick = agora ? agora : 1;
+  float t = ajustes_animacoes_reduzidas() ? 1.0f : fminf(1.0f, (float)(agora - leitor.tick) / 200.0f);
+  float a = 1.0f - (1.0f - t) * (1.0f - t);   // sai rapido, assenta macio
+
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  char kick[64];
+  idioma_maiusc_em(ajustes_idioma(), kick, sizeof kick, i18n("Sinopse"));
+  TxtLinha lk = txt_linha(TXT_G16B, kick, (int)(170 + 85 * ar), (int)(170 + 85 * ag), (int)(170 + 85 * ab), 255);
+  TxtLinha lt = txt_linha_corta(TXT_TITULO3, leitor.titulo[0] ? leitor.titulo : i18n("Ler sinopse"),
+                                255, 255, 255, 255, w - 2 * pad);
+  TxtLinha lb = txt_linha(TXT_DET_BOTAO, i18n("Fechar"), 18, 18, 20, 255);
+  const float hBtn = 58.0f;
+
+  float textoW = w - 2 * pad - 16.0f;
+  float altura = textoCompleto(estilo, 0, 0, textoW, lead, 0);
+  float cab = lk.h + 8.0f + lt.h;
+  float fixo = pad + cab + 26.0f + 1.0f + 26.0f + 32.0f + hBtn + pad;
+  float tetoTexto = NV_TELA_H - 140.0f - fixo;
+  float textoH = fminf(altura, tetoTexto);
+  if (textoH < lead) textoH = lead;
+  float h = fixo + textoH;
+  float x = (NV_TELA_W - w) * 0.5f;
+  float y = (NV_TELA_H - h) * 0.5f + (1.0f - a) * 24.0f;
+  GfxRect folha = { x, y, w, h };
+  GfxRect texto = { x + pad, y + pad + cab + 26.0f + 1.0f + 26.0f, textoW, textoH };
+  leitor.pagina = texto.h; leitor.passo = lead;
+  leitor.max = fmaxf(0, altura - texto.h);
+  leitor.scroll = fmaxf(0, fminf(leitor.max, leitor.scroll));
+
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .62f * a);
+  plrui_material(folha, 28, 1, a);
+  // luz do acento no canto de cima, a mesma assinatura dos paineis de vidro
+  gfx_luz_canto(folha, 28.0f / h, folha.w * .22f, 0, folha.w * .65f, ar, ag, ab, .05f * a);
+
+  txt_tracking(TXT_G16B, kick, (int)(170 + 85 * ar), (int)(170 + 85 * ag), (int)(170 + 85 * ab),
+               x + pad, y + pad, a, 2.0f);
+  (void)lk;
+  txt_desenhar_alpha(lt, x + pad, y + pad + lk.h + 8.0f, a);
+  gfx_cor((GfxRect){ x + pad, y + pad + cab + 26.0f, w - 2 * pad, 1.0f }, 0, 1, 1, 1, .09f * a);
+
+  gfx_recorte(texto.x, texto.y, texto.w, texto.h);
+  { float op = gfx_opacidade_grupo; gfx_opacidade_grupo = op * a;
+    textoCompleto(estilo, texto.x, texto.y, texto.w, lead, 1);
+    gfx_opacidade_grupo = op; }
+  gfx_sem_recorte();
+  if (leitor.max > 0) {
+    // trilho + polegar finos, por dentro da margem direita
+    GfxRect trilho = { x + w - pad + 14.0f, texto.y, 4.0f, texto.h };
+    float bh = fmaxf(36, texto.h * texto.h / altura);
+    gfx_cor(trilho, .5f, 1, 1, 1, .08f * a);
+    gfx_cor((GfxRect){ trilho.x, texto.y + (texto.h - bh) * leitor.scroll / leitor.max, 4, bh }, .5f, 1, 1, 1, .45f * a);
+  }
+
+  // rodape: dica de rolagem a esquerda, "Fechar" (foco) a direita
+  float yb = y + h - pad - hBtn;
+  if (leitor.max > 0) {
+    TxtLinha ld = txt_linha(TXT_DET_META, i18n("Use ▲ ▼ para ler o resto"), 170, 174, 182, 255);
+    txt_desenhar_alpha(ld, x + pad, yb + (hBtn - ld.h) * 0.5f, a);
+  }
+  GfxRect fechar = { x + w - pad - (lb.w + 64.0f), yb, lb.w + 64.0f, hBtn };
+  gfx_cor(fechar, .5f, .96f, .96f, .97f, a);
+  txt_desenhar_alpha(lb, fechar.x + (fechar.w - lb.w) * 0.5f, fechar.y + (hBtn - lb.h) * 0.5f, a);
+  ponteiro_alvo(fechar.x, fechar.y, fechar.w, fechar.h, NULL, fecharPonteiro, 0, 0);
+#ifdef NV_TOUCH_UI
+  toquerol_vincular(&leitor.toque, texto, gfx_escala(), 0, leitor.max, 1, &leitor.scroll);
+  ponteiro_rolagem(rolar);
+#endif
+  ESCALA_FIM();
+}
+
+static void sinopseDesenharComentario(void) {
   float w, h, pad, x, y, lead, altura;
   GfxRect folha, texto, fechar, toqueFechar;
   TxtLinha cab, titulo, botao;

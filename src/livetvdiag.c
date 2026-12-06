@@ -1351,7 +1351,7 @@ void livetvdiag_desenhar(Uint32 agora) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { ltdPhoneDesenhar(agora); return; }
 #endif
-  float ar, ag, ab, x0 = 48.0f + ajustes_rail_largura_fixa(), colE = 620.0f, vao = 24.0f;
+  float ar, ag, ab, x0 = 48.0f + ajustes_rail_largura_fixa() + (ajustes_rail_largura_fixa() > 0.0f ? NV_MENU_RAIL_FOLGA_TELA : 0.0f), colE = 620.0f, vao = 24.0f;
   ajustes_acento(&ar, &ag, &ab);
   ajustes_ui_fundo();
   // Titulo ao lado da ilha do relogio, como o diagnostico.

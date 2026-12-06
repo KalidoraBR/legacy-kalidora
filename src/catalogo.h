@@ -176,7 +176,7 @@ typedef struct {
   // Quem desenha encurta para so o ano quando `showFullReleaseDate` esta
   // desligado (ajustes_data_completa()); o ano sao os 4 ultimos caracteres.
   char data[40];
-  char sinopse[420];
+  char sinopse[1024];   // KALIDORA: 420 cortava a sinopse no meio ("Os dois, junt")
   char thumb[512];     // still do episodio; vazio cai na arte do titulo
   // Nota do episodio x10 (83 = 8,3), 0 = desconhecida. O Cinemeta nao tem voto
   // por episodio; quem preenche e o TMDB (/tv/<id>/season/<n>), uma viagem por

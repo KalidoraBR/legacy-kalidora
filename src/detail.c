@@ -811,6 +811,15 @@ static float alturaSecao(int r);
 // `topoSec` e o topo do GRUPO (a linha do cabecalho). O conteudo comeca em
 // `conteudoSec`, e e ELE o alvo da rolagem — o web mira o topo do TRILHO, nao
 // o do grupo (focusInList, metaDetailsScreen.js:7936).
+// KALIDORA (dono, 06/12): EPISODIOS EM DESTAQUE. O texto sai de dentro de cada
+// cartao e sobe para um painel no topo da pagina, que mostra o episodio
+// focado; a fileira vira so miniaturas iguais (selo "E12", check e barra).
+// "Cartoes" no Ajustes devolve o visual de antes.
+static int epModerna(void);
+static int epDestaque(void) { return epModerna() && ajustes_ep_destaque(); }
+#define EP_DEST_ESCALA 0.56f
+#define EP_DEST_DESCE  0.15f   // a fileira desce na tela para o painel caber acima
+static float painelEp = 0.0f;   // 0 = topo mostra a serie, 1 = mostra o episodio
 static float topoSec[N_SECOES], conteudoSec[N_SECOES], alvoSec[N_SECOES];
 // Filme: deslocamento horizontal e largura de cada secao (os pares do mockup
 // dividem a linha; o resto ocupa a faixa inteira de 1728).
@@ -1093,6 +1102,10 @@ static void recalcularLayout(void) {
       if (r == SEC_PROGTEMP) topoSec[r] = conteudoSec[r] = progTopoSerie();
       alvoSec[r] = (r == SEC_ABAS_INFO) ? NV_DETP_ALVO_ABAS
                                         : NV_DETP_ALVO_FILEIRA;
+      // (a fileira fica no MESMO lugar com o foco nas abas ou nela: sem o
+      // degrau extra a pagina pulava ~110 px ao descer das abas)
+      if (epDestaque() && r == SEC_TEMPORADAS) alvoSec[r] += EP_DEST_DESCE;
+      if (epDestaque() && r == SEC_EPISODIOS)  alvoSec[r] += EP_DEST_DESCE + 0.105f;
     }
     alvoSec[SEC_NOTAS] = alvoQueCabe(alturaSecao(SEC_NOTAS));
     alvoSec[SEC_NUMEROS] = alvoQueCabe(alturaSecao(SEC_NUMEROS));
@@ -2240,7 +2253,7 @@ static int epModerna(void) { return ajustes_home_layout() == HOME_LAYOUT_MODERNA
 // cuja base tem de continuar na altura da base do selo Assistido, fixo.
 static float epEscala(void) {
   static const float S[3] = { 0.80f, 1.0f, 1.25f };
-  return epModerna() ? S[ajustes_ep_tamanho()] : 1.0f;
+  return epModerna() ? S[ajustes_ep_tamanho()] * (epDestaque() ? EP_DEST_ESCALA : 1.0f) : 1.0f;
 }
 static float epThumbH(void) {
   return (epModerna() ? NV_DETP_EPM_THUMB_H * epEscala() : 236.0f) * gfx_poster_k();
@@ -2248,6 +2261,7 @@ static float epThumbH(void) {
 static float epCardW(void) { return (epModerna() ? NV_DETP_EP_W * epEscala() : 420.0f) * gfx_poster_k(); }
 static float epCardH(void) {
   if (!epModerna()) return ANC(464.0f);
+  if (epDestaque()) return epThumbH();
   return epThumbH() + NV_DETP_EPM_SIN_DY +
          (float)NV_DETP_EPM_SIN_LINHAS * NV_DETP_EP_LD_SIN + 15.0f;
 }
@@ -4676,7 +4690,14 @@ static int mostrarNomeLogo(const CatItem *ci, const char *url, int loaded,
     (!strncmp(url, "https://image.tmdb.org/t/p/", 27) &&
      !strncmp(ci->logoIdiomaUrl, "https://image.tmdb.org/t/p/", 27) &&
      actual && known && !strcmp(actual, known));
-  return same && strncmp(ci->logoIdioma, language, 2) != 0;
+  if (!same || !strncmp(ci->logoIdioma, language, 2)) return 0;
+  // KALIDORA (dono, 06/12): logo em ingles com o nome em portugues IGUAL
+  // ("Digimon" embaixo do logo DIGIMON) era so repeticao. O nome so vem quando
+  // o logo esta numa escrita que nao se le em portugues.
+  { static const char *NAO_LATINAS[] = { "ja", "ko", "zh", "ru", "uk", "bg", "sr", "el",
+      "ar", "he", "fa", "th", "hi", "ta", "te", "ka", "hy", "bn", "mk", NULL };
+    for (int i = 0; NAO_LATINAS[i]; i++) if (!strncmp(ci->logoIdioma, NAO_LATINAS[i], 2)) return 1; }
+  return 0;
 }
 static void heroWeb(float a, float desloc) {
   if (a <= 0.005f) return;
@@ -4811,7 +4832,7 @@ static void heroWeb(float a, float desloc) {
   float yEstado = yAcoes - NV_DETW_GAP_RETOM;
   float yRetom = yEstado, yAgenda = yEstado;
   if (temRetom > 0.0f) { yEstado -= NV_DETW_RETOM_H; yRetom = yEstado; }
-  if (agLinha[0]) { yEstado -= carro ? 46.0f : NV_DETW_RETOM_H; yAgenda = yEstado; }
+  if (agLinha[0]) { yEstado -= carro ? 46.0f : NV_DETW_RETOM_H + 10.0f; yAgenda = yEstado; }
 
   // Sobe alguns pixels enquanto entra: continua o movimento da arte em vez de
   // aparecer pronto no lugar. `desloc` e a rolagem do documento.
@@ -5153,9 +5174,10 @@ static void heroWeb(float a, float desloc) {
     // Era a cor de realce — rosa sobre cascalho laranja nao se le.
     ar = ag = ab = 1.0f;
     (void)ligado;
-    { TxtLinha l = txt_linha_corta(TXT_CAPTION, leg, (int)(ar * 255.0f + 0.5f),
-                                   (int)(ag * 255.0f + 0.5f),
-                                   (int)(ab * 255.0f + 0.5f), 255,
+    // KALIDORA (dono, 06/12): era 22 px e se perdia; agora o tamanho da meta.
+    { TxtLinha l = txt_linha_corta(TXT_DET_META, leg, (int)(ar * 230.0f + 0.5f),
+                                   (int)(ag * 232.0f + 0.5f),
+                                   (int)(ab * 238.0f + 0.5f), 255,
                                    larguraTextoHero());
       txt_desenhar_alpha(l, NV_DETW2_X, yAgenda + (NV_DETW_RETOM_H - l.h) * 0.5f, a); }
     }
@@ -5687,6 +5709,208 @@ static void desenhaMinhaNotaEpisodio(GfxRect th, const char *imdb, int temp, int
   txt_desenhar_alpha(l, x + 42, y + (40 - (float)l.h) * .5f, a);
 }
 
+static void epBarraProgresso(GfxRect r, const CatEp *ep, float tx, float a) {
+  // Barra de progresso: 576x8 a 16px da base da miniatura, trilho
+  // rgba(0,0,0,0.45) e preenchimento rgb(158,158,158). So aparece entre 2% e
+  // 98% — e o mesmo intervalo do web, e e o que faz um episodio recem-comecado
+  // nao ganhar uma barra de largura zero.
+  { int prog = 0;
+    const CatItem *ci = cat_item(idx);
+    if (ci && ci->progresso > 0 && ep && ci->temporada == ep->temporada &&
+        ci->episodio == ep->episodio) prog = ci->progresso;
+    if (prog > 2 && prog < 98) {
+      GfxRect tr = { tx, r.y + epThumbH() - NV_DETP_EPM_BARRA_DY, r.w - 2 * NV_DETP_EP_PAD,
+                     NV_DETP_EP_BARRA_H };
+      // Anda do valor que esta tela mostrava ate o novo (revela.h): na volta
+      // do player a barra do episodio cresce ate onde a pessoa parou.
+      float mostra = revela_progresso(ci->imdb, ep->temporada, ep->episodio,
+                                      (float)prog, SDL_GetTicks());
+      GfxRect at = { tr.x, tr.y, tr.w * (mostra / 100.0f), tr.h };
+      if (ajustes_vidro()) gfx_vidro_chip(tr, 0.5f, 0.55f, a);
+      else gfx_cor(tr, 0.5f, 0, 0, 0, 0.45f * a);
+      // IMERSIVA (14/10): o preenchimento ganha a LUZ do destaque — o mesmo
+      // matiz do vidro tingido (nv_luz_viva), entrando e saindo com a luz
+      // ambiente. E o primeiro dos "acentos ao longo da interface" da
+      // proposta (docs/imersivo-acentos.md): o imersivo passa a colorir nao so
+      // as ilhas de vidro. Fora da Imersiva, o cinza rgb(158,158,158) do web.
+      { float f = nv_ambiente_forca;
+        if (f > 0.003f) {
+          float fr = 0.62f + (nv_luz_viva[0] - 0.62f) * f;
+          float fg = 0.62f + (nv_luz_viva[1] - 0.62f) * f;
+          float fb = 0.62f + (nv_luz_viva[2] - 0.62f) * f;
+          gfx_cor(at, 0.5f, fr, fg, fb, a);
+        } else
+          gfx_cor(at, 0.5f, 0.62f, 0.62f, 0.62f, a); }
+    } }
+}
+
+// KALIDORA: selos da miniatura no estilo Destaque — "E12" no canto de cima a
+// esquerda e, se ja foi visto, so o disco verde com o check (sem a palavra:
+// a miniatura e menor e o texto inteiro esta no painel do topo).
+static void epMiniSelos(GfxRect th, const CatEp *ep, int watched, float a) {
+  char cab[16];
+  const float h = 34.0f, padx = 12.0f;
+  snprintf(cab, sizeof cab, "E%d", ep ? ep->episodio : 0);
+  { TxtLinha l = txt_linha(TXT_G18M, cab, 255, 255, 255, 255);
+    GfxRect s = { th.x + 14.0f, th.y + 14.0f, l.w + padx * 2, h };
+    if (ajustes_vidro()) gfx_vidro_painel(s, 10.0f / h, 0.6f, a);
+    else gfx_cor(s, 10.0f / h, 0.05f, 0.05f, 0.06f, 0.78f * a); // vidro-ok: badge over art
+    txt_peso(l, s.x + padx, s.y + (h - l.h) * 0.5f, a, 1.0f); }
+  if (watched) {
+    const float d = 34.0f;
+    GfxRect disco = { th.x + th.w - d - 14.0f, th.y + 14.0f, d, d };
+    gfx_cor((GfxRect){disco.x - 3, disco.y - 3, d + 6, d + 6}, .5f, 0, 0, 0, .35f * a);
+    gfx_cor(disco, .5f, .451f, .839f, .694f, a);
+    gfx_icone((GfxRect){disco.x + 7, disco.y + 7, d - 14, d - 14}, "check", 1, 1, 1, a);
+  }
+}
+
+// KALIDORA: PAINEL DO EPISODIO FOCADO (estilo Destaque). Ocupa o lugar do texto
+// da serie, acima das abas de temporada, e so aparece com o foco na fileira de
+// episodios; subir de volta para as abas devolve o texto da serie. Empilha DE
+// BAIXO PARA CIMA, ancorado logo acima de "N de M assistidos", como o hero faz:
+// sinopse curta ou longa nao mexe nas abas.
+static void desenhaPainelEpisodio(float aSec, Uint32 agora) {
+  static Uint32 tick;
+  float dt = tick ? (float)(Uint32)(agora - tick) : 0.0f;
+  int quer = epDestaque() && ehSerie() && nivel >= 1 && foco.fileira == SEC_EPISODIOS &&
+             !corpoSobArte() && !corpoOculto(ehSerie());
+  tick = agora;
+  if (dt > 100.0f) dt = 100.0f;
+  if (anim_politica_reduzida) painelEp = quer ? 1.0f : 0.0f;
+  else {
+    painelEp += ((quer ? 1.0f : 0.0f) - painelEp) * (1.0f - expf(-dt / 110.0f));
+    if (fabsf(painelEp - (quer ? 1.0f : 0.0f)) < 0.004f) painelEp = quer ? 1.0f : 0.0f;
+  }
+  float a = painelEp * aSec;
+  if (a <= 0.005f) return;
+
+  const CatItem *serie = cat_item(idx);
+  const CatEp *ep = cat_episodio(idx, epAbsoluto(foco.coluna));
+  if (!serie || !ep) return;
+
+  const float x = ANC(NV_DETP_X);
+  const float w = larguraTextoHero();
+  // sobe uns pixels enquanto entra, como o hero
+  float base = epTempY() - scrollY - 118.0f + (1.0f - painelEp) * 18.0f;
+
+  // --- medidas -------------------------------------------------------------
+  const char *sin = ep->sinopse[0] ? ep->sinopse : NULL;
+  int linhas = 5;
+  float hSin = 0.0f;
+  if (sin) hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
+                              w, NV_DETW2_LD_SIN, 0.0f, linhas));
+  const float hBtn = 40.0f, gBtn = 34.0f, gSin = 28.0f, hMeta = 36.0f, gMeta = 18.0f,
+              gTit = 14.0f, hRot = 24.0f;
+  char nomeRes[48];
+  const char *nome = ep->nome[0] ? ep->nome : NULL;
+  if (!nome) { snprintf(nomeRes, sizeof nomeRes, i18n("Episódio %d"), ep->episodio); nome = nomeRes; }
+  TxtLinha lt = txt_linha_corta(TXT_TITULO3, nome, 255, 255, 255, 255, w);
+  float yBtn  = base - hBtn;
+  float ySin  = yBtn - gBtn - hSin;
+  float yMeta = ySin - gSin - hMeta;
+  float yTit  = yMeta - gMeta - lt.h;
+  float yRot  = yTit - gTit - hRot;
+  // pouco espaco (tela baixa, sinopse longa): a sinopse perde linhas, nunca o titulo
+  while (sin && linhas > 2 && yRot < 70.0f) {
+    linhas--;
+    hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
+                       w, NV_DETW2_LD_SIN, 0.0f, linhas));
+    ySin = yBtn - gBtn - hSin; yMeta = ySin - gSin - hMeta;
+    yTit = yMeta - gMeta - lt.h; yRot = yTit - gTit - hRot;
+  }
+
+  // --- a imagem GRANDE do episodio, a direita (a da proposta) -------------------
+  // Mesma altura do bloco de texto, 16:9, encostada na margem direita. Sem
+  // still, a arte de fundo da serie.
+  { const char *arte = ep->thumb[0] ? ep->thumb : (serie->backdrop[0] ? serie->backdrop : NULL);
+    float dir = NV_TELA_W - ANC(NV_DETP_X);
+    float hI = base - yRot, wI = hI * 16.0f / 9.0f;
+    float livre = dir - (x + w + 72.0f);
+    if (wI > livre) { wI = livre; hI = wI * 9.0f / 16.0f; }
+    GLuint tx = (arte && wI > 200.0f) ? tex_obter_larg(arte, wI) : 0;
+    if (!tx && arte && ep->thumb[0] && tex_falhou(arte) && serie->backdrop[0]) {
+      arte = serie->backdrop; tx = tex_obter_larg(arte, wI); }
+    if (wI > 200.0f) {
+      GfxRect im = { dir - wI, base - hI, wI, hI };
+      float raio = 28.0f / hI;
+      if (tx) {
+        gfx_tex_aspect_atual = tex_aspecto(arte);
+        gfx_rect(im, tx, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
+        gfx_tex_aspect_atual = 0.0f;
+      } else gfx_esqueleto(im, raio, 0.133f, 0.133f, 0.133f, a);
+      gfx_anel(im, raio, 1.5f, 1, 1, 1, .10f * a);
+    } }
+
+  // --- "TEMPORADA 2 · EPISODIO 14" ---------------------------------------------
+  { char rot[96], up[192];
+    snprintf(rot, sizeof rot, "%s %d  ·  %s %d", i18n("Temporada"), ep->temporada,
+             i18n("Episódio"), ep->episodio);
+    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, rot);
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    txt_tracking(TXT_G18M, up, (int)(180 + 75 * ar), (int)(180 + 75 * ag), (int)(180 + 75 * ab),
+                 x, yRot, a, 2.0f); }
+
+  // --- titulo -------------------------------------------------------------------
+  txt_peso(lt, x, yTit, a, 1.2f);
+
+  // --- meta: [IMDb] nota  ·  duracao  ·  data  ·  (check) Assistido -------------
+  { float mx = x;
+    int nota = 0;
+    for (int st = 0; st < extras_n_temporadas(); st++) {
+      if (extras_temporada_numero(st) != ep->temporada) continue;
+      for (int ei = 0; ei < extras_n_eps(st); ei++)
+        if (extras_ep_numero(st, ei) == ep->episodio) { nota = extras_ep_nota(st, ei); break; }
+      break;
+    }
+    const int fontes[] = { EX_IMDB, EX_TRAKT, EX_TMDB };
+    const int notas[]  = { ep->notaImdb, nota, ep->nota };
+    for (int i = 0; i < 3; i++) if (notas[i] > 0 && ajustes_nota_episodio(fontes[i]))
+      mx += epNotaPainel(mx, yMeta, fontes[i], notas[i], a) + 18.0f;
+    char dur[32] = "", meta[160] = "";
+    if (ep->duracao[0]) desc_duracao_txt(ep->duracao, dur, sizeof dur);
+    snprintf(meta, sizeof meta, "%s%s%s", dur, dur[0] && ep->data[0] ? "   ·   " : "", ep->data);
+    if (meta[0]) {
+      TxtLinha lm = txt_linha(TXT_DET_META, meta, 200, 202, 208, 255);
+      if (mx > x) { TxtLinha p = txt_linha(TXT_DET_META, "·", 150, 152, 158, 255);
+                    txt_desenhar_alpha(p, mx - 4.0f, yMeta + (hMeta - p.h) * 0.5f, a); mx += p.w + 14.0f; }
+      txt_desenhar_alpha(lm, mx, yMeta + (hMeta - lm.h) * 0.5f, a);
+      mx += lm.w + 22.0f;
+    }
+    if (serie->imdb[0] && vistoep_estado(serie->imdb, ep->temporada, ep->episodio) == 1) {
+      const float d = 28.0f;
+      GfxRect disco = { mx, yMeta + (hMeta - d) * 0.5f, d, d };
+      gfx_cor(disco, .5f, .451f, .839f, .694f, a);
+      gfx_icone((GfxRect){disco.x + 6, disco.y + 6, d - 12, d - 12}, "check", 1, 1, 1, a);
+      TxtLinha lv = txt_linha(TXT_DET_META, i18n("Assistido"), 140, 220, 190, 255);
+      txt_desenhar_alpha(lv, mx + d + 10.0f, yMeta + (hMeta - lv.h) * 0.5f, a);
+    } }
+
+  // --- sinopse (maior que a do cartao: o tamanho da sinopse da pagina) ----------
+  if (sin) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, x, ySin,
+                       w, NV_DETW2_LD_SIN, a * .88f, linhas));
+
+  // --- o que o controle faz aqui: DICAS, nao botoes (dono, 06/12: pareciam
+  // botoes e nao eram). Tecla desenhada + acao, no tom da meta.
+  { float bx = x;
+    int prog = 0;
+    if (serie->progresso > 0 && serie->temporada == ep->temporada &&
+        serie->episodio == ep->episodio) prog = serie->progresso;
+    const char *teclas[2] = { "OK", i18n("Segure OK") };
+    const char *acoes[2] = { (prog > 2 && prog < 98) ? i18n("Continuar") : i18n("Assistir"),
+                             i18n("Marcar visto e mais") };
+    for (int k = 0; k < 2; k++) {
+      TxtLinha lk = txt_linha(TXT_G18M, teclas[k], 225, 227, 232, 255);
+      TxtLinha la = txt_linha(TXT_DET_META, acoes[k], 200, 202, 208, 255);
+      GfxRect kb = { bx, yBtn + (hBtn - 34.0f) * 0.5f, lk.w + 22.0f, 34.0f };
+      gfx_anel(kb, 8.0f / 34.0f, 1.5f, .62f, .64f, .69f, .85f * a);
+      txt_desenhar_alpha(lk, kb.x + 11.0f, kb.y + (34.0f - lk.h) * 0.5f, a);
+      txt_desenhar_alpha(la, kb.x + kb.w + 12.0f, yBtn + (hBtn - la.h) * 0.5f, a);
+      bx = kb.x + kb.w + 12.0f + la.w + 40.0f;
+    } }
+}
+
 static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agora);
 static void desenhaEpisodio(GfxRect r, int c, float f, float a, Uint32 agora) {
   float ft=anim_clamp(f,0,1);
@@ -5722,7 +5946,7 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
   }
   float aArte = (c >= 0 && c < DET_REV_EP) ? revela_arte(&revEp[c], t2 != 0, agora) : 1.0f;
   // Approved Modern material C: page background at rest, quiet panel on focus.
-  if (epModerna() && ft > .005f) {
+  if (epModerna() && !epDestaque() && ft > .005f) {
     gfx_cor(epTile, 18.0f / epTile.h, .071f, .075f, .086f, .65f * ft * a);
     gfx_luz_canto(epTile, 18.0f / epTile.h, epTile.w * .22f, 0, epTile.w * .65f,
                   .72f, .77f, .86f, .04f * ft * a);
@@ -5744,9 +5968,12 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
   }
   const int watched = ep && serie && serie->imdb[0] &&
       vistoep_estado(serie->imdb, ep->temporada, ep->episodio) == 1;
-  const int mergedVeil = t2 && (epModerna() || a * gfx_opacidade_grupo >= .999f);
+  // Destaque: miniatura limpa, sem veu nenhum (nao ha texto por cima dela)
+  const int mergedVeil = t2 && !epDestaque() && (epModerna() || a * gfx_opacidade_grupo >= .999f);
   if (mergedVeil) {
-    gfx_veu_card_atual[0] = epModerna() ? -2.0f : -1.0f;
+    // Destaque: sem o degrade escuro na base (ele existia para o texto do
+    // cartao; sem texto, a miniatura parecia cortada embaixo — dono, 06/12)
+    gfx_veu_card_atual[0] = epModerna() && !epDestaque() ? -2.0f : -1.0f;
     gfx_veu_card_atual[1] = aArte;
     gfx_veu_card_atual[2] = watched ? .12f : 0.0f;
   }
@@ -5762,11 +5989,17 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     gfx_esqueleto(th, raioTh, 0.133f, 0.133f, 0.133f, a);
   else gfx_cor(th, raioTh, 0.133f, 0.133f, 0.133f, a);
   if (mergedVeil) gfx_veu_card_limpar();
-  else veuEpisodio(th, a);
+  else if (!epDestaque()) veuEpisodio(th, a);
   if (!epModerna() && ajustes_vidro()) gfx_vidro_aro(th, raioTh, 1.5f, 1, 1, 1, 0.14f * a);
 
   // A mesma fonte que o menu modifica: desconhecido (-1) nao recebe selo.
   // A lavagem e leve para preservar a arte; texto e estado sao desenhados depois.
+  if (epDestaque()) {
+    if (watched && !mergedVeil) gfx_cor(th, raioTh, 0, 0, 0, .12f * a);
+    epMiniSelos(th, ep, watched, a);
+    epBarraProgresso(r, ep, r.x + NV_DETP_EP_PAD * 0.6f, a);
+    return;
+  }
   if (watched) {
     if (!mergedVeil) gfx_cor(th, raioTh, 0, 0, 0, .12f * a);
     desenhaAssistidoEpisodio(th, a);
@@ -6007,38 +6240,7 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     txt_tracking(TXT_G18M, upper, 169, 171, 178, x, y, a, 1.0f);
   }
 
-  // Barra de progresso: 576x8 a 16px da base da miniatura, trilho
-  // rgba(0,0,0,0.45) e preenchimento rgb(158,158,158). So aparece entre 2% e
-  // 98% — e o mesmo intervalo do web, e e o que faz um episodio recem-comecado
-  // nao ganhar uma barra de largura zero.
-  { int prog = 0;
-    const CatItem *ci = cat_item(idx);
-    if (ci && ci->progresso > 0 && ep && ci->temporada == ep->temporada &&
-        ci->episodio == ep->episodio) prog = ci->progresso;
-    if (prog > 2 && prog < 98) {
-      GfxRect tr = { tx, r.y + epThumbH() - NV_DETP_EPM_BARRA_DY, r.w - 2 * NV_DETP_EP_PAD,
-                     NV_DETP_EP_BARRA_H };
-      // Anda do valor que esta tela mostrava ate o novo (revela.h): na volta
-      // do player a barra do episodio cresce ate onde a pessoa parou.
-      float mostra = revela_progresso(ci->imdb, ep->temporada, ep->episodio,
-                                      (float)prog, SDL_GetTicks());
-      GfxRect at = { tr.x, tr.y, tr.w * (mostra / 100.0f), tr.h };
-      if (ajustes_vidro()) gfx_vidro_chip(tr, 0.5f, 0.55f, a);
-      else gfx_cor(tr, 0.5f, 0, 0, 0, 0.45f * a);
-      // IMERSIVA (14/10): o preenchimento ganha a LUZ do destaque — o mesmo
-      // matiz do vidro tingido (nv_luz_viva), entrando e saindo com a luz
-      // ambiente. E o primeiro dos "acentos ao longo da interface" da
-      // proposta (docs/imersivo-acentos.md): o imersivo passa a colorir nao so
-      // as ilhas de vidro. Fora da Imersiva, o cinza rgb(158,158,158) do web.
-      { float f = nv_ambiente_forca;
-        if (f > 0.003f) {
-          float fr = 0.62f + (nv_luz_viva[0] - 0.62f) * f;
-          float fg = 0.62f + (nv_luz_viva[1] - 0.62f) * f;
-          float fb = 0.62f + (nv_luz_viva[2] - 0.62f) * f;
-          gfx_cor(at, 0.5f, fr, fg, fb, a);
-        } else
-          gfx_cor(at, 0.5f, 0.62f, 0.62f, 0.62f, a); }
-    } }
+  epBarraProgresso(r, ep, tx, a);
 }
 
 // Abas de informacao: texto puro, sem pilula. Escolhida (ou focada) em branco,
@@ -8169,7 +8371,7 @@ static void detail_desenhar_(Uint32 agora) {
           dyCar = -CAR_TEXTO_SOBE * carTxt;
           aCar = anim_clamp(1.0f - fabsf(carOff - (float)carAplicado) * 4.0f, 0.0f, 1.0f);
         }
-        heroWeb(a2 * k * f * aCar, -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE + dyCar);
+        heroWeb(a2 * k * f * aCar * (1.0f - painelEp), -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE + dyCar);
         heroDx = 0.0f;
       } else {
         heroWeb(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);
@@ -8198,6 +8400,7 @@ static void detail_desenhar_(Uint32 agora) {
   for (int r = 0; r < N_SECOES; r++)
     desenhaSecao(r, (ehSerie() && (r == SEC_TEMPORADAS || r == SEC_EPISODIOS))
                     ? epLinhaAlfa() : corpoAlpha(a2), agora);
+  desenhaPainelEpisodio(epLinhaAlfa(), agora);
   // POR CIMA de tudo: a ficha e outra tela, nao uma secao desta.
   // O ponteiro (#99) nao alcanca a pagina por baixo de nenhuma das duas.
   if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }

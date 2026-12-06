@@ -32,6 +32,10 @@ no dia a dia.
 
 ## Novidades
 
+### 2.3.1: Media Server em qualquer catálogo
+
+- As fontes do Jellyfin/Emby agora aparecem na lista mesmo quando o filme ou a série é aberto por outro catálogo (Cinemeta, TMDB, Continuar assistindo…). O app procura o título no servidor pelo código IMDb/TMDB.
+
 ### 2.3.0: episódios em destaque e correções
 
 **Página da série**

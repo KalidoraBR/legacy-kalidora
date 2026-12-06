@@ -901,6 +901,8 @@ typedef struct {
 // (jellyfin_* API), instance 1 is Emby (emby_* API); each owns its token file,
 // workers, generation, snapshot and check-in sessions, so signing out of one
 // never disturbs the other.
+// KALIDORA: uma linha do indice IMDb/TMDB -> item do servidor.
+typedef struct { char tipo; char imdb[16]; long tmdb; char id[40]; } JfIdx;
 typedef struct JfInst {
   int tipo;                       // JF_TIPO_*
   const char *arqFmt;             // "jellyfin-p%d.txt" / "emby-p%d.txt"
@@ -936,6 +938,10 @@ typedef struct JfInst {
   Sessao sessoes[JF_SESSOES];
   int ultimoErro;
   char curto[160], nomeUsuario[96];
+  JfIdx *idx;                     // KALIDORA: indice para casar por IMDb/TMDB
+  int nIdx;
+  unsigned idxGeracao;
+  unsigned long long idxMs;
 } JfInst;
 
 static JfInst instJf = { .tipo = JF_TIPO_JELLYFIN, .arqFmt = "jellyfin-p%d.txt", .log = "jellyfin",
@@ -1598,6 +1604,25 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
   fecharTarefa(I, j);
 }
 
+// Register check-in sessions by URL; evict the oldest never started.
+static void registrarSessoesLocked(JfInst *I, const JfPlayback *pb) {
+  int i, k;
+  for (i = 0; i < pb->n; i++) {
+    int alvo = -1;
+    unsigned long long velho = ~0ull;
+    for (k = 0; k < JF_SESSOES; k++) {
+      if (!I->sessoes[k].ativo) { alvo = k; break; }
+      if (!I->sessoes[k].iniciado && I->sessoes[k].criadoMs < velho) { velho = I->sessoes[k].criadoMs; alvo = k; }
+    }
+    if (alvo < 0) break;
+    memset(&I->sessoes[alvo], 0, sizeof I->sessoes[alvo]);
+    I->sessoes[alvo].ativo = 1;
+    I->sessoes[alvo].geracao = I->geracao;
+    I->sessoes[alvo].criadoMs = agoraMs();
+    I->sessoes[alvo].s = pb->sessao[i];
+  }
+}
+
 static void tarefaFontes(JfInst *I, const Tarefa *t) {
   JfConta c;
   RedeJob *j = abrirTarefa(I, t, &c);
@@ -1620,21 +1645,7 @@ static void tarefaFontes(JfInst *I, const Tarefa *t) {
       I->nFontes = I->fontesLista ? pb->n : 0;
       if (I->nFontes) memcpy(I->fontesLista, pb->fonte, sizeof(Stream) * (size_t)I->nFontes);
       I->fontesEstado = JF_FONTES_PRONTO;
-      // Register check-in sessions by URL; evict the oldest never started.
-      for (i = 0; i < I->nFontes; i++) {
-        int alvo = -1;
-        unsigned long long velho = ~0ull;
-        for (k = 0; k < JF_SESSOES; k++) {
-          if (!I->sessoes[k].ativo) { alvo = k; break; }
-          if (!I->sessoes[k].iniciado && I->sessoes[k].criadoMs < velho) { velho = I->sessoes[k].criadoMs; alvo = k; }
-        }
-        if (alvo < 0) break;
-        memset(&I->sessoes[alvo], 0, sizeof I->sessoes[alvo]);
-        I->sessoes[alvo].ativo = 1;
-        I->sessoes[alvo].geracao = I->geracao;
-        I->sessoes[alvo].criadoMs = agoraMs();
-        I->sessoes[alvo].s = pb->sessao[i];
-      }
+      registrarSessoesLocked(I, pb);
     }
   }
   pthread_mutex_unlock(&I->trava);
@@ -1909,6 +1920,250 @@ static int jfi_ficha(JfInst *I, CatItem *item, CatEp *eps, int maxEps) {
   return ne;
 }
 
+
+// ============================================ KALIDORA: casamento por IMDb/TMDB
+// (dono, 06/12) "O Media Server cria um catalogo so dele, mas se eu abro o
+// filme/serie por OUTRO catalogo, ele nao aparece nas fontes." O app so
+// perguntava ao Jellyfin/Emby quando o alvo ja era um id do servidor ("jf:...").
+// Agora, como o Plex ja fazia (plex_consultar), um titulo aberto por qualquer
+// catalogo (tt.../tmdb:...) e procurado num INDICE "IMDb/TMDB -> item" do
+// servidor, e as fontes dele somam na lista dos addons. O servidor do dono
+// ignora AnyProviderIdEquals (devolve a biblioteca toda), entao o indice e
+// montado com UMA listagem de filmes+series (ProviderIds), renovada a cada 10
+// minutos. Episodio: /Shows/{id}/Episodes?Season=T e o IndexNumber.
+#define JF_IDX_MAX 20000
+#define JF_IDX_VALIDADE_MS (10ull * 60 * 1000)
+
+// "tt0944947", "tt0944947:2:5", "tmdb:1399", "tmdb:1399:1:3" (o mesmo de px_id_titulo).
+static int idTitulo(const char *id, char imdb[16], long *tmdb, int *temp, int *ep) {
+  const char *p;
+  int a = 0, b = 0;
+  imdb[0] = 0; *tmdb = 0; *temp = 0; *ep = 0;
+  if (!id) return 0;
+  if (id[0] == 't' && id[1] == 't' && id[2] >= '0' && id[2] <= '9') {
+    size_t n = strspn(id + 2, "0123456789");
+    if (n == 0 || n > 10) return 0;
+    snprintf(imdb, 16, "%.*s", (int)(n + 2), id);
+    p = id + 2 + n;
+  } else if (!strncmp(id, "tmdb:", 5) && id[5] >= '0' && id[5] <= '9') {
+    char *e;
+    *tmdb = strtol(id + 5, &e, 10);
+    if (*tmdb <= 0) return 0;
+    p = e;
+  } else return 0;
+  if (*p == ':' && sscanf(p, ":%d:%d", &a, &b) == 2) { *temp = a; *ep = b; }
+  else if (*p) return 0;
+  return 1;
+}
+
+// Lista filmes+series do usuario so com ProviderIds. malloc'd em *out.
+static int jfIndiceBaixar(const JfConta *c, RedeJob *job, JfIdx **out) {
+  RedeResposta r;
+  char caminho[320];
+  const char *ai, *af, *p;
+  JfIdx *v = NULL;
+  int n = 0, cap = 0, e;
+  *out = NULL;
+  snprintf(caminho, sizeof caminho,
+           "/Users/%s/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds"
+           "&EnableImages=false&EnableUserData=false", c->usuarioId);
+  e = pedir(c, c->base, job, "GET", caminho, NULL, "index", JF_PRAZO_LISTA_MS, &r);
+  if (e) return e;
+  if (blocoRaiz(r.corpo, r.corpo + r.n_corpo, "Items", &ai, &af)) {
+    p = ai + 1;
+    while ((p = elemento(p, af)) != NULL) {
+      const char *f = depoisElemento(p), *bi, *bf;
+      char id[64] = "", tipo[24] = "", limpo[40], imdb[24] = "", tmdb[24] = "";
+      if (!f) break;
+      if (*p == '{') {
+        txtRaiz(p, f, "Id", id, sizeof id);
+        txtRaiz(p, f, "Type", tipo, sizeof tipo);
+        if (blocoRaiz(p, f, "ProviderIds", &bi, &bf)) {
+          txtRaiz(bi, bf, "Imdb", imdb, sizeof imdb);
+          txtRaiz(bi, bf, "Tmdb", tmdb, sizeof tmdb);
+        }
+        if (jfid_hex_limpo(id, limpo, 32) && (imdb[0] || tmdb[0]) &&
+            (!strcmp(tipo, "Movie") || !strcmp(tipo, "Series")) && n < JF_IDX_MAX) {
+          if (n == cap) {
+            int nc = cap ? cap * 2 : 256;
+            JfIdx *nv = realloc(v, sizeof *v * (size_t)nc);
+            if (!nv) break;
+            v = nv; cap = nc;
+          }
+          memset(&v[n], 0, sizeof v[n]);
+          v[n].tipo = tipo[0] == 'M' ? 'm' : 's';
+          if (imdb[0] == 't' && imdb[1] == 't') copiar(v[n].imdb, sizeof v[n].imdb, imdb);
+          v[n].tmdb = strtol(tmdb, NULL, 10);
+          copiar(v[n].id, sizeof v[n].id, limpo);
+          n++;
+        }
+      }
+      p = f;
+    }
+  }
+  rede_resposta_limpar(&r);
+  *out = v;
+  return n;
+}
+
+// Id do episodio T/E da serie, ou 0 se o servidor nao tem.
+static int jfAcharEpisodio(const JfConta *c, RedeJob *job, const char *serie, int temp, int ep,
+                           char *dst, size_t tam) {
+  RedeResposta r;
+  char caminho[320];
+  const char *ai, *af, *p;
+  int achou = 0, e;
+  snprintf(caminho, sizeof caminho, "/Shows/%s/Episodes?userId=%s&Season=%d&EnableImages=false"
+           "&EnableUserData=false", serie, c->usuarioId, temp);
+  e = pedir(c, c->base, job, "GET", caminho, NULL, "episodes", JF_PRAZO_LISTA_MS, &r);
+  if (e) return e;
+  if (blocoRaiz(r.corpo, r.corpo + r.n_corpo, "Items", &ai, &af)) {
+    p = ai + 1;
+    while (!achou && (p = elemento(p, af)) != NULL) {
+      const char *f = depoisElemento(p);
+      char id[64] = "", limpo[40];
+      if (!f) break;
+      if (*p == '{' && (int)numRaiz(p, f, "ParentIndexNumber", -1) == temp &&
+          (int)numRaiz(p, f, "IndexNumber", -1) == ep && txtRaiz(p, f, "Id", id, sizeof id) &&
+          jfid_hex_limpo(id, limpo, 32)) {
+        copiar(dst, tam, limpo);
+        achou = 1;
+      }
+      p = f;
+    }
+  }
+  rede_resposta_limpar(&r);
+  return achou;
+}
+
+static int jfi_casamento_ativo(JfInst *I) {
+  int ok;
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  ok = I->estado == JF_EST_CONECTADO && I->conta.token[0] && I->grupo;
+  pthread_mutex_unlock(&I->trava);
+  return ok;
+}
+
+// 1 se o titulo (tt.../tmdb:..., filme ou serie) esta no servidor. BLOQUEIA:
+// baixa o indice quando falta ou venceu. Serve para a folha de fontes so abrir
+// a linha "Jellyfin" quando ha o que procurar.
+static int jfi_tem(JfInst *I, const char *alvo, const char *tipo) {
+  char imdb[16];
+  long tmdb;
+  int temp, ep, serie, i, achou = 0, precisa;
+  JfConta c;
+  RedeJob *j = NULL;
+  unsigned g;
+  if (!idTitulo(alvo, imdb, &tmdb, &temp, &ep)) return 0;
+  serie = tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "tv"));
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  g = I->geracao;
+  precisa = I->idxGeracao != g || !I->idxMs || agoraMs() - I->idxMs > JF_IDX_VALIDADE_MS;
+  if (precisa && I->estado == JF_EST_CONECTADO && I->grupo) { c = I->conta; j = rede_job_criar(I->grupo); }
+  pthread_mutex_unlock(&I->trava);
+  if (j) {
+    JfIdx *v = NULL;
+    int nv = jfIndiceBaixar(&c, j, &v);
+    pthread_mutex_lock(&I->trava);
+    if (nv >= 0 && g == I->geracao && rede_job_estado(j) == REDE_OK) {
+      free(I->idx); I->idx = v; I->nIdx = nv; I->idxGeracao = g; I->idxMs = agoraMs();
+      v = NULL;
+      printf("[%s] indice para casar por IMDb/TMDB: %d titulo(s)\n", I->log, nv);
+    } else if (nv == JF_ERR_AUTH) expirouLocked(I);
+    pthread_mutex_unlock(&I->trava);
+    free(v);
+    rede_job_soltar(j);
+    apagarSegredo(&c, sizeof c);
+  }
+  pthread_mutex_lock(&I->trava);
+  if (I->idxGeracao == I->geracao)
+    for (i = 0; i < I->nIdx && !achou; i++) {
+      const JfIdx *x = &I->idx[i];
+      if (x->tipo == (serie ? 's' : 'm') &&
+          ((imdb[0] && x->imdb[0] && !strcmp(x->imdb, imdb)) || (tmdb > 0 && x->tmdb == tmdb)))
+        achou = 1;
+    }
+  pthread_mutex_unlock(&I->trava);
+  return achou;
+}
+
+// BLOQUEIA (roda no fio da origem extra de addons.c). Devolve quantas fontes
+// (lista malloc'd em *saida), 0 sem nada, -1 cancelado.
+static int jfi_consultar(JfInst *I, const char *alvo, const char *tipo,
+                         int (*cancelado)(void *), void *ctx, Stream **saida) {
+  char imdb[16], item[40] = "", serieId[40] = "";
+  long tmdb;
+  int temp, ep, serie, e = JF_OK, i, n = 0;
+  JfConta c;
+  RedeJob *j = NULL;
+  unsigned g;
+  JfPlayback *pb;
+  int precisaIndice;
+  *saida = NULL;
+  if (!idTitulo(alvo, imdb, &tmdb, &temp, &ep)) return 0;
+  serie = tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "tv"));
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  g = I->geracao;
+  if (I->estado == JF_EST_CONECTADO && I->grupo) { c = I->conta; j = rede_job_criar(I->grupo); }
+  precisaIndice = I->idxGeracao != g || !I->idxMs || agoraMs() - I->idxMs > JF_IDX_VALIDADE_MS;
+  pthread_mutex_unlock(&I->trava);
+  if (!j) return 0;
+  if (precisaIndice) {
+    JfIdx *v = NULL;
+    int nv = jfIndiceBaixar(&c, j, &v);
+    pthread_mutex_lock(&I->trava);
+    if (nv >= 0 && g == I->geracao) {
+      free(I->idx); I->idx = v; I->nIdx = nv; I->idxGeracao = g; I->idxMs = agoraMs();
+      v = NULL;
+      printf("[%s] indice para casar por IMDb/TMDB: %d titulo(s)\n", I->log, nv);
+    } else if (nv == JF_ERR_AUTH) expirouLocked(I);
+    pthread_mutex_unlock(&I->trava);
+    free(v);
+  }
+  pthread_mutex_lock(&I->trava);
+  for (i = 0; i < I->nIdx; i++) {
+    const JfIdx *x = &I->idx[i];
+    if (x->tipo != (serie ? 's' : 'm')) continue;
+    if ((imdb[0] && x->imdb[0] && !strcmp(x->imdb, imdb)) || (tmdb > 0 && x->tmdb == tmdb)) {
+      copiar(serie ? serieId : item, 40, x->id);
+      break;
+    }
+  }
+  pthread_mutex_unlock(&I->trava);
+  if (!item[0] && !serieId[0]) { rede_job_soltar(j); apagarSegredo(&c, sizeof c); return 0; }
+  if (serie) {
+    // Serie sem episodio no id e "o primeiro", como em addons.c.
+    if (temp < 0 || ep <= 0) { temp = temp > 0 ? temp : 1; ep = ep > 0 ? ep : 1; }
+    e = jfAcharEpisodio(&c, j, serieId, temp, ep, item, sizeof item);
+    if (e == 1) e = JF_OK;
+    else if (e == 0) { rede_job_soltar(j); apagarSegredo(&c, sizeof c); return 0; }
+  }
+  if (e == JF_OK && cancelado && cancelado(ctx)) e = JF_ERR_CANCELADO;
+  pb = malloc(sizeof *pb);
+  if (!pb) e = JF_ERR_REDE;
+  if (e == JF_OK) e = jf_playbackinfo(&c, j, item, jellyfin_backend(), pb);
+  pthread_mutex_lock(&I->trava);
+  if (g != I->geracao || rede_job_estado(j) != REDE_OK) e = JF_ERR_CANCELADO;
+  else if (e == JF_ERR_AUTH) expirouLocked(I);
+  else if (e == JF_OK && pb->n) registrarSessoesLocked(I, pb);
+  pthread_mutex_unlock(&I->trava);
+  if (e == JF_OK && pb->n) {
+    Stream *l = malloc(sizeof(Stream) * (size_t)pb->n);
+    if (l) { memcpy(l, pb->fonte, sizeof(Stream) * (size_t)pb->n); *saida = l; n = pb->n; }
+    printf("[%s] %s casado por IMDb/TMDB: %d fonte(s)\n", I->log, alvo, n);
+  } else if (e == JF_ERR_CANCELADO) n = -1;
+  if (pb) { apagarSegredo(pb, sizeof *pb); free(pb); }
+  apagarSegredo(&c, sizeof c);
+  rede_job_soltar(j);
+  return n;
+}
+
 // ====================================================== public API (2 kinds)
 // jellyfin_* drives instance 0, emby_* instance 1: thin forwards, no logic.
 #define JF_API(P, I)                                                                         \
@@ -1937,7 +2192,11 @@ static int jfi_ficha(JfInst *I, CatItem *item, CatEp *eps, int maxEps) {
   int P##_fontes_colher(const char *a, Stream **l, int *n) { return jfi_fontes_colher(I, a, l, n); } \
   void P##_reproducao_tick(const char *u, double p, double d, int t) { jfi_reproducao_tick(I, u, p, d, t); } \
   void P##_reproducao_fim(const char *u, double p, double d) { jfi_reproducao_fim(I, u, p, d); } \
-  int P##_relatorios_pendentes(void) { return jfi_relatorios_pendentes(I); }
+  int P##_relatorios_pendentes(void) { return jfi_relatorios_pendentes(I); }                \
+  int P##_casamento_ativo(void) { return jfi_casamento_ativo(I); }                          \
+  int P##_tem_titulo(const char *a, const char *t) { return jfi_tem(I, a, t); }              \
+  int P##_consultar(const char *a, const char *t, int (*c)(void *), void *x, Stream **s) { \
+    return jfi_consultar(I, a, t, c, x, s); }
 
 JF_API(jellyfin, &instJf)
 JF_API(emby, &instEm)

@@ -217,6 +217,7 @@ static void aoSinalTerminar(int sig) {
 #include "layout.h"
 #include "plugins.h"
 #include "plex.h"
+#include "jellyfin.h"
 #include "esmaecer.h"
 #include "descanso.h"
 
@@ -1753,6 +1754,7 @@ int main(int argc, char **argv) {
   plugins_iniciar();
   plugins_ligar_aos_addons();
   plex_ligar_aos_addons();   // Plex: server file as one more source on matching titles
+  jellyfin_ligar_aos_addons();   // KALIDORA: Jellyfin/Emby casados por IMDb/TMDB
   // Ajustes tambem sao do USUARIO, nao do pacote.
   ajustes_dir(dirDados);
   ajustes_migrar_escopo();   // 2.1: cada perfil parte do que esta TV usa hoje (uma vez, com backup)

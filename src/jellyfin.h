@@ -225,6 +225,13 @@ void jellyfin_reproducao_tick(const char *url, double posSeg, double durSeg, int
 void jellyfin_reproducao_fim(const char *url, double posSeg, double durSeg);
 // For tests: queued check-ins not yet sent.
 int  jellyfin_relatorios_pendentes(void);
+// KALIDORA: titulo de qualquer catalogo (tt.../tmdb:...) casado com o servidor
+// por IMDb/TMDB. consultar BLOQUEIA (fio da origem extra de addons.c).
+int  jellyfin_casamento_ativo(void);
+int  jellyfin_tem_titulo(const char *id, const char *tipo);   // BLOQUEIA (indice)
+int  jellyfin_consultar(const char *id, const char *tipo, int (*cancelado)(void *), void *ctx,
+                        Stream **saida);
+void jellyfin_ligar_aos_addons(void);   // jellyfinaddons.c
 
 // ------------------------------------------------------------- Emby twin
 // The same integration API for the Emby instance (see the note at the top).
@@ -256,7 +263,11 @@ int  jellyfin_relatorios_pendentes(void);
   int P##_fontes_colher(const char *alvo, Stream **lista, int *n);                       \
   void P##_reproducao_tick(const char *url, double posSeg, double durSeg, int tocando);  \
   void P##_reproducao_fim(const char *url, double posSeg, double durSeg);                \
-  int P##_relatorios_pendentes(void);
+  int P##_relatorios_pendentes(void);                                                    \
+  int P##_casamento_ativo(void);                                                         \
+  int P##_tem_titulo(const char *id, const char *tipo);                                  \
+  int P##_consultar(const char *id, const char *tipo, int (*cancelado)(void *), void *ctx, \
+                    Stream **saida);
 JF_EMBY_DECL(emby)
 
 #endif

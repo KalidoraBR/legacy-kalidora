@@ -2245,13 +2245,14 @@ int cat_completar_sinopse(int i, const char *imdb, const char *sinopse,
 
 // KALIDORA: so a sinopse do EPISODIO do item (destaque de Continuar
 // assistindo). O imdb carrega ":T:E", entao a identidade ja e do episodio.
-int cat_completar_sinopse_ep(int i, const char *imdb, const char *sinopseEp) {
+int cat_completar_sinopse_ep(int i, const char *imdb, int temporada, int episodio, const char *sinopseEp) {
   char id[sizeof itens->imdb];
   int ok = 0;
   if (!imdb || !imdb[0] || !sinopseEp || !sinopseEp[0]) return 0;
   snprintf(id, sizeof id, "%s", imdb);
   catTravar();
-  if (itens && i >= 0 && i < n && !strcmp(itens[i].imdb, id) && !itens[i].sinopseEp[0]) {
+  if (itens && i >= 0 && i < n && !strcmp(itens[i].imdb, id) &&
+      itens[i].temporada == temporada && itens[i].episodio == episodio) {   // KALIDORA: o do TMDB vale mais
     snprintf(itens[i].sinopseEp, sizeof itens[i].sinopseEp, "%s", sinopseEp);
     mudou();
     ok = 1;

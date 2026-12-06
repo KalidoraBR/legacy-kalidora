@@ -274,6 +274,7 @@ static const char *uxSinonimos(int op) {
     case AJ_TMDB_IDIOMA: return "idioma metadados titulo sinopse traducao tmdb";
     case AJ_HERO_GENERO: return "genero destaque hero logo titulo categoria esconder mostrar card genre";
     case AJ_HERO_SINOPSE: return "sinopse destaque hero texto descricao resumo esconder mostrar synopsis description";
+    case AJ_LOGO_TAMANHO: return "tamanho logo logos arte titulo grande pequeno menor pausa player detalhe logo size";
     case AJ_HERO_TAMANHO: return "tamanho destaque hero logo informacoes texto grande muito grande normal hero size logo info";
     case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS: return "sinopse tamanho texto grande linhas titulo detalhes pausa descanso synopsis size lines";
     case AJ_HERO_SINOPSE_TAM: return "sinopse tamanho destaque hero texto grande normal synopsis size";

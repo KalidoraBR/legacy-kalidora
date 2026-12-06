@@ -3041,7 +3041,7 @@ static int continuarLocal(CatItem *saida, int max) {
     // O catalogo pode guardar outro episodio desta obra. Metadados do titulo
     // permanecem; o episodio e o tempo pertencem ao progresso de agora.
     if (d->temporada != r->temporada || d->episodio != r->episodio)
-      d->nomeEpisodio[0] = 0;
+      d->nomeEpisodio[0] = 0; d->sinopseEp[0] = 0;  // KALIDORA: sinopse acompanha o episodio
     d->temporada = r->temporada;
     d->episodio = r->episodio;
     d->progresso = (int)(100.0 * p);
@@ -3257,7 +3257,7 @@ static void ajustarASeguir(CatItem *it) {
   it->temporada = t; it->episodio = e;
   snprintf(it->imdb, sizeof it->imdb, "%s:%d:%d", serie, t, e);
   // O que o remoto sabia do episodio de ANTES nao descreve este.
-  it->nomeEpisodio[0] = 0;
+  it->nomeEpisodio[0] = 0; it->sinopseEp[0] = 0;  // KALIDORA: sinopse acompanha o episodio
   it->restanteMin = 0;
   // Episodio antigo: ja foi ao ar (sem isto contaria "sem data de estreia").
   descCwoEstreia(it->imdb, 0);
@@ -3345,7 +3345,7 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
           v[i].retomadoMs = r->lastWatchedMs;
           v[i].restanteMin = (int)((r->durSeg - r->posSeg) / 60.0 + 0.5);
           if (v[i].restanteMin < 0) v[i].restanteMin = 0;
-          v[i].nomeEpisodio[0] = 0;
+          v[i].nomeEpisodio[0] = 0; v[i].sinopseEp[0] = 0;  // KALIDORA: sinopse acompanha o episodio
         }
       }
     }
@@ -7039,9 +7039,28 @@ static void epMarcar(const char *id) {
   epTentN++;
   pthread_mutex_unlock(&hsTrava);
 }
+// KALIDORA (06/12): A CHAVE E A TEMPORADA/EPISODIO DO ITEM, os mesmos numeros
+// que o cartao mostra ("Temporada 9 · Episodio 15"). Antes a chave era o id
+// ("tt...:9:15") e a busca usava os campos: quando os dois discordavam por um
+// instante, o texto do E14 ficava guardado como E15 (Arquivo X, medido) e o
+// cartao mostrava nome e sinopse do episodio anterior.
+void desc_chave_ep(const CatItem *c, char *dst, size_t n) {
+  size_t k;
+  dst[0] = 0;
+  if (!c || n < 2) return;
+  for (k = 0; c->imdb[k] && c->imdb[k] != ':' && k + 1 < n; k++) dst[k] = c->imdb[k];
+  dst[k] = 0;
+  if (c->temporada > 0 && c->episodio > 0)
+    snprintf(dst + k, n - k, ":%d:%d", c->temporada, c->episodio);
+}
+// Busca uma vez por episodio, mesmo com nome/sinopse ja no item: o que vem
+// junto do item pode ser de outro episodio; o do TMDB e deste.
 static int precisaSinopseEp(const CatItem *c) {
-  return c && !strcmp(c->tipo, "series") && c->temporada > 0 && c->episodio > 0 &&
-         (!c->sinopseEp[0] || !c->nomeEpisodio[0]) && c->imdb[0] == 't' && c->imdb[1] == 't' && !epTentado(c->imdb);
+  char ch[64];
+  if (!(c && !strcmp(c->tipo, "series") && c->temporada > 0 && c->episodio > 0 &&
+        c->imdb[0] == 't' && c->imdb[1] == 't')) return 0;
+  desc_chave_ep(c, ch, sizeof ch);
+  return !epTentado(ch);
 }
 static int buscarSinopseEp(const CatItem *c, char *dst, size_t n) {
   const char *chave = desc_chave_tmdb_reserva();
@@ -7122,10 +7141,12 @@ static void *fioSinopseHero(void *u) {
     if (!descSessaoVincular(sessao)) n = nEx = 0;
     for (k = 0; k < nEx; k++) {
       static char sepEx[sizeof ((CatItem *)0)->sinopseEp];
+      char chEx[64];
       if (!precisaSinopseEp(&extras[k])) continue;
-      epMarcar(extras[k].imdb);
+      desc_chave_ep(&extras[k], chEx, sizeof chEx);
+      epMarcar(chEx);
       if (buscarSinopseEp(&extras[k], sepEx, sizeof sepEx)) {
-        epSinGuardar(extras[k].imdb, sepEx);
+        epSinGuardar(chEx, sepEx);
         printf("[desc] sinopse do proximo episodio %s guardada\n", extras[k].imdb);
       }
       SDL_Delay(HSIN_PAUSA_MS);
@@ -7142,9 +7163,12 @@ static void *fioSinopseHero(void *u) {
       snprintf(imdb, sizeof imdb, "%s", e->imdb);
       if (precisaSinopseEp(e)) {
         char *sep = malloc(sizeof e->sinopseEp);
-        epMarcar(imdb);
+        char chEp[64];
+        desc_chave_ep(e, chEp, sizeof chEp);
+        epMarcar(chEp);
         if (sep && buscarSinopseEp(e, sep, sizeof e->sinopseEp))
-          { epSinGuardar(imdb, sep); DESC_PUBLICAR(cat_completar_sinopse_ep(lista[k], imdb, sep)); }
+          { epSinGuardar(chEp, sep);
+            DESC_PUBLICAR(cat_completar_sinopse_ep(lista[k], imdb, e->temporada, e->episodio, sep)); }
         free(sep);
       }
       if ((e->sinopse[0] && e->logo[0]) || hsNegativo(imdb)) { free(e); continue; }

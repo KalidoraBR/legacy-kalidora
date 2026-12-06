@@ -239,7 +239,9 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
 
   float base = r.y + r.h - 30*esc;
   int serie = !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0;
-  const char *nomeEp = desc_nome_ep(ci->imdb);   // TMDB no idioma escolhido
+  char chEp[64];
+  desc_chave_ep(ci, chEp, sizeof chEp);   // KALIDORA: o episodio do cartao, nao o id
+  const char *nomeEp = desc_nome_ep(chEp);   // TMDB no idioma escolhido
   if (!nomeEp[0] || desc_nome_episodio_generico(nomeEp, ci->episodio)) nomeEp = ci->nomeEpisodio;
   if (serie && nomeEp[0]) {
     TxtLinha ep = txt_linha_corta(TXT_CW_META, nomeEp, 230, 232, 238, 255, livre);

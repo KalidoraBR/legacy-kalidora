@@ -32,6 +32,12 @@ no dia a dia.
 
 ## Novidades
 
+### 2.3.3: Continuar assistindo, episódios e logos
+
+- Continuar assistindo: nome e sinopse do episódio sempre do episódio mostrado no cartão (antes podia aparecer o do episódio anterior).
+- Página da série abre no episódio seguinte ao último assistido, não no primeiro que foi pulado; ao trocar de temporada, a lista vai para o próximo episódio dela.
+- Novo ajuste "Tamanho dos logos" (80% a 150%) para a página inicial, a página do título e o player; logos largos e altos agora ficam equilibrados.
+
 ### 2.3.2: Plex também em qualquer catálogo
 
 - A fonte do Plex conectado no app agora entra na lista de fontes como "Plex", igual ao Jellyfin/Emby. Antes ela era buscada, mas chegava tarde e ficava de fora. O addon Plexio não muda.

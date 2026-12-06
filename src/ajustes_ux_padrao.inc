@@ -363,3 +363,4 @@
   0, /* KALIDORA: synopsis lines on the home: 3 */
   0, /* KALIDORA: expanded hero: On (as before) */
   0, /* KALIDORA: episode style: Highlight (0), Cards (1) */
+  2, /* KALIDORA: logo size: 100% (2) */

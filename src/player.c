@@ -54,6 +54,7 @@
 #include "artehero.h"
 #include "detail.h"
 #include "logotitulo.h"
+#include "logocaixa.h"
 #include "extplayer.h"
 #include "corviva.h"
 
@@ -7186,7 +7187,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   // a meta do catalogo com pontos entre os campos.
   { float yBase = yBarra - 36.0f;
     const char *marca = (!canalSessao && c) ? artehero_logo_sessao(c) : NULL;
-    GLuint logo = marca ? tex_obter_larg_qualquer(marca, 480) : 0;
+    GLuint logo = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
     if (!canalSessao && linhaEp[0]) {
       const char *sep = strstr(linhaEp, " \xc2\xb7 ");
       char cod[64];
@@ -7231,8 +7232,12 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
     { float hfF = ajustes_plr_formato_pos() == PLR_POS_ABAIXO ? fileiraFormato(agora, cx, 0.0f, ac, 1, NULL) : 0.0f;
       if (hfF > 0.0f) { yBase -= hfF; fileiraFormato(agora, cx, yBase, ac, 0, NULL); yBase -= 14.0f; } }
     if (logo) {
-      float ar = tex_aspecto(marca), w = 480.0f, h = ar > 0.0f ? w / ar : 150.0f;
-      if (h > 150.0f) { h = 150.0f; w = h * ar; }
+      float ar = tex_aspecto(marca), w, h, teto = yBase - 160.0f;
+      // KALIDORA (06/12): por area + "Tamanho dos logos"; sobe a partir da
+      // linha do episodio e nunca passa do teto (o alto da tela fica livre).
+      logo_caixa(ar, 480.0f, 150.0f, &w, &h);
+      if (w > cw * 0.6f) { w = cw * 0.6f; h = ar > 0.0f ? w / ar : h; }
+      if (teto > 40.0f && h > teto) { h = teto; w = ar > 0.0f ? h * ar : w; }
       gfx_rect((GfxRect){ cx, yBase - h, w, h }, logo,
                tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, ac);
     } else {

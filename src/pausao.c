@@ -23,6 +23,7 @@
 #include "tex_cache.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "logocaixa.h"
 #include "ponteiro.h"
 #include <time.h>
 #include <stdio.h>
@@ -262,11 +263,11 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
 
   // --- FICHA: medida antes, ancorada na base -----------------------------------
   marca = artehero_logo_sessao(c);
-  logo = marca ? tex_obter_larg_qualquer(marca, 420) : 0;
+  logo = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
   if (logo) {
     float ar = tex_aspecto(marca);
-    lw = 420.0f; lh = ar > 0.0f ? lw / ar : 120.0f;
-    if (lh > 120.0f) { lh = 120.0f; lw = lh * ar; }
+    logo_caixa(ar, 420.0f, 120.0f, &lw, &lh);   // KALIDORA: por area + ajuste
+    if (lw > PAUSAO_LARG) { lw = PAUSAO_LARG; lh = ar > 0.0f ? lw / ar : lh; }
   } else lh = (float)txt_linha_corta(TXT_TITULO2, c->titulo, 255, 255, 255, 255, PAUSAO_LARG).h;
   alt = 18.0f + 18.0f + lh;                         // kicker + vao + logo
   if (epLinha[0]) {
@@ -325,7 +326,12 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   // REFLUI em vez de sair pelo topo — primeiro cai o comentario, depois o elenco.
   { float teto = NV_TELA_H - PAUSAO_BASE - 24.0f;
     if (alt > teto && nCom > 0) { alt -= 16.0f + PAUSAO_COM_H; nCom = 0; }
-    if (alt > teto && temCast) { alt -= 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H; temCast = 0; } }
+    if (alt > teto && temCast) { alt -= 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H; temCast = 0; }
+    // KALIDORA: logo grande demais para a tela: ele encolhe, o texto fica.
+    if (alt > teto && logo && lh > 60.0f) {
+      float novo = lh - (alt - teto); if (novo < 60.0f) novo = 60.0f;
+      lw *= novo / lh; alt -= lh - novo; lh = novo;
+    } }
 
   // Sobe 24px entrando. E o unico movimento do painel.
   sobe = (1.0f - a) * 24.0f;

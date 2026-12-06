@@ -742,6 +742,8 @@ typedef enum {
   // KALIDORA: estilo da lista de episodios (Moderna). 0 Destaque (painel do
   // episodio focado + fileira de miniaturas), 1 Cartoes (o de antes). LOCAL.
   AJ_EP_ESTILO,
+  // KALIDORA: tamanho dos logos (home, titulo e pausa do player). LOCAL.
+  AJ_LOGO_TAMANHO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -758,6 +760,7 @@ static const char *V_SELOS_PACOTE[] = { "Do Nuvio", "Pacote 1", "Pacote 2", "Pac
 // 1 = Desligado continua), entao o que ja foi gravado nao precisa migrar.
 static const char *V_EP_TAMANHO[] = { "Pequeno", "Médio", "Grande" };
 static const char *V_EP_ESTILO[] = { "Destaque", "Cartões" };
+static const char *V_LOGO_TAMANHO[] = { "80%", "90%", "100%", "110%", "120%", "130%", "140%", "150%" };
 static const char *V_SELO_VISTO[] = { "Ícone", "Desligado", "Escrito" };
 // "Listas e guias por URL": so o TAMANHO importa (nenhuma + LTV_URLS_MAX); o texto
 // de cada valor vem de urlTextoValor.
@@ -1894,6 +1897,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Linhas da sinopse da página inicial", V_SIN_LINHAS, 5),
   ESC("Destaque expandido", V_LIGA, 2),   // local: heroExpandidoLocal
   ESC("Estilo dos episódios", V_EP_ESTILO, 2),   // local: epEstiloLocal
+  ESC("Tamanho dos logos", V_LOGO_TAMANHO, 8),   // local: logoTamanhoLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2233,6 +2237,7 @@ static const char *CHAVE[] = {
   "heroSinLinhasLocal",
   "heroExpandidoLocal",
   "epEstiloLocal",
+  "logoTamanhoLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3649,6 +3654,7 @@ int ajustes_traduz_criticas(void) { return lig(AJ_TRADUZ_CRITICAS); }
 int ajustes_hero_pasta_detalhes(void) { return lig(AJ_HERO_PASTA_DETALHES); }
 int ajustes_hero_cheio(void)          { return lig(AJ_HERO_CHEIO); }
 int ajustes_hero_sinopse_grande(void) { return ajustes_sinopse_tamanho() > 0 || ajustes_hero_tamanho() > 0; }
+float ajustes_logo_escala(void) { int v = valor[AJ_LOGO_TAMANHO]; return v >= 0 && v < 8 ? 0.8f + 0.1f * (float)v : 1.0f; }
 float ajustes_hero_escala_logo(void) { static const float e[3] = { 1.0f, 1.25f, 1.5f }; return e[ajustes_hero_tamanho()]; }
 float ajustes_hero_escala_info(void) { static const float e[3] = { 1.0f, 1.15f, 1.3f }; return e[ajustes_hero_tamanho()]; }
 int ajustes_hero_tamanho(void) { int v = valor[AJ_HERO_TAMANHO]; return v >= 0 && v <= 2 ? v : 0; }
@@ -6073,6 +6079,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_SIN_DETALHE_TAM: case AJ_SIN_PAUSA_TAM: case AJ_SIN_DESCANSO_TAM: case AJ_SIN_DETALHE_LINHAS: case AJ_HERO_SIN_LINHAS:
     case AJ_HERO_EXPANDIDO:
     case AJ_EP_ESTILO:
+    case AJ_LOGO_TAMANHO:
     case AJ_HERO_TAMANHO:
     case AJ_HERO_PASTA_DETALHES:
     case AJ_HERO_ARTE_DIF:
@@ -8015,6 +8022,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_IDIOMA: return "Idioma de toda a interface. Automático segue a sua conta e, sem ela, o idioma da TV. Não muda o idioma das legendas nem do áudio.";
     case AJ_GPU_EFEITOS: return "Efeitos funcionam em qualquer resolução. Automático adapta; Completos mantém tudo; Leves reduz brilho e desfoque; Mínimos reduz mais.";
     case AJ_FONTE_UI: return "Altera a tipografia dos menus. A fonte das legendas é escolhida separadamente no player.";
+    case AJ_LOGO_TAMANHO: return "Tamanho dos logos dos filmes e séries na página inicial, na página do título e com o vídeo pausado. Os logos também ficam equilibrados: os largos e os altos ocupam o mesmo espaço. Vale só nesta TV.";
     case AJ_HERO_TAMANHO: return "Aumenta a logo e as informações do destaque da Home: tipo, gênero, ano, duração, nota do IMDb e sinopse. Vale só nesta TV.";
     case AJ_HERO_SINOPSE_TAM: return "Tamanho da sinopse na página inicial (destaque e cartões). As opções logo abaixo ajustam a página do título, o vídeo pausado e a tela de descanso.";
     case AJ_SIN_DETALHE_TAM: return "Tamanho da sinopse na página do título (filme ou série) e nos episódios. Para ler o texto completo, aperte OK na sinopse.";
@@ -10846,7 +10854,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_REPRO;
     case AJ_HOME_LAYOUT:
     case AJ_PALCO_FUNDO:
-    case AJ_HERO_SINOPSE_TAM: case AJ_HERO_TAMANHO: case AJ_HERO_PASTA_DETALHES:
+    case AJ_HERO_SINOPSE_TAM: case AJ_HERO_TAMANHO: case AJ_LOGO_TAMANHO: case AJ_HERO_PASTA_DETALHES:
     case AJ_LANDSCAPE: case AJ_HERO_CHEIO: case AJ_FUNDO_DIN: case AJ_FUNDO_DIN_COR: case AJ_HERO_FUNDO:
     case AJ_HERO_ARTE_DIF: case AJ_HERO_TRAILER: case AJ_FIL_LIMITE:
     case AJ_ESPACO_FILEIRAS: case AJ_ESPACO_TITULOS:

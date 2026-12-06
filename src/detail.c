@@ -1,3 +1,4 @@
+#include "logocaixa.h"
 #include "imdbnota.h"
 // Tela de detalhe do titulo, no layout do APP WEB (sessao LOGADA).
 //
@@ -737,6 +738,7 @@ static int posTemp(int c);
 static int epAbsoluto(int c);
 static int epVisiveis(void);
 static int epNaoExibido(const CatEp *ep);
+static int epFoiVisto(const char *imdb, int tn, int en);
 static float baseDaAbaAtiva(void);
 // A TEMPORADA ESCOLHIDA NA PAGINA, traduzida para o indice de extras.h.
 //
@@ -926,11 +928,32 @@ static int epVisiveis(void) {
 // Trocar de aba agora REINICIA a fileira, porque ela passou a mostrar outra
 // coisa. A ancora deixa de ser uma posicao no meio da lista emendada e passa a
 // ser sempre o comeco.
+// KALIDORA (06/12): a ancora nao e mais sempre o comeco. Na temporada do
+// "proximo episodio" ela cai nele; nas outras, no seguinte ao ultimo visto
+// daquela temporada (o comeco se nada foi visto ou se foi vista inteira).
+static int colunaInicialTemporada(void) {
+  const CatItem *ci = cat_item(idx);
+  int q = epVisiveis(), c, t, e, ult = -1;
+  if (!ci || q <= 0) return 0;
+  if (episodioPadrao(&t, &e, NULL))
+    for (c = 0; c < q; c++) {
+      const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+      if (ep && ep->temporada == t && ep->episodio == e) return c;
+    }
+  for (c = 0; c < q; c++) {
+    const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+    if (ep && epFoiVisto(ci->imdb, ep->temporada, ep->episodio)) ult = c;
+  }
+  return ult >= 0 && ult + 1 < q ? ult + 1 : 0;
+}
+
 static void irParaTemporada(int c, int moverFoco) {
+  int col;
   (void)c;
-  epAncora = 0;
-  foco.colunaLembrada[SEC_EPISODIOS] = 0;
-  if (moverFoco && epVisiveis() > 0) { foco.fileira = SEC_EPISODIOS; foco.coluna = 0; }
+  col = colunaInicialTemporada();
+  epAncora = col;
+  foco.colunaLembrada[SEC_EPISODIOS] = col;
+  if (moverFoco && epVisiveis() > 0) { foco.fileira = SEC_EPISODIOS; foco.coluna = col; }
 }
 
 // OK NUMA COLUNA DO GRAFICO "Seu progresso": a pagina passa para aquela
@@ -1990,6 +2013,40 @@ float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
 // dono relatou.
 //
 // `origem` (opcional) devolve 1 = foco, 2 = retomar, 3 = proximo, 0 = primeiro.
+// KALIDORA (06/12): visto = marcado no mapa local, ou no progresso do Trakt
+// sem desmarcacao local por cima.
+static int epFoiVisto(const char *imdb, int tn, int en) {
+  int st = imdb ? vistoep_estado(imdb, tn, en) : -1;
+  return st == 1 || (st != 0 && extras_ep_visto(tn, en));
+}
+
+// KALIDORA (06/12): o PROXIMO e o seguinte ao ULTIMO assistido, e nao o
+// primeiro buraco da serie. Quem pulou episodios da 2a temporada de proposito
+// e esta na 9a abria o detalhe de volta na 2a. Especiais (T0) ficam de fora.
+// Devolve 0 sem nenhum visto conhecido, ou com a serie vista ate o fim.
+static int proximoAposUltimo(int *temp, int *epis) {
+  const CatItem *ci = cat_item(idx);
+  int n = cat_n_episodios(idx), i, ut = 0, ue = 0, bt = 0, be = 0;
+  if (!ci || n <= 0) return 0;
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || ep->temporada < 1 || ep->episodio < 1) continue;
+    if (!epFoiVisto(ci->imdb, ep->temporada, ep->episodio)) continue;
+    if (ep->temporada > ut || (ep->temporada == ut && ep->episodio > ue)) { ut = ep->temporada; ue = ep->episodio; }
+  }
+  if (!ut) return 0;
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || ep->temporada < 1 || ep->episodio < 1 || epNaoExibido(ep)) continue;
+    if (ep->temporada < ut || (ep->temporada == ut && ep->episodio <= ue)) continue;
+    if (epFoiVisto(ci->imdb, ep->temporada, ep->episodio)) continue;
+    if (!bt || ep->temporada < bt || (ep->temporada == bt && ep->episodio < be)) { bt = ep->temporada; be = ep->episodio; }
+  }
+  if (!bt) return 0;
+  *temp = bt; *epis = be;
+  return 1;
+}
+
 static int episodioPadrao(int *temp, int *epis, int *origem) {
   const CatItem *ci = cat_item(idx);
   const CatEp *ep;
@@ -2004,8 +2061,8 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
   }
   // Local history works before the asynchronous progress response arrives.
   { int t, e;
-    if ((ci && vistoep_primeiro_nao_visto(ci->imdb, &t, &e)) ||
-        extras_proximo_episodio(&t, &e)) {
+    if (proximoAposUltimo(&t, &e) || extras_proximo_episodio(&t, &e) ||
+        (ci && vistoep_primeiro_nao_visto(ci->imdb, &t, &e))) {
       if (temp) *temp = t;
       if (epis) *epis = e;
       if (origem) *origem = 3;
@@ -4889,8 +4946,8 @@ static void heroWeb(float a, float desloc) {
         if (fabsf(hAlvo - hLogoVis) < 0.5f) hLogoVis = hAlvo;
       }
       snprintf(hLogoDe, sizeof hLogoDe, "%s", arqLogo); }
-    float h = hLogoVis, w = h * asp;
-    if (w > larguraLogoHero()) { w = larguraLogoHero(); h = w / asp; }
+    float h, w;
+    logo_caixa(asp, larguraLogoHero(), hLogoVis, &w, &h);   // KALIDORA: por area + ajuste
     GfxRect r = { NV_DETW2_X, baseLogo - h, w, h };
     gfx_tex_aspect_atual = 0.0f;   // o logo ja vem na proporcao certa
     morphLogo = r;

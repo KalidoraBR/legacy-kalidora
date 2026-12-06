@@ -709,6 +709,9 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
   if (!strcmp(tipo, "series") && d->tvdbEp > 0) {
     MetaEpInfo exato;
     if (metaep_buscar_tvdb(corpo, d->tvdbEp, &exato)) {
+      if (d->temporada != exato.temporada || d->episodio != exato.episodio) {
+        d->nomeEpisodio[0] = 0; d->sinopseEp[0] = 0;  // KALIDORA: sinopse acompanha o episodio
+      }
       d->temporada = exato.temporada; d->episodio = exato.episodio;
       snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", serie,
                d->temporada, d->episodio);
@@ -756,6 +759,7 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
         d->temporada = prox.temporada;
         d->episodio = prox.episodio;
         snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", serie, d->temporada, d->episodio);
+        d->nomeEpisodio[0] = 0; d->sinopseEp[0] = 0;  // KALIDORA: sinopse acompanha o episodio
         // So o da conta acompanha o id novo. O do Trakt continua como era
         // (ehProximo do id novo da 0); mexer nele nao e deste conserto.
         if (daConta && nv_perfil_sessao_travar(sessao)) {

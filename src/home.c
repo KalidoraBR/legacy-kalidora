@@ -1,3 +1,4 @@
+#include "logocaixa.h"
 #include "imdbnota.h"
 // Home nativa compatível com a interface moderna do Nuvio 1.0.1 legacy:
 // hero no topo, rail fixa à esquerda e fileiras horizontais de posters. A
@@ -4604,6 +4605,12 @@ static const CatItem *heroItemCw(const CatItem *ci, CatItem *buf, int *prox,
   return ci;
 }
 
+// KALIDORA: a chave do cache do TMDB e o episodio do item ("tt..:T:E").
+static const char *heroChaveEp(const CatItem *ci) {
+  static char ch[64];
+  desc_chave_ep(ci, ch, sizeof ch);
+  return ch;
+}
 void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
   CatItem proxBuf;
   int temProx;
@@ -4635,7 +4642,7 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
     }
     // So o tipo ("Programa de TV")? Os generos da ficha do TMDB servem.
     if (nt <= 1 && ci->temporada > 0) {
-      const char *gt = desc_generos_ep(ci->imdb);
+      const char *gt = desc_generos_ep(heroChaveEp(ci));
       if (gt[0]) { snprintf(generoHero, sizeof generoHero, "%s", gt); nt = 0; }
     }
     int ini = nt > 1 ? 1 : 0, usados = 0;
@@ -4669,7 +4676,7 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
   if (cab[0]) campos[nc++] = cab;
   if (generoHero[0]) campos[nc++] = generoHero;
   if (ci && !strcmp(ci->tipo, "series") && ci->temporada > 0) {
-    const char *per = desc_periodo_ep(ci->imdb);
+    const char *per = desc_periodo_ep(heroChaveEp(ci));
     if (per[0]) snprintf(ano, sizeof ano, "%s", per);
   }
   if (ajustes_hero_ano() && ano[0]) campos[nc++] = ano;
@@ -4757,7 +4764,8 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // KALIDORA: em Continuar assistindo (episodio em andamento ou "a seguir"),
   // a sinopse do EPISODIO, como no Nuvio; sem ela, fica a da serie.
   if ((contHero || seguirHero) && ci->temporada > 0 && ajustes_hero_sinopse()) {
-    const char *se = ci->sinopseEp[0] ? ci->sinopseEp : desc_sinopse_ep(chaveEp);
+    const char *se = desc_sinopse_ep(chaveEp);   // KALIDORA: a do episodio certo primeiro
+    if (!se[0]) se = ci->sinopseEp;
     if (se[0]) sinopse = se;
   }
 
@@ -4885,8 +4893,8 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   if (tlogo) {
     float ap = tex_aspecto(urlLogo);
     if (ap <= 0.0f) ap = 4.0f;
-    float hTit = logoH, wTit = hTit * ap;
-    if (wTit > maxWLogo) { wTit = maxWLogo; hTit = wTit / ap; }
+    float hTit, wTit;
+    logo_caixa(ap, maxWLogo, logoH, &wTit, &hTit);   // KALIDORA: por area + ajuste
     // Align the image to the slot base so actions sit directly below even
     // when a wide logo uses less than the maximum reserved height.
     GfxRect rl = { x, logoY + logoH - hTit, wTit, hTit };

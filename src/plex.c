@@ -1465,6 +1465,18 @@ int plex_casamento_ativo(void) {
   pthread_mutex_unlock(&trava);
   return ok;
 }
+// KALIDORA: 1 se o titulo (tt.../tmdb:...) esta no indice do Plex. Serve para
+// a folha de fontes so abrir a linha "Plex" quando ha o que procurar.
+int plex_tem_titulo(const char *id, const char *tipo) {
+  char imdb[16]; long tmdb; int temp, ep, serie, ok;
+  if (!px_id_titulo(id, imdb, &tmdb, &temp, &ep)) return 0;
+  serie = tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "tv"));
+  pthread_mutex_lock(&trava);
+  ok = estado == PX_EST_CONECTADO && nIndice > 0 &&
+       pxidx_achar(indice, nIndice, imdb, tmdb, serie ? 's' : 'm') >= 0;
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
 int plex_indice_n(void) {
   int n;
   pthread_mutex_lock(&trava);
@@ -2082,6 +2094,12 @@ static int registrarPreparoLocked(const PxPlayback *pb) {
     s->ativo = 1; s->geracao = geracao; s->criadoMs = agoraMs(); s->s = pb->sessao[i];
   }
   return 1;
+}
+int plex_preparo_tem_titulo(const PlexPreparo *p, const char *id, const char *tipo) {
+  char imdb[16]; long tmdb; int temp, ep, serie;
+  if (!p || !px_id_titulo(id, imdb, &tmdb, &temp, &ep) || !p->conectado || !p->nIndice) return 0;
+  serie = tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "tv"));
+  return pxidx_achar(p->indice, p->nIndice, imdb, tmdb, serie ? 's' : 'm') >= 0;
 }
 int plex_preparo_consultar(const PlexPreparo *p, const char *id, const char *tipo,
                            int (*cancelado)(void *), void *ctx, Stream **saida) {

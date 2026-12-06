@@ -32,6 +32,10 @@ no dia a dia.
 
 ## Novidades
 
+### 2.3.2: Plex também em qualquer catálogo
+
+- A fonte do Plex conectado no app agora entra na lista de fontes como "Plex", igual ao Jellyfin/Emby. Antes ela era buscada, mas chegava tarde e ficava de fora. O addon Plexio não muda.
+
 ### 2.3.1: Media Server em qualquer catálogo
 
 - As fontes do Jellyfin/Emby agora aparecem na lista mesmo quando o filme ou a série é aberto por outro catálogo (Cinemeta, TMDB, Continuar assistindo…). O app procura o título no servidor pelo código IMDb/TMDB.

@@ -258,6 +258,8 @@ int plex_preparo_consultar(const PlexPreparo *p, const char *id, const char *tip
                            int (*cancelado)(void *), void *ctx, Stream **saida);
 void plex_preparo_liberar(PlexPreparo *p);
 
+int  plex_tem_titulo(const char *id, const char *tipo);   // KALIDORA
+int  plex_preparo_tem_titulo(const PlexPreparo *p, const char *id, const char *tipo);
 int  plex_casamento_ativo(void);       // connected and the index has entries
 int  plex_indice_n(void);              // entries in the index (tests)
 void plex_ligar_aos_addons(void);      // plexaddons.c: registers plex_consultar with addons.c

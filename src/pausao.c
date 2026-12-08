@@ -467,7 +467,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     { TxtLinha l2 = txt_linha(TXT_ILHA_NOME, t2, 243, 242, 239, 128);
       TxtLinha l1 = txt_linha(TXT_ILHA_NOME, t1, 243, 242, 239, 235);
       float xr = NV_TELA_W - PAUSAO_X - l2.w;
-      float timeY = telefoneui_ativo() ? PAUSAO_BARRA_Y - 52.0f : 938.0f;
+      // KALIDORA (08/12, B2): abaixo da barra, perto dela (igual aos controles).
+      float timeY = telefoneui_ativo() ? PAUSAO_BARRA_Y - 52.0f : PAUSAO_BARRA_Y + NV_TEMPO_SOB_BARRA;
       txt_desenhar_alpha(l2, xr, timeY, a);
       txt_desenhar_alpha(l1, xr - 8.0f - l1.w, timeY, a); }
   }

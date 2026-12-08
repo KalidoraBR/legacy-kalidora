@@ -470,8 +470,22 @@ void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
 }
 
 // One base per style, shared by measuring and rasterizing. Legacy 100% stays exact.
+// KALIDORA (08/12, A5): TAMANHO MINIMO DE LETRA, legivel do sofa. Texto
+// secundario (rotulos, temporada/episodio, genero, ano, avisos) nunca sai
+// abaixo de TXT_CORPO_MINIMO em 1080. Ficam de fora: os cards de Continuar
+// assistindo (A2: "nao aumentar a letra"), as legendas (tamanho proprio), o
+// selo de classificacao (e icone) e os micro-estilos abaixo de 14 (glifos).
+#define TXT_CORPO_MINIMO 20
+static int corpoBase(int style) {
+  int c = ESTILOS[style].corpo;
+  if (c >= 14 && c < TXT_CORPO_MINIMO &&
+      style != TXT_CW_META && style != TXT_CW_TITULO && style != TXT_MINI &&
+      !(style >= TXT_LEG_50 && style <= TXT_LEG_300))
+    c = TXT_CORPO_MINIMO;
+  return c;
+}
 static float corpoAtual(int style) {
-  return pisoCam[camada] ? ui_size_text(ESTILOS[style].corpo, escCam) : ESTILOS[style].corpo;
+  return pisoCam[camada] ? ui_size_text(corpoBase(style), escCam) : corpoBase(style);
 }
 
 // RESERVA PARA O QUE A INTER NAO TEM.

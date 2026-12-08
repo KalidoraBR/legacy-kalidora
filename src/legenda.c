@@ -1004,6 +1004,24 @@ int legenda_cues(double posSeg, int atrasoMs, LegendaCue *dst, int max) {
   return achados;
 }
 
+// KALIDORA (R1): ate `max` blocos em volta do instante `t` (ja com o atraso
+// aplicado), comecando `antes` blocos antes do que esta no ar. *atual recebe a
+// posicao, em dst, do ultimo bloco que comecou ate `t` (-1 se nenhum).
+int legenda_cues_perto(double t, int antes, LegendaCue *dst, int max, int *atual) {
+  int k, ini, n = 0;
+  if (atual) *atual = -1;
+  if (!dst || max <= 0) return 0;
+  pthread_mutex_lock(&trava);
+  k = primeiroDepois(t) - 1;          // o que comecou por ultimo
+  ini = k - antes; if (ini < 0) ini = 0;
+  for (; ini < nCues && n < max; ini++, n++) {
+    dst[n] = cues[ini];
+    if (ini == k && atual) *atual = n;
+  }
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
 int legenda_texto(double posSeg,int atrasoMs,char *dst,size_t tam) {
   LegendaCue c;
   if(!dst||!tam)return 0;

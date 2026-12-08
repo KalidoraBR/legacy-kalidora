@@ -121,11 +121,11 @@ float plrui_botao_largura(const char *rotulo, const char *icone) {
   if (icone) w += BT_ICONE + BT_VAO;
   return w;
 }
-static float botao(float x, float y, const char *rotulo, const char *icone, float foco, float a, int video) {
-  float w = plrui_botao_largura(rotulo, icone);
+static float botaoMin(float x, float y, const char *rotulo, const char *icone, float foco, float a, int video, float wMin) {
+  float w0 = plrui_botao_largura(rotulo, icone), w = w0 > wMin ? w0 : wMin;
   GfxRect r = { x, y, w, BT_H };
   int c = 225;
-  float f = anim_clamp(foco, 0.0f, 1.0f), tx = x + BT_PAD;
+  float f = anim_clamp(foco, 0.0f, 1.0f), tx = x + BT_PAD + (w - w0) * 0.5f;
   // O FOCO E UMA MOLA, nao um limiar: quem chama ja anima o 0..1 (ilha.c,
   // reacao.c) e os que ainda passam 0/1 cravado simplesmente param nos extremos.
   // Repouso esvai enquanto a pilula do acento cresce; o TEXTO rasterizado nao
@@ -149,11 +149,18 @@ static float botao(float x, float y, const char *rotulo, const char *icone, floa
   return w;
 }
 
+static float botao(float x, float y, const char *rotulo, const char *icone, float foco, float a, int video) {
+  return botaoMin(x, y, rotulo, icone, foco, a, video, 0.0f);
+}
 float plrui_botao(float x, float y, const char *rotulo, const char *icone, float foco, float a) {
   return botao(x, y, rotulo, icone, foco, a, 0);
 }
 float plrui_botao_video(float x, float y, const char *rotulo, const char *icone, float foco, float a) {
   return botao(x, y, rotulo, icone, foco, a, 1);
+}
+// KALIDORA (07/12): botoes lado a lado com a MESMA largura (wMin), rotulo centrado.
+float plrui_botao_video_larg(float x, float y, const char *rotulo, const char *icone, float foco, float a, float wMin) {
+  return botaoMin(x, y, rotulo, icone, foco, a, 1, wMin);
 }
 
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) {

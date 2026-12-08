@@ -86,7 +86,7 @@ static float menuEscala(void) {
 //     na rail um traco de 40 a 10 % com 8 de margem;
 //   - perfil: aberta linha de 72, avatar de 40, nome em --fg cheio e a acao
 //     em cinza a 45 %; na rail so o avatar de 44.
-#define NV_MENU_X           (48.0f / NV_MENU_ESCALA)
+#define NV_MENU_X           (32.0f / NV_MENU_ESCALA)   /* KALIDORA (08/12, A6): era 48; o conteudo anda junto (layout.h) e o vao nao muda */
 #define NV_MENU_PAD         MK(14.0f)
 #define NV_MENU_W_RAIL      MK(88.0f)
 #define NV_MENU_W_ABERTO   MK(320.0f)

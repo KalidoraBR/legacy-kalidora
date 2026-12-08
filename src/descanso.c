@@ -333,16 +333,18 @@ static void desenharVitrine(unsigned agora, float a) {
     }
     metaDe(c, meta, sizeof meta);
     primeiraFrase(c->sinopse, sin, sizeof sin);
-    lFonte = txt_linha(TXT_CAPTION2, c->naLista ? i18n("Na sua lista")
+    // KALIDORA (08/12, A4): origem, meta e "OK para abrir" maiores e mais
+    // claros. A sinopse nao muda.
+    lFonte = txt_linha(TXT_HERO_META_GB, c->naLista ? i18n("Na sua lista")
                                      : c->progresso > 0 ? i18n("Continuar assistindo")
-                                     : i18n("No seu catálogo"), 190, 194, 204, 255);
-    lMeta = txt_linha_corta(TXT_HERO_META, meta, 226, 228, 234, 255, DESC_TEXTO_W);
+                                     : i18n("No seu catálogo"), 236, 238, 244, 255);
+    lMeta = txt_linha_corta(TXT_HERO_META_GG, meta, 232, 234, 240, 255, DESC_TEXTO_W);
     lSin = sin[0] ? txt_linha_corta(SIN_NA_TELA(SIN_TELA_DESCANSO, sinopse_estilo(TXT_HERO_SIN)), sin, 200, 204, 212, 255, DESC_TEXTO_W)
                   : (TxtLinha){ 0 };
-    if (okHome) lOk = txt_linha(TXT_CAPTION2, i18n("OK para abrir"), 240, 242, 246, 255);
+    if (okHome) lOk = txt_linha(TXT_HERO_META_GB, i18n("OK para abrir"), 244, 245, 248, 255);
     // De baixo para cima: dica, sinopse, meta, titulo, origem.
     if (lOk.tex) {
-      float pw = (float)lOk.w + 44.0f, ph = 46.0f;
+      float pw = (float)lOk.w + 48.0f, ph = 54.0f;
       GfxRect pill = { DESC_X, y - ph, pw, ph };
       float sobe = (1.0f - k[4]) * 12.0f;
       pill.y += sobe;
@@ -383,7 +385,7 @@ static void desenharVitrine(unsigned agora, float a) {
       txt_desenhar_alpha(lt, DESC_X, y + (1.0f - k[1]) * 14.0f, k[1]);
     }
     y -= 22.0f + (float)lFonte.h;
-    txt_desenhar_alpha(lFonte, DESC_X, y + (1.0f - k[0]) * 10.0f, 0.8f * k[0]);
+    txt_desenhar_alpha(lFonte, DESC_X, y + (1.0f - k[0]) * 10.0f, k[0]);
   }
 
   // Sem hora na Vitrine (05/10, dono): numero parado no mesmo canto por

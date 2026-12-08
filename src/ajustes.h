@@ -697,7 +697,9 @@ int   ajustes_meta_externo(void);            // preferExternalMetaAddonDetail
 // antes); 0 (padrao) = catalogo primeiro, ver descoberta.c (metaCatalogo).
 int   ajustes_busca_nuvio(void);      // 0 = Primeiro (padrao), 1 = Por ultimo, 2 = Desligado (#311)
 int   ajustes_busca_origem(void);     // 0 = sem "de <fonte>" nos grupos da busca (#311)
-int   ajustes_busca_cinemeta(void);   // 0 = Cinemeta fora da busca (#231)
+int   ajustes_busca_cinemeta(void);
+int   ajustes_ia_auto(void);      // KALIDORA (R2): traduzir legenda automaticamente
+int   ajustes_ia_servico(void);   // KALIDORA (R2): 0 Gemini, 1 Groq   // 0 = Cinemeta fora da busca (#231)
 int   ajustes_meta_so_cinemeta(void);
 
 // --- LAYOUT: foco no poster --------------------------------------------------

@@ -102,6 +102,14 @@ static int    proxT, proxE;          // proximo episodio, quando ha
 static char   proxNome[120];
 // Temporada0 e especial; quem distingue ausencia e o numero do episodio.
 static int temProximo(void) { return serie && proxT >= 0 && proxE > 0; }
+// KALIDORA (07/12, proposta A): cartao da serie maior e mais legivel.
+// A14 (08/12): um pouco menor que a proposta A (1400x372), a pedido do dono.
+#define PP_S_W 1240.0f
+#define PP_S_H 330.0f
+#define PP_S_BASE 108.0f   // da base da tela ate a base do cartao
+#define PP_S_PAD 30.0f
+#define PP_S_TW 480.0f
+#define PP_S_TH 270.0f
 static int temPedidoEpisodio(void) { return pedT >= 0 && pedE > 0; }
 static char   preEpisodio[64], preAlvo[64];
 static int    preTentou;
@@ -575,7 +583,10 @@ int posplay_evento(const SDL_Event *e) {
     return 0;
   }
   if (serie) {
+    if (k == SDLK_RIGHT && foco == 0) { foco = 1; return 1; }
+    if (k == SDLK_LEFT && foco == 1)  { foco = 0; return 1; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (foco == 1) { esconder(); return 1; }   // KALIDORA: Ficar nos creditos
       player_aprender_creditos(); pedT = proxT; pedE = proxE; pedAutomatico = 0; esconder(); return 1;
     }
     return 0;
@@ -647,6 +658,7 @@ static void anelContagem(float cx, float cy, float frac, float a) {
 // contagem automatica nao e tocada. No filme o foco segue a variavel das
 // setas (o cartaz); o OK abre o titulo, nao toca nada.
 static void ponteiroComecar(int a, int b) { (void)a; (void)b; }
+static void ponteiroSerie(int i, int b) { (void)b; if (visivel && serie && !aguardaCena) foco = i; }
 static void ponteiroCena(int i, int b) { (void)b; if (visivel && aguardaCena && temProximo()) foco = i; }
 static void ponteiroCartaz(int i, int b) {
   int n = extras_n_relacionados();
@@ -710,82 +722,108 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
   }
 
   if (serie) {
+    // KALIDORA (07/12): PROPOSTA A. O mesmo cartao, maior: miniatura 544x306,
+    // nome da serie e "Temporada X, episodio Y" acima do titulo, data/duracao
+    // e sinopse em 22 px com mais contraste, e dois botoes do MESMO tamanho
+    // ("Assistir agora" | "Ficar nos creditos", Esquerda/Direita). O nome do
+    // episodio e o do TMDB no idioma escolhido quando ja veio.
     const CatItem *ci = cat_item(idx);
     const CatEp *px = NULL;
     int i, n = cat_n_episodios(idx);
     float sobe = (1.0f - a) * 20.0f;
-    // Ancorada na base da tela virtual (escala.h): 660 em 1080.
-    GfxRect ilha = { x, NV_TELA_H - 420.0f + sobe, 1180.0f, 308.0f }, tr;
+    GfxRect ilha = { x, NV_TELA_H - PP_S_BASE - PP_S_H + sobe, PP_S_W, PP_S_H }, tr;
     int resta = fecharEm > agora ? (int)((fecharEm - agora + 999) / 1000) : 0;
-    char cab[64], num[64], dur[32];
-    int wrap = 0;
-    if (!aguardaCena || !temProximo())
-      wrap = ilhaDicas(&ilha, 28 + 448 + 30,
-                      aguardaCena ? "Cena pós-créditos — continuar assistindo" : "Começar agora");
+    char cab[64], num[64], dur[32], serieLinha[220], chEp[64];
+    const char *nomeEp;
     if (ilha.x + ilha.w > NV_TELA_W - 40.0f) ilha.x = (NV_TELA_W - ilha.w) * 0.5f;
     for (i = 0; i < n; i++) {
       const CatEp *e = cat_episodio(idx, i);
       if (e && e->temporada == proxT && e->episodio == proxE) { px = e; break; }
     }
-    // O VIDEO SEGUE EM TELA CHEIA atras do cartao (R8): um veu suave na base
-    // garante a leitura sobre qualquer cena, sem escurecer o video todo.
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 560.0f, NV_TELA_W, 560.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * a);
+    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 620.0f, NV_TELA_W, 620.0f }, 0, GFX_VEU_BAIXO,
+             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.66f * a);
     plrui_material_video(ilha, 36.0f, a);
-    tr = (GfxRect){ ilha.x + 28.0f, ilha.y + 28.0f, 448.0f, 252.0f };
+    tr = (GfxRect){ ilha.x + PP_S_PAD, ilha.y + PP_S_PAD, PP_S_TW, PP_S_TH };
     { const char *arte = (px && px->thumb[0]) ? px->thumb : (ci ? ci->backdrop : "");
-      GLuint t = arte[0] ? tex_obter_larg(arte, tr.w) : 0;
+      GLuint tx0 = arte[0] ? tex_obter_larg(arte, tr.w) : 0;
       gfx_cor(tr, 22.0f / tr.h, 0.102f, 0.106f, 0.125f, a);
-      // DESFOCAR NAO ASSISTIDOS (#177): o proximo e o que a pessoa nao viu.
-      if (t && posplay_desfocar_thumb(idx, proxT, proxE))
-        t = gfx_desfocado(t, arte);
-      // Sem copia desfocada pronta, gfx_desfocado devolve 0 e fica o fundo.
-      // A textura retornada ja esta desfocada: nunca a envie de novo ao cache.
-      if (t) {
+      if (tx0 && posplay_desfocar_thumb(idx, proxT, proxE))
+        tx0 = gfx_desfocado(tx0, arte);
+      if (tx0) {
         gfx_tex_aspect_atual = tex_aspecto(arte);
-        gfx_rect(tr, t, GFX_CARD, 0, 0, 0, 22.0f / tr.h, 0, 0, 0, a);
+        gfx_rect(tr, tx0, GFX_CARD, 0, 0, 0, 22.0f / tr.h, 0, 0, 0, a);
         gfx_tex_aspect_atual = 0.0f;
       } }
     dur[0] = 0;
     if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
     snprintf(num, sizeof num, i18n("T%dE%d"), proxT, proxE);
-    if (dur[0]) { size_t k = strlen(num); snprintf(num + k, sizeof num - k, " \xc2\xb7 %s", dur); }
-    { TxtLinha l = txt_linha(TXT_MINI, num, 243, 242, 239, 255);
-      GfxRect chip = { tr.x + 14.0f, tr.y + tr.h - 14.0f - 32.0f, (float)l.w + 24.0f, 32.0f };
+    { TxtLinha l = txt_linha(TXT_ILHA_SUB_L, num, 243, 242, 239, 255);
+      GfxRect chip = { tr.x + 16.0f, tr.y + tr.h - 16.0f - 38.0f, (float)l.w + 28.0f, 38.0f };
       if (ajustes_vidro()) gfx_vidro_chip(chip, 0.5f, 0.80f, a);
       else gfx_cor(chip, 0.5f, 0.082f, 0.086f, 0.102f, a);
-      txt_desenhar_alpha(l, chip.x + 12.0f, chip.y + (32.0f - (float)l.h) * 0.5f, a); }
-    { float tx = tr.x + tr.w + 30.0f, tw = ilha.x + ilha.w - 28.0f - tx, ty = ilha.y + 28.0f;
+      txt_desenhar_alpha(l, chip.x + 14.0f, chip.y + (38.0f - (float)l.h) * 0.5f, a); }
+    { float tx = tr.x + tr.w + 32.0f, tw = ilha.x + ilha.w - PP_S_PAD - tx, ty = ilha.y + PP_S_PAD;
       if (aguardaCena) snprintf(cab, sizeof cab, "%s", i18n("Cena pós-créditos"));
       else if (resta > 0) snprintf(cab, sizeof cab, i18n("A seguir em %d s"), resta);
       else snprintf(cab, sizeof cab, "%s", i18n("A seguir"));
       anelContagem(tx + 13.0f, ty + 13.0f, resta > 0 ? (float)resta / (float)ajustes_proximo_contagem() : 1.0f, a);
-      plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.62f);
+      plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.88f);
       ty += 26.0f + 12.0f;
-      { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, (px && px->nome[0]) ? px->nome : num, 243, 242, 239, 255, tw);
-        txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 6.0f; }
+      { char tmpT[32], tmpE[32];
+        snprintf(tmpT, sizeof tmpT, i18n("Temporada %d"), proxT);
+        snprintf(tmpE, sizeof tmpE, i18n("Episódio %d"), proxE);
+        snprintf(serieLinha, sizeof serieLinha, "%s%s%s · %s", ci ? ci->titulo : "", ci ? " · " : "", tmpT, tmpE);
+        TxtLinha l = txt_linha_corta(TXT_ILHA_SUB_L, serieLinha, 243, 242, 239, 200, tw);
+        txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 4.0f; }
+      chEp[0] = 0;
+      if (ci) { CatItem cp = *ci; cp.temporada = proxT; cp.episodio = proxE; desc_chave_ep(&cp, chEp, sizeof chEp); }
+      nomeEp = chEp[0] ? desc_nome_ep(chEp) : "";
+      if (!nomeEp[0] || desc_nome_episodio_generico(nomeEp, proxE)) nomeEp = (px && px->nome[0]) ? px->nome : num;
+      { TxtLinha t = txt_linha_corta(TXT_V2_36B, nomeEp, 243, 242, 239, 255, tw);
+        txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 4.0f; }
       if (px && (px->data[0] || dur[0])) {
         char est[96];
         snprintf(est, sizeof est, "%s%s%s", px->data, px->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
-        { TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, est, 243, 242, 239, 140, tw);
-          txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 10.0f; } }
-      if (px && px->sinopse[0])
-        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, 2);
-      { float by = ilha.y + ilha.h - 28.0f - 60.0f - (wrap ? 52 : 0);
+        { TxtLinha l = txt_linha_corta(TXT_ILHA_SUB_L, est, 243, 242, 239, 190, tw);
+          txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 8.0f; } }
+      { const char *sin = chEp[0] ? desc_sinopse_ep(chEp) : "";
+        if (!sin[0] && px) sin = px->sinopse;
+        // Quantas linhas de sinopse CABEM acima dos botoes (no maximo 2):
+        // com o cartao menor, um titulo alto nao pode empurrar texto sobre eles.
+        { float livre = ilha.y + ilha.h - PP_S_PAD - 60.0f - 10.0f - ty;
+          int nl = livre >= 58.0f ? 2 : livre >= 29.0f ? 1 : 0;
+          if (sin && sin[0] && nl > 0)
+            sinopse_bloco_corta(TXT_ILHA_SUB_L, sin, 243, 242, 239, tx, ty, tw, 29.0f, a * 0.86f, nl); } }
+      { float by = ilha.y + ilha.h - PP_S_PAD - 60.0f;
         if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
-          float b0 = plrui_botao_video(tx, by, "Continuar assistindo", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
-          float b1 = plrui_botao_video(tx + b0 + 16.0f, by, "Próximo episódio", NULL, foco == 1 ? 1.0f : 0.0f, a);
+          float wb = fmaxf(plrui_botao_largura("Continuar assistindo", "pl_play-f"),
+                           plrui_botao_largura("Próximo episódio", NULL));
+          float b0 = plrui_botao_video_larg(tx, by, "Continuar assistindo", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a, wb);
+          float b1 = plrui_botao_video_larg(tx + b0 + 16.0f, by, "Próximo episódio", NULL, foco == 1 ? 1.0f : 0.0f, a, wb);
           if (visivel && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroCena, NULL, 0, 0);
             ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroCena, NULL, 1, 0);
           }
           return;
         }
-        float bw = plrui_botao_video(tx, by, aguardaCena ? "Cena pós-créditos — continuar assistindo" : "Começar agora", "pl_play-f", 1.0f, a);
-        if (visivel && a > 0.99f && a < 1.01f)   // so assentado (sem a subida)
-          ponteiro_alvo(tx, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
-        plrui_dicas_video(dicasTeclas, dicasRotulos, 2,
-                          wrap ? ilha.x + 28 : tx + bw + 22, by + (wrap ? 82 : 30), 0, a); } }
+        if (aguardaCena) {
+          float bw = plrui_botao_video(tx, by, "Cena pós-créditos — continuar assistindo", "pl_play-f", 1.0f, a);
+          if (visivel && a > 0.99f && a < 1.01f)
+            ponteiro_alvo(tx, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
+          return;
+        }
+        { float wb = fmaxf(plrui_botao_largura("Assistir agora", "pl_play-f"),
+                           plrui_botao_largura("Ficar nos créditos", NULL));
+          float b0 = plrui_botao_video_larg(tx, by, "Assistir agora", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a, wb);
+          float b1 = plrui_botao_video_larg(tx + b0 + 16.0f, by, "Ficar nos créditos", NULL, foco == 1 ? 1.0f : 0.0f, a, wb);
+          if (visivel && a > 0.99f && a < 1.01f) {
+            ponteiro_alvo(tx, by, b0, 60.0f, ponteiroSerie, NULL, 0, 0);
+            ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroSerie, NULL, 1, 0);
+          }
+          { const char *k1[1] = { "\xe2\x86\x93" }, *r1[1] = { "Voltar ao player" };
+            float bx2 = tx + b0 + 16.0f + b1 + 22.0f;
+            if (bx2 + plrui_dicas_video(k1, r1, 1, -1, 0, 0, 0) < ilha.x + ilha.w - 24.0f)
+              plrui_dicas_video(k1, r1, 1, bx2, by + 30, 0, a); } } } }
     return;
   }
 
@@ -865,7 +903,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
 // reacao, reacao.h). As contas sao as de posplay_desenhar, sem a mola.
 float posplay_topo(float baseY) {
   if (anim < 0.01f) return baseY;
-  return serie ? NV_TELA_H - 420.0f - 16.0f : aguardaCena ? NV_TELA_H - 252.0f - 16.0f : NV_TELA_H - 444.0f - (telefoneui_ativo() ? 40 : 0) - 16.0f;
+  return serie ? NV_TELA_H - PP_S_BASE - PP_S_H - 16.0f : aguardaCena ? NV_TELA_H - 252.0f - 16.0f : NV_TELA_H - 444.0f - (telefoneui_ativo() ? 40 : 0) - 16.0f;
 }
 
 #ifdef NV_SHOT_HOOKS

@@ -32,6 +32,18 @@ no dia a dia.
 
 ## Novidades
 
+### 2.3.6: Tradução de legenda por IA, capítulos e muitos ajustes
+
+- Tradução de legenda por IA (Gemini ou Groq, com a sua chave), a partir do ponto do vídeo, com contexto da obra; modo automático opcional.
+- Sincronizar legenda escolhendo a fala; atraso da legenda salvo por série/filme.
+- Menu de capítulos no player.
+- Pop-up de próximo episódio redesenhado; legenda sobe enquanto ele está aberto.
+- Dois toques para cima no Continuar assistindo abrem a página do título.
+- Botão de estrela na página do título para avaliar.
+- Miniaturas certas no Continuar assistindo; cards, textos e tela de descanso mais legíveis.
+- Busca dos Ajustes acha todas as opções novas.
+- Fim da travadinha periódica na página inicial.
+
 ### 2.3.5: Notas do Trakt, Explorar turbinado e tela de carregamento
 
 - Notas sincronizadas com o Trakt nos dois sentidos: as notas da conta aparecem no app (a mais recente vale).

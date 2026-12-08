@@ -6,6 +6,7 @@
 // VideoLegendaEstilo vem daqui: o estilo da legenda e guardado nas
 // preferencias do player, mas quem o define e o modulo de video.
 #include "video.h"
+#include "legenda.h"   // LegendaCue (R1)
 #include "catalogo.h"
 #ifdef NV_ANDROID
 #include "streams.h"
@@ -313,6 +314,11 @@ VideoLegendaEstilo *player_leg_estilo(void);
 // The same persisted style, before the first playback as well.
 void player_leg_estilo_carregar(void);
 void player_leg_estilo_mudou(void);
+// KALIDORA (R1): sincronizar a legenda escolhendo a fala que esta tocando.
+int  player_leg_tem_falas(void);
+void player_ia_contexto(void);   // KALIDORA (R2): contexto da obra para a traducao
+int  player_leg_falas(LegendaCue *dst, int max, int *atual);
+int  player_leg_sincronizar_fala(const LegendaCue *c);   // devolve o atraso novo (ms)
 // Settings commits a complete draft only after confirmation. A failed write
 // leaves both the playing style and its authored-ASS override flags intact.
 int player_leg_fonte_definir(int familia);

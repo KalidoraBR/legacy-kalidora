@@ -43,6 +43,8 @@ done
 VER=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' deploy/app/appinfo.json | head -1)
 [ -n "$VER" ] || { echo "android.sh: sem version em deploy/app/appinfo.json" >&2; exit 1; }
 
+# KALIDORA (B5): toda opcao de Ajustes tem de entrar na busca.
+python3 tools/checa_busca_ajustes.py
 echo "[1/5] fontes do SDL em $CACHE/src"
 mkdir -p "$CACHE/src"
 for u in https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz \

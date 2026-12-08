@@ -299,17 +299,19 @@ int ajustes_det_espaco(void);
 // Padding, icone e vao descem na mesma proporcao (~0,75); o rotulo fica em 25,
 // que e o piso de leitura desta interface. O foco continua por ESCALA, com os
 // mesmos fatores medidos: 72 vira 83 focado.
-#define NV_DETW2_BTN_H        72.0f
-#define NV_DETW2_BTN_PADX     38.0f
-#define NV_DETW2_BTN_ICONE_W  22.0f   // triangulo 22x24, centrado na vertical
-#define NV_DETW2_BTN_ICONE_H  24.0f
-#define NV_DETW2_BTN_GAPI     16.0f   // fim do triangulo -> tinta do rotulo
-#define NV_DETW2_CIRC         72.0f
+// KALIDORA (07/12): +11% a pedido ("os botoes da serie estao pequenininhos,
+// aumenta, nao muito"): 72 -> 80, padding e icone na mesma proporcao.
+#define NV_DETW2_BTN_H        86.0f   /* KALIDORA (08/12, A8): era 80 */
+#define NV_DETW2_BTN_PADX     42.0f
+#define NV_DETW2_BTN_ICONE_W  26.0f   // triangulo 24x27, centrado na vertical
+#define NV_DETW2_BTN_ICONE_H  29.0f
+#define NV_DETW2_BTN_GAPI     17.0f   // fim do triangulo -> tinta do rotulo
+#define NV_DETW2_CIRC         86.0f   /* KALIDORA (08/12, A8): era 80 */
 #define NV_DETW2_BTN_GAP      18.0f
 // Glifo dentro do circular: 32 num circulo de 96 em repouso e 36 num de 110
 // focado — 0,333 do diametro nos dois. Estava 0,45, que vinha de uma captura
 // solta do dono e engordava o "+" ate quase encostar na borda.
-#define NV_DETW2_CIRC_GLIFO    0.333f
+#define NV_DETW2_CIRC_GLIFO    0.40f   /* KALIDORA (08/12, A8): nuvem e "..." maiores (era 1/3) */
 // FOCO: o aparelho NAO desenha anel. O item focado CRESCE, com o centro parado,
 // e o circular escuro ainda troca de cor (#222 -> #f5f5f5, glifo branco -> #111).
 // A pilula branca fica branca nos dois estados: e o tamanho que diz o foco.

@@ -56,6 +56,7 @@
 #include "text.h"
 #include "marco.h"
 #include "memlog.h"
+#include "travalog.h"   // KALIDORA: diario de travadas no aparelho
 #include "rede.h"
 #include "fio1.h"   // so existe corpo com NV_UM_FIO — ver o gancho perto de nv_ceder_quadro
 #include "tex_cache.h"
@@ -1134,7 +1135,7 @@ int main(int argc, char **argv) {
   dados_iniciar(dirArte);
 #ifdef NV_ANDROID
   nv_android_cache_migrate(dados_dir());
-  nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+  nv_android_cache_trim_fundo();   // KALIDORA (08/12): a abertura nao espera a varredura
 #endif
   dados_espaco_iniciar(dirArte);
   negcache_disco(dados_ler, dados_gravar_leve);   // 404 de API de metadados lembrado entre arranques
@@ -1812,6 +1813,10 @@ int main(int argc, char **argv) {
   double fPrep = 0, fGlClr = 0;
   int    txtNQuadro = 0, piorTxtN = 0;
   int quadros = 0, janks = 0; double pior = 0;
+  // KALIDORA (07/12): o que fica FORA das etapas. pos = do fim do swap ao
+  // comeco do proximo quadro (inclui o relatorio de 3 s); rel = o proprio
+  // relatorio. 78% das travadas do diario nao cabiam em ev..swap.
+  Uint64 tFimSwap = 0; double fPos = 0, pPos = 0, fRel = 0, pRel = 0;
   int playerUiPrevious = 0;
   SwapInt swapInt = {0};   // intervalo real entre swaps (swapint.h)
 
@@ -1861,6 +1866,8 @@ int main(int argc, char **argv) {
     SDL_Event e;
     Uint32 frameStarted = SDL_GetTicks();
     Uint64 tEv = NV_T0();
+    fPos = tFimSwap ? (double)(tEv - tFimSwap) * 1000.0 / perFreq : 0.0;   // KALIDORA
+    travalog_quadro(app_tela_nome());   // KALIDORA: vigia de travadas (amostras)
     // VIRADA DE QUADRO DO CATALOGO, antes de qualquer tela tocar em cat_item():
     // aqui nenhum ponteiro de item do quadro anterior esta mais na mao, entao
     // os blocos trocados fora durante ele podem morrer. Ver cat_quadro.
@@ -2113,7 +2120,7 @@ int main(int argc, char **argv) {
                          pEv=fEv; pBomb=fBomb; pUpd=fUpd; pDes=fDes; pSwap=fSwap; pAux=fAux; pClr=fClr; pPrep=fPrep; pGlClr=fGlClr;
                          pUplN=fUplN; pUplB=fUplB;
                          pGfxMs=fGfxMs; pTexMs=fTexMs; pNRect=fNRect; pNProg=fNProg;
-                         pNBind=fNBind; pNBusca=fNBusca; pOutMs=fOutMs; pNOut=fNOut; pFill=fFill; pNCheio=fNCheio; pTela=fTela; pTrans=fTrans; }
+                         pNBind=fNBind; pNBusca=fNBusca; pOutMs=fOutMs; pNOut=fNOut; pFill=fFill; pNCheio=fNCheio; pTela=fTela; pTrans=fTrans; pPos=fPos; pRel=fRel; }
       if (dtms > swapint_limite_jank(&swapInt)) janks++;
     }
     // Automatic glass belongs to the shared FPS ladder (gpunivel.h).
@@ -2348,6 +2355,7 @@ int main(int argc, char **argv) {
     dados_sincronizar();
 #endif
     fSwap = NV_DT(t0);
+    tFimSwap = NV_T0(); fRel = 0;   // KALIDORA
     // PRIMEIRO PIXEL. E o numero que responde "quanto tempo ate a TV mostrar
     // alguma coisa", que nenhuma metrica de quadro dava.
     //
@@ -2363,7 +2371,7 @@ int main(int argc, char **argv) {
       } }
     quadros++;
 
-    if (agora - ultRelato >= 3000) {
+    if (agora - ultRelato >= 3000) { Uint64 tRel = NV_T0();   // KALIDORA
       int itens, pend, quentes; long bytes, bytesQ;
       char memoria[96];
       memlog_amostra(memoria, sizeof memoria);
@@ -2424,6 +2432,7 @@ int main(int argc, char **argv) {
              rssMB(),
              memoria,
              dados_persistente() ? "" : "  <<< SEM PERSISTENCIA");
+      travalog_relatorio(quadros * 1000.0 / (double)(agora - ultRelato), pior, janks, pTela, rssMB());   // KALIDORA
       // O medidor de desempenho na tela (desempenho.h) le os mesmos numeros.
       desempenho_amostra((float)(quadros * 1000.0 / (double)(agora - ultRelato)), (float)pior, janks,
                          quentes, (float)(bytesQ / 1048576.0), pend, tex_despejos, tex_despejos_quentes,
@@ -2537,6 +2546,13 @@ int main(int argc, char **argv) {
                " upd=%.1f clr=%.1f des=%.1f aux=%.1f swap=%.1f tela=%s trans=%s\n",
                pior, pEv, pBomb, pUplN, pUplB / 1048576.0,
                pUpd, pClr, pDes, pAux, pSwap, pTela, pTrans);
+        { char det[400];   // KALIDORA: a mesma linha vai para o diario (travalog.h)
+          double resto = pior - (pEv + pBomb + pUpd + pClr + pDes + pAux + pSwap + pPos);
+          snprintf(det, sizeof det, "ev=%.0f bomb=%.0f(%d tex) upd=%.0f clr=%.0f des=%.0f aux=%.0f swap=%.0f"
+                   " pos=%.0f(rel=%.0f) resto=%.0f rects=%d tela=%s trans=%s player=%d",
+                   pEv, pBomb, pUplN, pUpd, pClr, pDes, pAux, pSwap, pPos, pRel, resto < 0 ? 0 : resto,
+                   pNRect, pTela, pTrans, player_aberto());
+          travalog_travada(pior, det); }
         // 2.0.1: `clr` de 6 e 14 s no Android ao abrir video (Expressluck, TCL
         // A14) e o numero junta seis passos. Aberto em partes so quando pesa:
         // prep = luz ambiente + vidro fosco, gl = o glClear (primeira chamada
@@ -2655,6 +2671,7 @@ int main(int argc, char **argv) {
           fclose(fp);
         } }
       quadros = 0; ultRelato = agora; pior = 0; janks = 0; piorTxtMs = 0; piorTxtN = 0;
+      fRel = NV_DT(tRel);   // KALIDORA: quanto o relatorio custou
       txt_despejos = 0;
       tex_despejos = 0; tex_despejos_quentes = 0;
       dados_desc_zerar();

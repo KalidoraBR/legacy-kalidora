@@ -108,6 +108,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 #include "mkvass.h"
 #include "relogio.h"
 #include "intro.h"
+#include "capmkv.h"
 #include "proximo.h"
 #include "creditosauto.h"
 #include "credfonte.h"
@@ -137,6 +138,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 #include "sessao.h"
 #include "legref.h"    // cabecalhos da fonte na leitura da referencia
 #include "legsync.h"   // F05 AutoSync: lifecycle + offset (hunks marcados F05)
+#include "legia.h"     // KALIDORA (R2): traducao de legenda por IA
 #include "progresso.h"
 #include "fontevolta.h"
 #include "retomamorna.h"
@@ -236,7 +238,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 // IDs estaveis: a ordem visual e de navegacao vem de transporteAcoes.
 // Na serie, Anterior/Proximo ficam ao lado do Play; o restante conserva a ordem.
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
-       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_NBTNS };
+       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_CAPITULOS, PLR_NBTNS };
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
 static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
@@ -1091,10 +1093,12 @@ void player_do_inicio(void) {
 #endif
 }
 int player_sem_retomada(void) { return semRetomada; }
+static void legAtrAplicar(const CatItem *c);   // KALIDORA (08/12, B8)
 void player_definir_episodio(int t, int e) {
   if (t >= 0 && e > 0) { epPedidoT = t; epPedidoE = e; }
   atualizarTipoItem();
   const CatItem *c = item();
+  legAtrAplicar(c);
   if (t != epT || e != epE) {
     retomarFonteSeg = -1.0;
     memset(&scrobbleAlvo, 0, sizeof scrobbleAlvo); scrobbleAlvoPronto = 0;
@@ -1209,6 +1213,16 @@ void player_definir_episodio(int t, int e) {
       break;
     }
   }
+  // KALIDORA (08/12, B7): o nome do TMDB no idioma do app (o mesmo do card de
+  // Continuar e da pagina do episodio) vence o do Trakt/Cinemeta, que as vezes
+  // chega em ingles enquanto a lista traduzida nao carregou.
+  { CatItem k; char ch[64]; const char *nm;
+    memset(&k, 0, sizeof k);
+    snprintf(k.imdb, sizeof k.imdb, "%s", c->imdb);
+    k.temporada = epT; k.episodio = epE;
+    desc_chave_ep(&k, ch, sizeof ch);
+    nm = desc_nome_ep(ch);
+    if (nm[0]) snprintf(linhaEp, sizeof linhaEp, i18n("T%dE%d · %s"), epT, epE, nm); }
   if(idx!=introIdx||epT!=introT||epE!=introE){
     introIdx=idx;introT=epT;introE=epE;
     { double dA=0,dP=0;
@@ -1409,6 +1423,71 @@ static void prefsLer(void) {
   if (!sinalNovo && temAtraso) { legEstilo.atrasoMs = -legEstilo.atrasoMs; prefsGravar(); }
 }
 
+// KALIDORA (08/12, B8): ATRASO DA LEGENDA POR TITULO. O visual (tamanho, cor,
+// posicao...) continua um so para todos; o atraso fica guardado por serie ou
+// filme (id base do IMDb, sem T/E) em leg_atraso_titulos.txt ("id ms" por
+// linha, so os diferentes de zero). Titulo novo comeca sem atraso.
+#define LEGATR_ARQ "leg_atraso_titulos.txt"
+#define LEGATR_MAX 400
+static char legAtrId[64];
+static int legAtrValor;      // o que esta gravado para legAtrId
+static void legAtrBase(const char *imdb, char *d, size_t n) {
+  size_t k = 0;
+  if (n) d[0] = 0;
+  if (!imdb || n < 2) return;
+  for (; imdb[k] && imdb[k] != ':' && k + 1 < n; k++) d[k] = imdb[k];
+  d[k] = 0;
+}
+static int legAtrLer(const char *id) {
+  char *txt = dados_ler(LEGATR_ARQ), *l, *prox;
+  int r = 0;
+  if (!txt) return 0;
+  for (l = txt; l && *l; l = prox) {
+    char nome[64]; int ms;
+    prox = strchr(l, '\n');
+    if (prox) *prox++ = 0;
+    if (sscanf(l, "%63s %d", nome, &ms) == 2 && !strcmp(nome, id)) { r = ms; break; }
+  }
+  free(txt);
+  if (r < -LEG_ATRASO_MANUAL_MAX || r > LEG_ATRASO_MANUAL_MAX) r = 0;
+  return r;
+}
+static void legAtrGuardar(void) {
+  char *txt, *l, *prox, *saida;
+  size_t p = 0, cap;
+  int n = 0, ms = legEstilo.atrasoMs;
+  if (!legAtrId[0] || ms == legAtrValor) return;
+  txt = dados_ler(LEGATR_ARQ);
+  cap = (txt ? strlen(txt) : 0) + 128;
+  saida = malloc(cap);
+  if (!saida) { free(txt); return; }
+  saida[0] = 0;
+  for (l = txt; l && *l; l = prox) {
+    char nome[64]; int v;
+    prox = strchr(l, '\n');
+    if (prox) *prox++ = 0;
+    if (sscanf(l, "%63s %d", nome, &v) != 2 || !strcmp(nome, legAtrId) || n >= LEGATR_MAX) continue;
+    p += (size_t)snprintf(saida + p, cap - p, "%s %d\n", nome, v); n++;
+  }
+  if (ms) p += (size_t)snprintf(saida + p, cap - p, "%s %d\n", legAtrId, ms);
+  if (dados_gravar_leve(LEGATR_ARQ, saida)) legAtrValor = ms;
+  printf("[legenda] atraso de %s guardado: %d ms\n", legAtrId, ms);
+  free(saida); free(txt);
+}
+static void legAtrAplicar(const CatItem *c) {
+  char b[64];
+  legAtrBase(c && !ehCanal() ? c->imdb : NULL, b, sizeof b);
+  if (!b[0] || !strcmp(b, legAtrId)) return;
+  player_leg_estilo_carregar();
+  snprintf(legAtrId, sizeof legAtrId, "%s", b);
+  legAtrValor = legAtrLer(b);
+  if (legEstilo.atrasoMs != legAtrValor) {
+    legEstilo.atrasoMs = legAtrValor;
+    video_legenda_estilo(&legEstilo);
+  }
+  printf("[legenda] atraso de %s: %d ms\n", b, legAtrValor);
+}
+
 static int prefsGravar(void) {
   char destino[600], temporario[608];
   snprintf(destino, sizeof destino, "%s", prefsArquivo());
@@ -1421,7 +1500,10 @@ static int prefsGravar(void) {
   fprintf(f, "leg_fundo %d\n",   legEstilo.fundo);
   fprintf(f, "leg_pos %d\n",     legEstilo.posicao);
   fprintf(f, "leg_borda %d\n",   legEstilo.borda);
-  fprintf(f, "leg_atraso %d\n",  legEstilo.atrasoMs);
+  // KALIDORA (08/12, B8): o atraso e POR TITULO (legAtr*); o arquivo geral
+  // guarda 0, e o do titulo aberto vai para leg_atraso_titulos.txt.
+  legAtrGuardar();
+  fprintf(f, "leg_atraso %d\n",  0);
   fprintf(f, "leg_atraso_sinal 1\n");
   fprintf(f, "leg_opacidade %d\n", legEstilo.opacidade);
   fprintf(f, "leg_familia %d\n", legEstilo.familia);
@@ -1443,6 +1525,65 @@ void player_leg_estilo_mudou(void) {
   video_legenda_estilo(&legEstilo);
   if (prefsGravar()) sync_proteger_ajustes_locais();
 }
+// KALIDORA (R1): SINCRONIZAR PELA FALA. A pessoa escolhe, numa lista, a fala
+// que esta ouvindo agora; o atraso manual passa a ser o que poe o INICIO dessa
+// fala neste instante (com uma folga pelo tempo de reagir e apertar OK). O
+// automatico aceito continua somado, como no Atraso de sempre.
+#define R1_REACAO_S 0.6
+static double r1TempoLegenda(int manual) {
+  return legsync_posicao(posLegenda()) + (double)legsync_offset_ms(manual) / 1000.0;
+}
+int player_leg_falas(LegendaCue *dst, int max, int *atual) {
+  if (!comVideo) return 0;
+  return legenda_cues_perto(r1TempoLegenda(legEstilo.atrasoMs), 4, dst, max, atual);
+}
+// KALIDORA (R2): o contexto da obra para a traducao por IA (legia.h).
+void player_ia_contexto(void) {
+  const CatItem *c = item();
+  char ctx[1600], ch[64];
+  size_t k = 0;
+  if (!c) { legia_contexto(""); return; }
+  k += (size_t)snprintf(ctx + k, sizeof ctx - k, "%s: %s", strcmp(c->tipo, "movie") ? "Série" : "Filme", c->titulo);
+  if (c->genero[0] && k < sizeof ctx) k += (size_t)snprintf(ctx + k, sizeof ctx - k, " (%s)", c->genero);
+  if (strcmp(c->tipo, "movie") && epT >= 0 && epE > 0 && k < sizeof ctx) {
+    CatItem e;
+    const char *nm, *sn;
+    memset(&e, 0, sizeof e);
+    snprintf(e.imdb, sizeof e.imdb, "%s", c->imdb);
+    e.temporada = epT; e.episodio = epE;
+    desc_chave_ep(&e, ch, sizeof ch);
+    nm = desc_nome_ep(ch);
+    sn = desc_sinopse_ep(ch);
+    k += (size_t)snprintf(ctx + k, sizeof ctx - k, "\nEpisódio: temporada %d, episódio %d%s%s", epT, epE,
+                          nm && nm[0] ? " - " : "", nm ? nm : "");
+    if (sn && sn[0] && k < sizeof ctx) k += (size_t)snprintf(ctx + k, sizeof ctx - k, "\nSinopse do episódio: %.500s", sn);
+  }
+  if (c->sinopse[0] && k < sizeof ctx) snprintf(ctx + k, sizeof ctx - k, "\nSinopse da obra: %.600s", c->sinopse);
+  legia_contexto(ctx);
+}
+
+int player_leg_tem_falas(void) {
+  LegendaCue c;
+  return comVideo && legenda_cues_perto(r1TempoLegenda(legEstilo.atrasoMs), 0, &c, 1, NULL) > 0;
+}
+int player_leg_sincronizar_fala(const LegendaCue *c) {
+  double folga, alvo, agora;
+  int manual;
+  if (!c) return legEstilo.atrasoMs;
+  folga = (c->fim - c->inicio) * 0.5;
+  if (folga > R1_REACAO_S) folga = R1_REACAO_S;
+  if (folga < 0.0) folga = 0.0;
+  alvo = c->inicio + folga;
+  agora = legsync_posicao(posLegenda());
+  // lookup = agora + (auto - manual)/1000 = alvo  ->  manual = auto - (alvo - agora)*1000
+  manual = legsync_offset_ms(0) - (int)lround((alvo - agora) * 1000.0);
+  if (manual > LEG_ATRASO_MANUAL_MAX) manual = LEG_ATRASO_MANUAL_MAX;
+  if (manual < -LEG_ATRASO_MANUAL_MAX) manual = -LEG_ATRASO_MANUAL_MAX;
+  legEstilo.atrasoMs = manual;
+  player_leg_estilo_mudou();
+  return manual;
+}
+
 const VideoLegendaEstilo *player_leg_estilo_padrao(void) {
   static const VideoLegendaEstilo padrao = {120, 0, 0, 3, 1, 0, 0, TXT_FAMILIA_INTER, 0, 0};
   return &padrao;
@@ -2600,6 +2741,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   // titulo comecam em 1x.
   video_velocidade(VEL_NORMAL);
   legsync_encerrar();   // F05: cancela leitura/analise da sessao; join so no fim do app
+  legia_encerrar();     // KALIDORA (R2): para a traducao, guarda o que ja foi feito
   if (!jaRetido && identidadeValida()) lembrarFonte();
   // PERSONAL-SERVER END OF SESSION (Jellyfin/Emby/Plex): stop check-in (and
   // transcode release) for the URL this session played; addon URLs never match.
@@ -2743,8 +2885,10 @@ static void fecharSessao(int manter, int trocaFonte) {
     const CatItem *ci = item();
     int ia = ci ? cat_indice_por_imdb_tipo(ci->imdb, ci->tipo) : -1;
     if (ia >= 0) {
-      home_registrar_retorno(ia, pos, durG);
-      ilhacart_player_saiu(ia, pos, durG, epT, epE);
+      // KALIDORA (08/12, B3): sem a pilula "ao vivo" e sem a faixa "Retomar
+      // agora": o titulo volta direto para Continuar assistindo.
+      home_registrar_retorno(-1, pos, durG);
+      ilhacart_player_saiu(-1, pos, durG, epT, epE);
     } else {
       printf("[player] progresso local ignorado: sem copia do tipo %s para %s\n",
              ci ? ci->tipo : "", ci ? ci->imdb : "");
@@ -2894,6 +3038,10 @@ void player_encerrar_fonte(void) {
 // So o voo (RETIDO SO PARA O VOO, acima): Android, saida para a ilha, com
 // animacao. Sem o ajuste de reter, a sessao vive so ate o pouso.
 static int reterSoVoo(void) {
+  // KALIDORA (08/12, B3): sair no meio FECHA de vez (para o audio, grava o
+  // ponto e volta ao Continuar assistindo). Nada de sessao pausada voando
+  // para a "gota" da ilha.
+  if (1) return 0;
 #ifdef NV_ANDROID
   return !ajustes_manter_video() && ajustes_saida_player_home() &&
          !ajustes_animacoes_reduzidas();
@@ -3353,6 +3501,76 @@ static void corpoNeste(GfxRect r, float a, void *u) {
   }
 }
 
+static void buscarUsuario(double alvo);   /* KALIDORA: o menu Capitulos (abaixo) pula com ela */
+// --- MENU "CAPITULOS" (KALIDORA, 08/12, B4) ----------------------------------
+// A lista do proprio arquivo (capmkv): cima/baixo escolhe, OK pula para o
+// comeco do capitulo, Voltar fecha. Abre no capitulo em que o video esta.
+#define CAP_VIS 8
+static int capAberto, capFoco;
+static int capAtual(const MkvCap *c, int n) {
+  int i, r = 0;
+  for (i = 0; i < n; i++) if (c[i].inicio <= posSeg + 0.5) r = i;
+  return r;
+}
+static void corpoCapitulos(GfxRect r, float a, void *u) {
+  MkvCap c[MKV_MAX_CAPS];
+  int n = capmkv_lista(c, MKV_MAX_CAPS), ini, i, atual;
+  float x = r.x + 20.0f, w = r.w - 40.0f, y = r.y + 14.0f;
+  (void)u;
+  if (n <= 0) return;
+  if (capFoco >= n) capFoco = n - 1;
+  atual = capAtual(c, n);
+  ini = capFoco - CAP_VIS / 2;
+  if (ini > n - CAP_VIS) ini = n - CAP_VIS;
+  if (ini < 0) ini = 0;
+  for (i = ini; i < n && i < ini + CAP_VIS; i++) {
+    char nome[96], t[24];
+    int foco = i == capFoco;
+    if (foco) gfx_cor((GfxRect){ x - 8.0f, y - 4.0f, w + 16.0f, 40.0f }, 0.5f, 1, 1, 1, 0.16f * a);
+    if (c[i].nome[0]) snprintf(nome, sizeof nome, "%s", c[i].nome);
+    else snprintf(nome, sizeof nome, i18n("Cap\xc3\xadtulo %d"), i + 1);
+    plrui_tempo(t, sizeof t, c[i].inicio);
+    { TxtLinha lt = txt_linha(TXT_ILHA_TEXTO, t, 243, 242, 239, foco ? 235 : 150);
+      TxtLinha ln = txt_linha_corta(foco || i == atual ? TXT_ILHA_PERGUNTA : TXT_ILHA_TEXTO, nome,
+                                    243, 242, 239, foco ? 255 : i == atual ? 230 : 190, w - lt.w - 24.0f);
+      txt_desenhar_alpha(ln, x, y + (32.0f - ln.h) * 0.5f, a);
+      txt_desenhar_alpha(lt, x + w - lt.w, y + (32.0f - lt.h) * 0.5f, a); }
+    y += 40.0f;
+  }
+}
+static void capAbrir(void) {
+  MkvCap c[MKV_MAX_CAPS];
+  int n = capmkv_lista(c, MKV_MAX_CAPS);
+  if (n <= 0) return;
+  capFoco = capAtual(c, n);
+  capAberto = 1;
+}
+// 1 = a tecla era do menu.
+static int capTecla(SDL_Keycode k) {
+  MkvCap c[MKV_MAX_CAPS];
+  int n;
+  if (!capAberto) return 0;
+  n = capmkv_lista(c, MKV_MAX_CAPS);
+  if (n <= 0) { capAberto = 0; return 1; }
+  if (k == SDLK_UP) { if (capFoco > 0) capFoco--; return 1; }
+  if (k == SDLK_DOWN) { if (capFoco < n - 1) capFoco++; return 1; }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    double alvo = c[capFoco].inicio;
+    capAberto = 0;
+    if (!isfinite(alvo) || alvo < 0.0) alvo = 0.0;
+    posplay_busca_usuario();
+    pausao_fechar(); seekr_ocioso();
+    posSeg = posVis = posVisV = (float)alvo; posVisSolto = 0;
+    relogio_zerar(&relLeg); velmed_zerar(&velMed);
+    eofDesde = -1.0;
+    buscarUsuario(alvo);
+    printf("[player] capitulo %d: %.0fs\n", capFoco + 1, alvo);
+    return 1;
+  }
+  capAberto = 0;   // Voltar ou qualquer outra tecla fecha
+  return 1;
+}
+
 typedef struct { int id, habilitada; } PlrAcao;
 static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
 static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
@@ -3366,6 +3584,8 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   a[n++] = (PlrAcao){PLR_AUDIO, 1};
   a[n++] = (PlrAcao){PLR_ASPECTO, 1};
   a[n++] = (PlrAcao){PLR_FONTES, 1};
+  // KALIDORA (08/12, B4): so quando o arquivo trouxe capitulos (2 ou mais).
+  if (!ehCanal() && capmkv_lista(NULL, 0) > 1) a[n++] = (PlrAcao){PLR_CAPITULOS, 1};
   if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
   if (serie) a[n++] = (PlrAcao){PLR_NESTE, 1};
   return n;
@@ -4227,6 +4447,7 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_AUDIO: pedFaixas = 1; break;
     case PLR_FONTES: pedFontes = 1; break;
     case PLR_NESTE: nesteAberto = 1; nesteT = epT; nesteE = epE; break;
+    case PLR_CAPITULOS: capAbrir(); break;
     case PLR_EPISODIOS:
       if (ehCanal()) pedGuia = 1;
       else if (epE > 0) episodios_abrir(idxAtual(), epT, epE);
@@ -4286,6 +4507,7 @@ void player_evento(const SDL_Event *e) {
   // away. Called before any handler returns.
   pausao_activity();
   if (nesteAberto) { nesteAberto = 0; return; }
+  if (capTecla(k)) return;   // KALIDORA (08/12, B4)
 
   // DIGITAR O NUMERO DO CANAL (M7): 1-9 (e o 0 com digitacao em curso) montam o
   // numero; 1,5 s sem tecla ou OK confirma; Voltar cancela so o numero.
@@ -4566,6 +4788,10 @@ static void introTmdbTardio(Uint32 agora) {
 }
 
 void player_atualizar(float dt, Uint32 agora) {
+  // KALIDORA (R2): avisos da traducao por IA e o modo automatico.
+  { char av[200];
+    if (legia_aviso_pegar(av, sizeof av)) player_toast_ex(i18n(av), 4500u, "pl_captions", 1); }
+  if (aberto && comVideo) legendasui_ia_auto();
 #ifdef NV_TOUCH_UI
   playerTelaAtualizar();
 #endif
@@ -5347,6 +5573,7 @@ static const char *iconeBotao(int i) {
     case PLR_PROXIMO:   return "pl_chevron-right";
     case PLR_REINICIAR: return "pl_rotate-ccw";
     case PLR_NESTE:     return "pl_users";
+    case PLR_CAPITULOS: return "pl_bookmark";
     default:            return epE > 0 ? "pl_list-video" : "pl_film";
   }
 }
@@ -5360,6 +5587,7 @@ static const char *rotuloBotao(int i) {
     case PLR_PROXIMO:   return "Próximo episódio";
     case PLR_REINICIAR: return "Assistir do começo";
     case PLR_NESTE:     return "Neste episódio";
+    case PLR_CAPITULOS: return "Cap\xc3\xadtulos";
     default:            return ehCanal() ? "Guia" : epE > 0 ? "Epis\xc3\xb3""dios" : "Relacionados";
   }
 }
@@ -5516,7 +5744,9 @@ static double escalaFonteAss(void) {
 // principal"): a principal sobe isso. Zero fora desse modo.
 static float leg2Reserva;
 float player_base_legenda(float baseNormal, int cartaoProximoNoAr) {
-  return cartaoProximoNoAr ? 690.f : baseNormal;
+  // KALIDORA (07/12): acima do TOPO do cartao (posplay_topo). Os 690 fixos
+  // ficavam 30 px dentro do cartao antigo: a legenda cobria o "A seguir".
+  return cartaoProximoNoAr ? fminf(baseNormal, posplay_topo(NV_VTELA_H) - 12.f) : baseNormal;
 }
 static float baseLegendaPrincipal(void) {
   float base = (visivel && !faixas_estilo_topo() ? 760.f : 1000.f) - leg2Reserva;
@@ -5587,11 +5817,15 @@ static void desenharLegendaPrincipal(float *topoPilha){
   if (overlay && video_dts_legenda_desenhar(posLegenda(), legEstilo.atrasoMs,
         bitmapArea.x, bitmapArea.y, bitmapArea.w, bitmapArea.h, bitmapAlpha)) {
     imgsub_gl_limpar();
+    if (legia_ativa()) { legia_desligar(); player_toast_ex(i18n("Legenda em imagem não dá para traduzir."), 4500u, "pl_captions", 1); }
     return;
   }
   // PGS decodificado pelo app (mkvass): so ha quadros quando a faixa e de imagem.
   if (overlay && imgsub_desenhar(legsync_posicao(posLegenda()) + legsync_offset_ms(legEstilo.atrasoMs) / 1000.0,
-        bitmapArea.x, bitmapArea.y, bitmapArea.w, bitmapArea.h, bitmapAlpha)) return;
+        bitmapArea.x, bitmapArea.y, bitmapArea.w, bitmapArea.h, bitmapAlpha)) {
+    if (legia_ativa()) { legia_desligar(); player_toast_ex(i18n("Legenda em imagem não dá para traduzir."), 4500u, "pl_captions", 1); }
+    return;
+  }
   /* Authored ASS keeps its styles until the corresponding user setting
    * changes. Size remains proportional; opacity and delay apply globally. */
   int r, g, b;
@@ -5603,9 +5837,14 @@ static void desenharLegendaPrincipal(float *topoPilha){
   // Escala/trechos aceitos: o instante na legenda, nao no video (o mesmo
   // para libass e para o desenho do app).
   double posLeg = legsync_posicao(posLegenda());
+  // KALIDORA (R2): com a traducao ligada, o fio sabe de onde traduzir, e o
+  // ASS e desenhado pelo caminho simples (com o texto ja trocado) — o libass
+  // desenharia o original.
+  int traduzindo = legia_ativa();
+  if (traduzindo) legia_instante(posLeg + (double)atraso / 1000.0);
   assrender_aplicar_invalidacao();
   assrender_definir_cor(0, 0, 0, 0);
-  if (overlay && assrender_ativo()) {
+  if (overlay && assrender_ativo() && !traduzindo) {
     PlrRect area = areaVideoLegenda();
     {
       static const char *const families[] = {
@@ -5652,6 +5891,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
   }
   LegendaCue cues[LEGENDA_SIMULTANEAS];
   int n = overlay ? legenda_cues(posLeg, atraso, cues, LEGENDA_SIMULTANEAS) : 0, i;
+  if (traduzindo) for (i = 0; i < n; i++) legia_trocar(cues[i].texto, sizeof cues[i].texto);   // R2
   // Sem legenda externa, a EMBUTIDA que o player nativo nao desenha (#122):
   // o mesmo overlay, com a mesma folha de estilo da pessoa.
   if (n <= 0 && comVideo && player_texto_legenda_nativa(cues[0].texto, sizeof cues[0].texto)) {
@@ -5659,6 +5899,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
     cues[0].cor = -1; cues[0].posX = cues[0].posY = -1.f; cues[0].resX = cues[0].resY = 0.f;
     cues[0].ordem = 0;
     n = 1;
+    if (traduzindo) legia_trocar(cues[0].texto, sizeof cues[0].texto);   // R2: embutida nativa
   }
   // PREVIA DA BARRA DE ESTILO (faixas.c): sem fala neste instante, uma linha
   // de exemplo com o estilo da pessoa, para tamanho, cor e posicao terem o que
@@ -6223,7 +6464,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // bottom left (x 96, 0.744 of the A3 size), the 44 px ring under it, lines beside the ring.
   int canto = ajustes_abertura_estilo();
   float sc = canto ? 0.744f : 1.0f, lx = 96.0f, gap = canto ? 40.0f : 64.0f;
-  GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 756.0f, 56.0f, 56.0f }, ra = anel;
+  GfxRect anel = canto ? (GfxRect){ lx, 940.0f, 44.0f, 44.0f } : (GfxRect){ cx - 28.0f, 595.0f, 56.0f, 56.0f }   /* KALIDORA (08/12, A11): logo+anel+linha centrados (era 756) */, ra = anel;
   if (v <= 0.0f) return;
   if (morphDe != cine.desde) {
     morphDe = cine.desde; l0 = morphLogo; p0 = morphPlay;
@@ -6681,6 +6922,17 @@ void player_desenhar(Uint32 agora) {
     pd.icone = "pl_users"; pd.texto = i18n("Neste episódio");
     pd.semFim = 1; pd.aberta = 1; pd.video = 1;
     pd.w = 640.0f; pd.h = 36.0f + 34.0f * NESTE_MAX; pd.corpo = corpoNeste;
+    plrilha_pedir(&pd);
+  }
+
+  if (capAberto && (!aberto || saindo)) capAberto = 0;
+  if (capAberto) {   // KALIDORA (08/12, B4)
+    PlrIlhaPedido pd;
+    int n = capmkv_lista(NULL, 0);
+    memset(&pd, 0, sizeof pd);
+    pd.icone = "pl_bookmark"; pd.texto = i18n("Cap\xc3\xadtulos");
+    pd.semFim = 1; pd.aberta = 1; pd.video = 1;
+    pd.w = 640.0f; pd.h = 28.0f + 40.0f * (float)(n < CAP_VIS ? n : CAP_VIS); pd.corpo = corpoCapitulos;
     plrilha_pedir(&pd);
   }
 
@@ -7241,7 +7493,8 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       float ar = tex_aspecto(marca), w, h, teto = yBase - 160.0f;
       // KALIDORA (06/12): por area + "Tamanho dos logos"; sobe a partir da
       // linha do episodio e nunca passa do teto (o alto da tela fica livre).
-      logo_caixa(c ? c->imdb : NULL, LOGO_TELA_PLAYER, ar, 480.0f, 150.0f, &w, &h);
+      // KALIDORA (08/12, A7): a MESMA caixa da tela pausada (pausao.c, 420x120).
+      logo_caixa(c ? c->imdb : NULL, LOGO_TELA_PLAYER, ar, 420.0f, 120.0f, &w, &h);
       if (w > cw * 0.6f) { w = cw * 0.6f; h = ar > 0.0f ? w / ar : h; }
       if (teto > 40.0f && h > teto) { h = teto; w = ar > 0.0f ? h * ar : w; }
       gfx_rect((GfxRect){ cx, yBase - h, w, h }, logo,
@@ -7335,7 +7588,9 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
         TxtEstilo estilo = transporteCurto ? TXT_G22M : TXT_ILHA_NOME;
         TxtLinha l2 = txt_linha(estilo, t2, 243, 242, 239, 128);
         TxtLinha l1 = txt_linha(estilo, t1, 243, 242, 239, 235);
-        float xr = cx + cw - l2.w, y = cyTempo - (float)l1.h * 0.5f;
+        // KALIDORA (08/12, B2): logo ABAIXO da barra, perto dela, com o fim
+        // alinhado ao fim da barra — a mesma conta da tela pausada (pausao.c).
+        float xr = cx + cw - l2.w, y = transporteCurto ? cyTempo - (float)l1.h * 0.5f : yBarra + NV_TEMPO_SOB_BARRA;
         txt_desenhar_alpha(l2, xr, y, a * cheio);
         txt_desenhar_alpha(l1, xr - 8.0f - l1.w, y, a * cheio);
 #ifdef NV_TPK

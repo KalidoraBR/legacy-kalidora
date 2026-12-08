@@ -1416,18 +1416,24 @@ static const CatItem *cat_item_exato(int i) {
 static const char *arte_card_retomada(const CatItem *item) {
   if (item && ajustes_cw_thumb_episodio() && !strcmp(item->tipo, "series")) {
     CatItem copia = *item;
-    ProxSugestao prox;
     const char *ep;
     // Match continuar_desenhar: a completed card advertises the next episode.
-    if (item->progresso >= ajustes_cw_concluido()) {
-      int idx = cat_indice_titulo(item->imdb, cat_indice_por_imdb(item->imdb));
-      if (idx >= 0 && prox_seguinte(item, cat_episodio(idx, 0), cat_n_episodios(idx),
-                                  ajustes_cw_concluido(), (long long)time(NULL) * 1000LL, &prox)) {
-        copia.temporada = prox.temporada;
-        copia.episodio = prox.episodio;
-      }
-    }
-    ep = artehero_url_episodio(&copia);
+    // KALIDORA (07/12): a MESMA decisao do texto (continuar_proximo), que usa
+    // o proximo ja calculado antes (cw_proximo.txt) enquanto a lista de
+    // episodios nao chegou. Antes a arte so seguia o proximo depois da lista:
+    // o card dizia "Episodio 13" com a miniatura do 12 por alguns segundos.
+    if (!continuar_proximo(item, &copia)) copia = *item;
+    // KALIDORA (08/12, B1): o still vem do TMDB, a MESMA numeracao do nome e
+    // da sinopse do card. O do metahub (por T/E do IMDb) as vezes e de outro
+    // episodio (Kamen Rider Wizard E43, Arquivo X T9E17). Enquanto o TMDB
+    // nao respondeu, a arte da serie (nunca um still possivelmente errado);
+    // sem still no TMDB, o metahub como reserva.
+    { char ch[64]; const char *st;
+      desc_chave_ep(&copia, ch, sizeof ch);
+      st = desc_still_ep(ch);
+      if (!st) return arte_por_formato(item, 1);
+      ep = st[0] ? st : artehero_url_episodio(&copia);
+      if (st[0] && tex_falhou(st)) ep = artehero_url_episodio(&copia); }
     if (ep && !tex_falhou(ep))
       return posterprov_card_formato(item->origem, item->imdb, item->tmdb, item->tipo, ep, 1);
   }
@@ -2584,6 +2590,30 @@ static void home_evento_(const SDL_Event *e) {
     toqueHomeRetomarFoco();
   }
 #endif
+
+  // KALIDORA (R3): DOIS TOQUES RAPIDOS PARA CIMA num card do Continuar
+  // assistindo abrem a pagina daquele titulo. O primeiro toque faz o de sempre
+  // (sobe o foco); se o segundo vier em ate R3_JANELA_MS, o foco volta ao card
+  // e a home pede a pagina dele — o mesmo pedido de "Ver detalhes".
+  if (e->type == SDL_KEYDOWN && !heroCinema.oculta) {
+    enum { R3_JANELA_MS = 400 };
+    static Uint32 r3Em;
+    static Foco r3Foco;
+    static int r3Armado;
+    if (e->key.keysym.sym != SDLK_UP) r3Armado = 0;
+    else if (!e->key.repeat) {
+      Uint32 agoraR3 = SDL_GetTicks();
+      if (r3Armado && agoraR3 - r3Em <= R3_JANELA_MS) {
+        r3Armado = 0;
+        foco = r3Foco;
+        focoHero = 0;
+        pedidoAbrir = 1;
+        return;
+      }
+      r3Armado = home_foco_retomada();
+      if (r3Armado) { r3Em = agoraR3; r3Foco = foco; }
+    }
+  }
 
   // MODO CINEMA: a primeira tecla devolve a UI (o trailer segue, como no
   // detalhe). Esquerda/direita/baixo NAO se perdem: sao navegacao, e o destaque
@@ -4401,9 +4431,12 @@ static int heroNomeLogo(const CatItem *ci, const char *url, int loaded,
 
 // Hero size (Settings): 0 Normal, 1 Grande, 2 Muito grande. The logo and the
 // information lines scale together; the layout below measures everything.
-static float heroMetaLinha(void) { return NV_LD_HERO_META * ajustes_hero_escala_info(); }
+// KALIDORA (08/12, A3): as duas linhas abaixo do logo ("T1:E43 • generos •
+// ano" e "A SEGUIR [IMDb]") um degrau maiores. A sinopse nao muda.
+#define NV_A3_SEC 1.2f
+static float heroMetaLinha(void) { return NV_LD_HERO_META * 1.15f * ajustes_hero_escala_info(); }
 static float heroSecLinha(void) {
-  return (ajustes_hero_tamanho() ? fmaxf(NV_LD_HERO_SEC, BADGE_H) : NV_LD_HERO_SEC) * ajustes_hero_escala_info();
+  return (ajustes_hero_tamanho() ? fmaxf(NV_LD_HERO_SEC, BADGE_H) : NV_LD_HERO_SEC) * ajustes_hero_escala_info() * NV_A3_SEC;
 }
 static TxtEstilo heroMetaEstilo(void) {
   int t = ajustes_hero_tamanho();
@@ -4412,7 +4445,7 @@ static TxtEstilo heroMetaEstilo(void) {
 // KALIDORA: a linha "T9:E13 • Genero • Periodo" em negrito, como no Nuvio.
 static TxtEstilo heroMetaEstiloForte(void) {
   int t = ajustes_hero_tamanho();
-  return t == 2 ? TXT_HERO_META_GGB : t == 1 ? TXT_HERO_META_GB : TXT_HERO_META_B;
+  return t >= 1 ? TXT_HERO_META_GGB : TXT_HERO_META_GB;   // KALIDORA (A3): um degrau acima
 }
 static float heroSinEntrelinha(void) {
   if (ajustes_hero_tamanho() == 2 || ajustes_sinopse_tamanho() == 2) return 38.0f;
@@ -4640,8 +4673,11 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
       else if (!strncmp(p, "•", strlen("•"))) p += strlen("•");
       else if (*p) p++;
     }
-    // So o tipo ("Programa de TV")? Os generos da ficha do TMDB servem.
-    if (nt <= 1 && ci->temporada > 0) {
+    // KALIDORA (08/12, B1): serie com episodio usa SEMPRE os generos da ficha
+    // do TMDB quando ja os tem (guardados no disco). Antes so quando o item
+    // trazia so o tipo, e a republicacao do Trakt trocava "Acao e Aventura ·
+    // Drama" por "Drama" com a tela parada.
+    if (ci->temporada > 0) {
       const char *gt = desc_generos_ep(heroChaveEp(ci));
       if (gt[0]) { snprintf(generoHero, sizeof generoHero, "%s", gt); nt = 0; }
     }
@@ -4998,7 +5034,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   if (temSec && aCopy > 0.004f) {
     float cx = x;
     float a = aCopy;
-    float scale = ajustes_hero_escala_info();
+    float scale = ajustes_hero_escala_info() * NV_A3_SEC;
     float rowW = sinW / scale;
     if (scale != 1.0f) gfx_transformar(x, ySec, scale, 0, 0);
     if (destaque[0]) {

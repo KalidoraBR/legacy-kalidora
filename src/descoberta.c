@@ -6974,10 +6974,74 @@ static char epTentados[EPSIN_TENT][64];
 static int epTentN;
 // O texto achado fica AQUI, fora do catalogo: a fileira de Continuar
 // assistindo e republicada (Trakt/Simkl) e o campo do item volta vazio.
-static struct { char id[64]; char txt[420]; char nome[160]; char gen[120]; char per[24]; } epSin[EPSIN_TENT];
+static struct { char id[64]; char txt[420]; char nome[160]; char gen[120]; char per[24];
+                char img[96]; int imgOk; } epSin[EPSIN_TENT];   // KALIDORA (08/12): still do TMDB
+static char epImgAchado[96];
+// Episodios cuja busca no TMDB falhou nesta execucao (o card cai no metahub).
+static char epFalhou[EPSIN_TENT][64];
+static int epFalhouN;
 static char epGenAchado[120], epPerAchado[24];
 static char epNomeAchado[160];   // so o fio de sinopse escreve (um por vez)
 static int epSinN;
+// KALIDORA (07/12): OS TEXTOS DO EPISODIO FICAM NO DISCO (ep_textos.txt). So em
+// memoria, a cada abertura do app o Continuar mostrava o nome/sinopse da serie
+// e trocava pelos do episodio quando o TMDB respondia ("a sinopse apaga").
+// Primeira linha: o idioma; idioma diferente ignora o arquivo.
+#define EPSIN_ARQ "ep_textos.txt"
+static int epSinCarregado;
+static void epLimpo(char *s) { for (; *s; s++) if (*s == '\t' || *s == '\n' || *s == '\r') *s = ' '; }
+static void epSinCarregarTravado(void) {   // com hsTrava presa
+  char *txt, *l, *prox;
+  const char *lingua = desc_tmdb_idioma();
+  if (epSinCarregado) return;
+  epSinCarregado = 1;
+  txt = dados_ler(EPSIN_ARQ);
+  if (!txt) return;
+  l = txt;
+  prox = strchr(l, '\n');
+  if (prox) *prox++ = 0;
+  if (!lingua || strcmp(l, lingua)) { free(txt); return; }
+  for (l = prox; l && *l && epSinN < EPSIN_TENT; l = prox) {
+    char *c[6]; int k;
+    prox = strchr(l, '\n');
+    if (prox) *prox++ = 0;
+    c[0] = l;
+    for (k = 1; k < 6; k++) { c[k] = c[k - 1] ? strchr(c[k - 1], '\t') : NULL; if (c[k]) *c[k]++ = 0; }
+    if (!c[4] || !c[0][0]) continue;
+    snprintf(epSin[epSinN].id, sizeof epSin[0].id, "%s", c[0]);
+    snprintf(epSin[epSinN].txt, sizeof epSin[0].txt, "%s", c[1]);
+    snprintf(epSin[epSinN].nome, sizeof epSin[0].nome, "%s", c[2]);
+    snprintf(epSin[epSinN].gen, sizeof epSin[0].gen, "%s", c[3]);
+    snprintf(epSin[epSinN].per, sizeof epSin[0].per, "%s", c[4]);
+    // Arquivo antigo (5 colunas) nao sabe o still: fica "desconhecido" ate a
+    // busca desta execucao responder.
+    snprintf(epSin[epSinN].img, sizeof epSin[0].img, "%s", c[5] ? c[5] : "");
+    epSin[epSinN].imgOk = c[5] != NULL;
+    epSinN++;
+  }
+  free(txt);
+}
+static void epSinGravarDisco(void) {   // fora da trava: copia e grava
+  static char buf[EPSIN_TENT * 860 + 64];
+  size_t p = 0;
+  int i, n;
+  const char *lingua = desc_tmdb_idioma();
+  pthread_mutex_lock(&hsTrava);
+  n = epSinN < EPSIN_TENT ? epSinN : EPSIN_TENT;
+  p += (size_t)snprintf(buf + p, sizeof buf - p, "%s\n", lingua ? lingua : "");
+  for (i = 0; i < n && p < sizeof buf - 900; i++) {
+    epLimpo(epSin[i].txt); epLimpo(epSin[i].nome); epLimpo(epSin[i].gen); epLimpo(epSin[i].per);
+    epLimpo(epSin[i].img);
+    if (epSin[i].imgOk)
+      p += (size_t)snprintf(buf + p, sizeof buf - p, "%s\t%s\t%s\t%s\t%s\t%s\n",
+                            epSin[i].id, epSin[i].txt, epSin[i].nome, epSin[i].gen, epSin[i].per, epSin[i].img);
+    else
+      p += (size_t)snprintf(buf + p, sizeof buf - p, "%s\t%s\t%s\t%s\t%s\n",
+                            epSin[i].id, epSin[i].txt, epSin[i].nome, epSin[i].gen, epSin[i].per);
+  }
+  pthread_mutex_unlock(&hsTrava);
+  dados_gravar_leve(EPSIN_ARQ, buf);
+}
 // KALIDORA: grava o retrato do catalogo (com o Continuar assistindo de AGORA)
 // ao sair ou minimizar. Antes so a montagem do arranque gravava, entao o
 // proximo arranque nascia com a fileira do inicio da sessao anterior e o
@@ -6997,6 +7061,7 @@ const char *desc_sinopse_ep(const char *id) {
   copia[0] = 0;
   if (!id || !id[0]) return copia;
   pthread_mutex_lock(&hsTrava);
+  epSinCarregarTravado();
   for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
     if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].txt); break; }
   pthread_mutex_unlock(&hsTrava);
@@ -7009,6 +7074,7 @@ const char *desc_nome_ep(const char *id) {
   copia[0] = 0;
   if (!id || !id[0]) return copia;
   pthread_mutex_lock(&hsTrava);
+  epSinCarregarTravado();
   for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
     if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].nome); break; }
   pthread_mutex_unlock(&hsTrava);
@@ -7021,6 +7087,7 @@ const char *desc_generos_ep(const char *id) {
   copia[0] = 0;
   if (!id || !id[0]) return copia;
   pthread_mutex_lock(&hsTrava);
+  epSinCarregarTravado();
   for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
     if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].gen); break; }
   pthread_mutex_unlock(&hsTrava);
@@ -7032,6 +7099,7 @@ const char *desc_periodo_ep(const char *id) {
   copia[0] = 0;
   if (!id || !id[0]) return copia;
   pthread_mutex_lock(&hsTrava);
+  epSinCarregarTravado();
   for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
     if (!strcmp(epSin[i].id, id)) { snprintf(copia, sizeof copia, "%s", epSin[i].per); break; }
   pthread_mutex_unlock(&hsTrava);
@@ -7039,14 +7107,20 @@ const char *desc_periodo_ep(const char *id) {
 }
 static void epSinGuardar(const char *id, const char *txt) {
   pthread_mutex_lock(&hsTrava);
-  int k = epSinN % EPSIN_TENT;
+  epSinCarregarTravado();
+  int k = epSinN % EPSIN_TENT, i, novo = 1;
+  for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
+    if (!strcmp(epSin[i].id, id)) { k = i; novo = 0; break; }   // KALIDORA: atualiza no lugar
   snprintf(epSin[k].id, sizeof epSin[k].id, "%s", id);
   snprintf(epSin[k].txt, sizeof epSin[k].txt, "%s", txt);
   snprintf(epSin[k].nome, sizeof epSin[k].nome, "%s", epNomeAchado);
   snprintf(epSin[k].gen, sizeof epSin[k].gen, "%s", epGenAchado);
   snprintf(epSin[k].per, sizeof epSin[k].per, "%s", epPerAchado);
-  epSinN++;
+  snprintf(epSin[k].img, sizeof epSin[k].img, "%s", epImgAchado);
+  epSin[k].imgOk = 1;
+  if (novo) epSinN++;
   pthread_mutex_unlock(&hsTrava);
+  epSinGravarDisco();   // KALIDORA
 }
 static int epTentado(const char *id) {
   int i, r = 0;
@@ -7092,7 +7166,7 @@ static int buscarSinopseEp(const CatItem *c, char *dst, size_t n) {
   char *resp;
   size_t k;
   dst[0] = 0;
-  epNomeAchado[0] = epGenAchado[0] = epPerAchado[0] = 0;
+  epNomeAchado[0] = epGenAchado[0] = epPerAchado[0] = epImgAchado[0] = 0;
   if (!chave || !chave[0]) return 0;
   for (k = 0; c->imdb[k] && c->imdb[k] != ':' && k + 1 < sizeof base; k++) base[k] = c->imdb[k];
   base[k] = 0;
@@ -7137,13 +7211,49 @@ static int buscarSinopseEp(const CatItem *c, char *dst, size_t n) {
     if (!resp) break;
     js_texto_raiz(resp, "overview", dst, n);
     if (!epNomeAchado[0]) js_texto_raiz(resp, "name", epNomeAchado, sizeof epNomeAchado);
+    if (!epImgAchado[0]) {   // KALIDORA (08/12): o still da MESMA numeracao do texto
+      js_texto_raiz(resp, "still_path", epImgAchado, sizeof epImgAchado);
+      if (epImgAchado[0] != '/') epImgAchado[0] = 0;
+    }
     free(resp);
   }
   // Nome generico ("Episodio 28") nao ajuda: fica o vazio.
   if (!strncmp(epNomeAchado, "Epis", 4) || !strncmp(epNomeAchado, "Episode", 7)) epNomeAchado[0] = 0;
   printf("[hero] sinopse do episodio %s: %s\n", c->imdb, dst[0] ? "ok (TMDB)" : "nao veio");
   fflush(stdout);
-  return dst[0] != 0 || epNomeAchado[0] != 0;
+  return dst[0] != 0 || epNomeAchado[0] != 0 || epImgAchado[0] != 0;
+}
+static void epMarcarFalha(const char *id) {
+  pthread_mutex_lock(&hsTrava);
+  snprintf(epFalhou[epFalhouN % EPSIN_TENT], sizeof epFalhou[0], "%s", id);
+  epFalhouN++;
+  pthread_mutex_unlock(&hsTrava);
+}
+// KALIDORA (08/12, B1): still do TMDB do episodio "tt..:T:E" para o card de
+// Continuar assistindo. NULL = ainda nao se sabe (a busca nao respondeu);
+// "" = o TMDB nao tem (ou a busca falhou): quem chama usa a reserva;
+// senao, a URL pronta. Uma vez guardado, nao muda mais (fica no disco).
+const char *desc_still_ep(const char *id) {
+  static char url[4][160];
+  static int giro;
+  const char *r = NULL;
+  int i;
+  if (!id || !id[0]) return "";
+  pthread_mutex_lock(&hsTrava);
+  epSinCarregarTravado();
+  for (i = 0; i < epSinN && i < EPSIN_TENT; i++)
+    if (!strcmp(epSin[i].id, id) && epSin[i].imgOk) {
+      char *u = url[giro++ & 3];
+      if (epSin[i].img[0]) snprintf(u, sizeof url[0], "https://image.tmdb.org/t/p/w780%s", epSin[i].img);
+      else u[0] = 0;
+      r = u;
+      break;
+    }
+  if (!r)
+    for (i = 0; i < epFalhouN && i < EPSIN_TENT; i++)
+      if (!strcmp(epFalhou[i], id)) { r = ""; break; }
+  pthread_mutex_unlock(&hsTrava);
+  return r;
 }
 
 static void *fioSinopseHero(void *u) {
@@ -7170,7 +7280,7 @@ static void *fioSinopseHero(void *u) {
       if (buscarSinopseEp(&extras[k], sepEx, sizeof sepEx)) {
         epSinGuardar(chEx, sepEx);
         printf("[desc] sinopse do proximo episodio %s guardada\n", extras[k].imdb);
-      }
+      } else epMarcarFalha(chEx);
       SDL_Delay(HSIN_PAUSA_MS);
     }
     for (k = 0; k < n; k++) {
@@ -7191,6 +7301,7 @@ static void *fioSinopseHero(void *u) {
         if (sep && buscarSinopseEp(e, sep, sizeof e->sinopseEp))
           { epSinGuardar(chEp, sep);
             DESC_PUBLICAR(cat_completar_sinopse_ep(lista[k], imdb, e->temporada, e->episodio, sep)); }
+        else if (sep) epMarcarFalha(chEp);
         free(sep);
       }
       if ((e->sinopse[0] && e->logo[0]) || hsNegativo(imdb)) { free(e); continue; }

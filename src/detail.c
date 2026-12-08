@@ -71,6 +71,7 @@ static TituloTempo detalheTempo;
 #include "telefoneui.h"
 #include "detmais.h"
 #include "catalogo.h"
+#include "continuar.h"   // KALIDORA: o proximo que o card anuncia
 #include "artehero.h"
 #include "recomenda.h"
 #include "reacao.h"
@@ -2047,6 +2048,28 @@ static int proximoAposUltimo(int *temp, int *epis) {
   return 1;
 }
 
+// KALIDORA (07/12): O ITEM DO CONTINUAR ASSISTINDO DESTE TITULO, se houver.
+// Ele e a posicao REAL (Trakt up next / progresso): Power Rangers no T5E20 e
+// com a T13 vista anos atras abria o detalhe em "Proximo T14E1", porque o
+// "seguinte ao ultimo visto" olhava o maior numero, nao o mais recente.
+static const CatItem *cwDoTitulo(const char *imdb) {
+  int r, k, nf = cat_n_fileiras();
+  size_t lb;
+  if (!imdb || !imdb[0]) return NULL;
+  lb = strcspn(imdb, ":");
+  for (r = 0; r < nf; r++) {
+    const CatFileira *f = cat_fileira(r);
+    if (!f || strcmp(f->chave, "continue_watching")) continue;
+    for (k = 0; k < f->n; k++) {
+      const CatItem *c = cat_item(f->ini + k);
+      if (c && strcspn(c->imdb, ":") == lb && !strncmp(c->imdb, imdb, lb) &&
+          !strcmp(c->tipo, "series") && c->temporada > 0 && c->episodio > 0) return c;
+    }
+    break;
+  }
+  return NULL;
+}
+
 static int episodioPadrao(int *temp, int *epis, int *origem) {
   const CatItem *ci = cat_item(idx);
   const CatEp *ep;
@@ -2059,6 +2082,23 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
     if (origem) *origem = 2;
     return 1;
   }
+  // KALIDORA (07/12): o Continuar assistindo manda (ver cwDoTitulo).
+  { const CatItem *cw = ci ? cwDoTitulo(ci->imdb) : NULL;
+    if (cw) {
+      CatItem prox;
+      int t = cw->temporada, e = cw->episodio, o = 3;
+      if (cw->progresso > 0 && cw->progresso < ajustes_cw_concluido()) o = 2;
+      else if (cw->progresso >= ajustes_cw_concluido()) {
+        if (continuar_proximo(cw, &prox)) { t = prox.temporada; e = prox.episodio; }
+        else t = 0;   // terminado sem o seguinte conhecido: segue as regras de baixo
+      }
+      if (t > 0 && e > 0) {
+        if (temp) *temp = t;
+        if (epis) *epis = e;
+        if (origem) *origem = o;
+        return 1;
+      }
+    } }
   // Local history works before the asynchronous progress response arrives.
   { int t, e;
     if (proximoAposUltimo(&t, &e) || extras_proximo_episodio(&t, &e) ||
@@ -2707,9 +2747,14 @@ static int temMais(void) {
   for (i = 0; i < DMAIS_N; i++) if (d[i]) return 1;
   return 0;
 }
+// A12: botao redondo de NOTA (estrela), o ultimo da linha, depois do "...".
+static int temNota(void) {
+  const CatItem *ci = cat_item(idx);
+  return ci && !strncmp(ci->imdb, "tt", 2);
+}
 static int nBotoesTodos(void) {
   return (ehSerie() ? 3 : 4) + (temInicio() ? 1 : 0) + (temLembrar() ? 1 : 0)
-         + (temMais() ? 1 : 0);
+         + (temMais() ? 1 : 0) + (temNota() ? 1 : 0);
 }
 
 static int acoesAgrupadas(void) {
@@ -2733,7 +2778,7 @@ static int nBotoes(void) {
 // consumir o pedido.
 enum { ACAO_PRIMARIO = 0, ACAO_LISTA = 1, ACAO_ASSISTIDO = 2, ACAO_FONTES = 3,
        ACAO_INICIO = 4, ACAO_RECOMENDAR = 5, ACAO_LEMBRAR = 6, ACAO_ARTE = 7,
-       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10 };
+       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10, ACAO_NOTA = 11 };
 static int acaoEm(int n) {
   if (n == 0) return ACAO_PRIMARIO;
   if (temInicio()) {
@@ -2756,6 +2801,7 @@ static int acaoEm(int n) {
   // com 3 circulares numa serie, a ultima posicao e n == 3, e a regra de
   // baixo devolveria 4 — que e ACAO_INICIO, o botao de texto.
   if (temMais() && n == (ehSerie() ? 3 : 4)) return ACAO_MAIS;
+  if (temNota() && n == (ehSerie() ? 3 : 4) + (temMais() ? 1 : 0)) return ACAO_NOTA;
   if (n >= 2 && ehSerie()) return n + 1;   // serie pula o olho
   return n;
 }
@@ -3208,6 +3254,8 @@ static void detail_evento_(const SDL_Event *e) {
         int d[DMAIS_N];
         maisDisponiveis(d);
         detmais_abrir(d);
+      } else if (acao == ACAO_NOTA) {
+        reacao_detalhe_abrir(cat_item(idx));
       } else {
         pedFontes = 1;
       }
@@ -4417,6 +4465,10 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
     } else if (icone == ACAO_MAIS) {
       // RETICENCIAS do Lucide: o "tem mais aqui" de qualquer interface.
       gfx_icone(ig, "aj_ellipsis", ic, ic, ic, a);
+    } else if (icone == ACAO_NOTA) {
+      // Estrela cheia quando o titulo ja tem nota; vazia quando ainda nao.
+      const CatItem *cn = cat_item(idx);
+      gfx_icone(ig, cn && reacao_nota(cn->imdb) > 0 ? "pl_star-f" : "pl_star", ic, ic, ic, a);
     } else {
       gfx_icone(ig, "fontes", ic, ic, ic, a);
     }
@@ -5215,9 +5267,10 @@ static void heroWeb(float a, float desloc) {
       snprintf(leg, sizeof leg, "%s", agLinha);
     }
     if (carro && !emFoco) {
-      TxtLinha label = txt_linha_corta(TXT_CAPTION2, leg, 232, 235, 240, 255,
+      // KALIDORA (08/12, A8/A13): no tamanho da sinopse e ligado a ela.
+      TxtLinha label = txt_linha_corta(SIN_NA_TELA(SIN_TELA_TITULO, sinopse_estilo(TXT_DET_SIN)), leg, 232, 235, 240, 255,
                                       larguraTextoHero() - 28.0f);
-      float w = label.w + 28.0f, h = 34.0f;
+      float w = label.w + 28.0f, h = fmaxf(34.0f, label.h + 10.0f);
       // O TEXTO do selo na margem do texto, como logo e sinopse (dono,
       // 12/10/2026); o fundo sai 14px para a esquerda, como o foco do botao.
       GfxRect pill = {NV_DETW2_X - 14.0f, yAgenda, w, h};
@@ -5233,7 +5286,10 @@ static void heroWeb(float a, float desloc) {
     ar = ag = ab = 1.0f;
     (void)ligado;
     // KALIDORA (dono, 06/12): era 22 px e se perdia; agora o tamanho da meta.
-    { TxtLinha l = txt_linha_corta(TXT_DET_META, leg, (int)(ar * 230.0f + 0.5f),
+    // KALIDORA (08/12, A13): "Serie encerrada · ultimo episodio em..." /
+    // "Em breve" / "Avisar quando sair" do TAMANHO DA SINOPSE, e acompanha o
+    // ajuste de tamanho dela (sinopse_estilo + a tela do titulo).
+    { TxtLinha l = txt_linha_corta(SIN_NA_TELA(SIN_TELA_TITULO, sinopse_estilo(TXT_DET_SIN)), leg, (int)(ar * 230.0f + 0.5f),
                                    (int)(ag * 232.0f + 0.5f),
                                    (int)(ab * 238.0f + 0.5f), 255,
                                    larguraTextoHero());
@@ -5855,10 +5911,23 @@ static void desenhaPainelEpisodio(float aSec, Uint32 agora) {
 
   // --- medidas -------------------------------------------------------------
   const char *sin = ep->sinopse[0] ? ep->sinopse : NULL;
-  int linhas = 5;
-  float hSin = 0.0f;
-  if (sin) hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
-                              w, NV_DETW2_LD_SIN, 0.0f, linhas));
+  // KALIDORA (08/12, A9/A10): ESPACO FIXO para a sinopse — sempre o de
+  // NV_EP_SIN_LINHAS linhas, tenha o episodio texto curto, longo ou nenhum.
+  // Assim titulo, meta e a imagem grande ficam no MESMO lugar e tamanho em
+  // todos os episodios. Texto maior termina em "..." (txt_bloco_corta).
+  // A quebra usa uma folga de 24 px: na TV a ultima linha medida no limite
+  // saia cortada na borda ("sobre a c") e as reticencias ficavam de fora.
+#define NV_EP_SIN_LINHAS 4
+  static const char *const SIN_RESERVA =
+    "Mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm";
+  const float wSin = w - 24.0f;
+  int linhas = NV_EP_SIN_LINHAS;
+  float hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, SIN_RESERVA, 255, 255, 255, -1.0f, 0.0f,
+                           wSin, NV_DETW2_LD_SIN, 0.0f, linhas));
   const float hBtn = 40.0f, gBtn = 34.0f, gSin = 28.0f, hMeta = 36.0f, gMeta = 18.0f,
               gTit = 14.0f, hRot = 24.0f;
   char nomeRes[48];
@@ -5871,10 +5940,10 @@ static void desenhaPainelEpisodio(float aSec, Uint32 agora) {
   float yTit  = yMeta - gMeta - lt.h;
   float yRot  = yTit - gTit - hRot;
   // pouco espaco (tela baixa, sinopse longa): a sinopse perde linhas, nunca o titulo
-  while (sin && linhas > 2 && yRot < 70.0f) {
+  while (linhas > 2 && yRot < 70.0f) {
     linhas--;
-    hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
-                       w, NV_DETW2_LD_SIN, 0.0f, linhas));
+    hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, SIN_RESERVA, 255, 255, 255, -1.0f, 0.0f,
+                       wSin, NV_DETW2_LD_SIN, 0.0f, linhas));
     ySin = yBtn - gBtn - hSin; yMeta = ySin - gSin - hMeta;
     yTit = yMeta - gMeta - lt.h; yRot = yTit - gTit - hRot;
   }
@@ -5887,6 +5956,8 @@ static void desenhaPainelEpisodio(float aSec, Uint32 agora) {
     float hI = base - yRot, wI = hI * 16.0f / 9.0f;
     float livre = dir - (x + w + 72.0f);
     if (wI > livre) { wI = livre; hI = wI * 9.0f / 16.0f; }
+    // KALIDORA (A9): nunca sobe ate o relogio do canto (pilula ~ y 40-120).
+    if (base - hI < 150.0f) { hI = base - 150.0f; wI = hI * 16.0f / 9.0f; }
     GLuint tx = (arte && wI > 200.0f) ? tex_obter_larg(arte, wI) : 0;
     if (!tx && arte && ep->thumb[0] && tex_falhou(arte) && serie->backdrop[0]) {
       arte = serie->backdrop; tx = tex_obter_larg(arte, wI); }
@@ -5948,7 +6019,7 @@ static void desenhaPainelEpisodio(float aSec, Uint32 agora) {
 
   // --- sinopse (maior que a do cartao: o tamanho da sinopse da pagina) ----------
   if (sin) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, x, ySin,
-                       w, NV_DETW2_LD_SIN, a * .88f, linhas));
+                       wSin, NV_DETW2_LD_SIN, a * .88f, linhas));
 
   // --- o que o controle faz aqui: DICAS, nao botoes (dono, 06/12: pareciam
   // botoes e nao eram). Tecla desenhada + acao, no tom da meta.

@@ -79,6 +79,8 @@ int  legenda_texto(double posSeg, int atrasoMs, char *dst, size_t tam);
 // Todos os blocos vivos em `posSeg`, ate `max`. Devolve quantos preencheu.
 // Ordem: a do arquivo (ver `ordem`), que e a ordem de empilhamento na tela.
 int  legenda_cues(double posSeg, int atrasoMs, LegendaCue *dst, int max);
+// KALIDORA (R1): blocos em volta de `t` para "Sincronizar pela fala".
+int  legenda_cues_perto(double t, int antes, LegendaCue *dst, int max, int *atual);
 
 /* Parser puro, tambem usado pela regressao. O chamador libera *saida.
  * RECONHECE O FORMATO SOZINHO: SRT/VTT pelo "-->" e ASS/SSA pelo cabecalho.

@@ -164,6 +164,13 @@ int continuar_proximo(const CatItem *ci, CatItem *saida) {
   return 0;
 }
 
+// KALIDORA (08/12, A2): sombra leve sob a letra, para o texto branco nao
+// sumir em arte clara. A letra NAO cresce (o dono pediu o mesmo tamanho).
+static void txtComSombra(TxtLinha l, float x, float y) {
+  txt_desenhar_tom(l, x + 1.5f, y + 2.0f, 0.0f, 0.0f, 0.0f, 0.60f);
+  txt_desenhar_alpha(l, x, y, 1);
+}
+
 void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   CatItem copia;
   if (!ci) return;
@@ -186,13 +193,14 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   // enquanto a arte usa o raio de Ajustes: com raio maior os cantos do veu
   // passavam por fora da curva da arte e apareciam como cantos escuros e
   // "cortados" na base do cartao.
-  { float vf = NV_CW_VEU_F, va = NV_CW_VEU_A;
+  // KALIDORA (08/12, A2): a base fica SEMPRE mais escura atras do texto (o
+  // "medio" virou o piso), e a segunda camada entra ja na arte media.
+  { float vf = 0.80f, va = 0.93f;
     int luz = luzArte;
     luzArte = -1;
     if (luz >= 150)      { vf = 0.92f; va = 0.97f; }
-    else if (luz >= 105) { vf = 0.80f; va = 0.93f; }
     gfx_veu_base(r, raio, vf, va);
-    if (luz >= 150) gfx_veu_base(r, raio, 0.60f, 0.50f);   // segunda camada so atras do texto
+    if (luz >= 105) gfx_veu_base(r, raio, 0.60f, luz >= 150 ? 0.60f : 0.45f);   // segunda camada so atras do texto
   }
 
   // Um retangulo compacto, nao uma pilula. Nunca inventar status de estreia.
@@ -246,14 +254,14 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   if (serie && nomeEp[0]) {
     TxtLinha ep = txt_linha_corta(TXT_CW_META, nomeEp, 230, 232, 238, 255, livre);
     base -= ep.h;
-    txt_desenhar_alpha(ep, r.x + pad, base, 1);
+    txtComSombra(ep, r.x + pad, base);
     base -= 4*esc;
   }
   if (seloLarg > 0)
     badge_imdb(r.x + r.w - pad - seloLarg, base - BADGE_H, ci->nota, 0, 1.0f);
   TxtLinha titulo = txt_linha_corta(TXT_CW_TITULO, ci->titulo, 247, 248, 250, 255, livre);
   base -= titulo.h;
-  txt_desenhar_alpha(titulo, r.x + pad, base, 1);
+  txtComSombra(titulo, r.x + pad, base);
   if (serie) {
     // Sem sigla "T1:E2": quem ve o card nao sabe o que T e E querem dizer.
     // Sao duas chaves prontas da tabela ("Temporada %d", "Episodio %d")
@@ -263,7 +271,7 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     snprintf(tmpE, sizeof tmpE, i18n("Episódio %d"), ci->episodio);
     snprintf(te, sizeof te, "%s · %s", tmpT, tmpE);
     TxtLinha ep = txt_linha(TXT_CW_META, te, 230, 232, 238, 255);
-    txt_desenhar_alpha(ep, r.x + pad, base - ep.h - 4*esc, 1);
+    txtComSombra(ep, r.x + pad, base - ep.h - 4*esc);
   }
 
   // Linha fina, recuada da moldura. A parte vazia nao vira uma faixa cinza.

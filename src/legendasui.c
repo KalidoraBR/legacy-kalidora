@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE   // strcasestr (KALIDORA R2)
+#endif
 // Subtitle selector and second subtitle drawing. See legendasui.h.
 #include "legendasui.h"
 #include "legfontes.h"
@@ -27,6 +30,7 @@
 #include <ctype.h>
 #include "bidi.h"
 #include "layout.h"
+#include "legia.h"   // KALIDORA (R2)
 
 // --- identity -------------------------------------------------------------------
 // FNV-1a 64 over the fields that identify a candidate within one media session.
@@ -184,7 +188,7 @@ void legendasui_definir_sync(const LegendasSyncProvider *p) {
 }
 
 // --- rows --------------------------------------------------------------------------
-typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR } LuiTipo;
+typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR, LR_FALA, LR_IA } LuiTipo;
 typedef struct {
   LuiTipo tipo;
   int slot, cand;
@@ -226,6 +230,141 @@ static void rolagemZerar(void) {
 }
 static char aviso[128];
 static Uint32 avisoAte;
+// KALIDORA (R1): a lista de falas aberta por "Sincronizar pela fala". E uma
+// FOTO tirada ao abrir (4 falas antes da atual e as seguintes), para a lista
+// nao andar sozinha enquanto a pessoa escolhe.
+#define LU_FALAS 16
+static int falaAberta, nFalas, falaFoco, falaRol;
+static LegendaCue falas[LU_FALAS];
+static void falaAbrir(void) {
+  int atual = -1;
+  nFalas = player_leg_falas(falas, LU_FALAS, &atual);
+  if (nFalas <= 0) {
+    snprintf(aviso, sizeof aviso, "%s", i18n("Sem falas da legenda para escolher."));
+    avisoAte = SDL_GetTicks() + 3000u;
+    return;
+  }
+  falaAberta = 1;
+  falaFoco = atual >= 0 ? atual : 0;
+  falaRol = 0;
+}
+static void falaTexto(const LegendaCue *c, char *dst, size_t tam) {
+  size_t i, j = 0;
+  int tag = 0;
+  for (i = 0; c->texto[i] && j + 4 < tam; i++) {
+    char ch = c->texto[i];
+    if (ch == '{') { tag = 1; continue; }        // {\i1} e afins, se sobrarem
+    if (tag) { if (ch == '}') tag = 0; continue; }
+    if (ch == '\\' && (c->texto[i + 1] == 'N' || c->texto[i + 1] == 'n')) { ch = '\n'; i++; }
+    if (ch == '\n' || ch == '\r') {
+      if (j && dst[j - 1] != ' ') { dst[j++] = ' '; }
+      if (j + 2 < tam && !(j >= 2 && dst[j - 2] == '/')) { dst[j++] = '/'; dst[j++] = ' '; }
+      continue;
+    }
+    dst[j++] = ch;
+  }
+  while (j && (dst[j - 1] == ' ' || dst[j - 1] == '/')) j--;
+  dst[j] = 0;
+}
+static void escolher(int slot, const LegUiCand *c);   // R2: definida mais abaixo
+// KALIDORA (R2): TRADUCAO POR IA. A linha aparece quando ha uma legenda
+// principal ligada (ou a traducao ja esta ligada, para poder desligar).
+static int candImagem(const LegUiCand *c) {
+  return c && (!strcmp(c->formato, "PGS") || strstr(c->codec, "PGS") || strstr(c->codec, "HDMV") ||
+               strstr(c->codec, "VOBSUB") || strstr(c->codec, "DVB"));
+}
+static const LegUiCand *candAtivo(void) {
+  char prim[24];
+  int i;
+  idPrimario(prim);
+  if (!prim[0]) return NULL;
+  for (i = 0; i < nCand; i++) if (!strcmp(prim, cand[i].id)) return &cand[i];
+  return NULL;
+}
+static int iaLinhaVisivel(void) {
+  char prim[24];
+  idPrimario(prim);
+  return prim[0] || legia_ativa();
+}
+static void iaAvisar(const char *t) {
+  snprintf(aviso, sizeof aviso, "%s", i18n(t));
+  avisoAte = SDL_GetTicks() + 4000u;
+}
+static void iaAlternar(void) {
+  const LegUiCand *c;
+  if (legia_ativa()) { legia_desligar(); iaAvisar("Tradução desligada: legenda original."); return; }
+  c = candAtivo();
+  if (candImagem(c)) { iaAvisar("Legenda em imagem (PGS/VobSub) não dá para traduzir."); return; }
+  if (c && !strncmp(c->idioma, "pt", 2)) { iaAvisar("Esta legenda já está em português."); return; }
+  if (!legia_tem_chave(ajustes_ia_servico())) {
+    iaAvisar(ajustes_ia_servico() ? "Cadastre a chave do Groq em Ajustes > Idiomas e legendas."
+                                  : "Cadastre a chave do Gemini em Ajustes > Idiomas e legendas.");
+    return;
+  }
+  player_ia_contexto();
+  if (legia_ligar(ajustes_ia_servico())) iaAvisar("Traduzindo a partir deste ponto do vídeo.");
+}
+
+// MODO AUTOMATICO (Ajustes > Traduzir legenda automaticamente): uma vez por
+// video, alguns segundos depois de comecar (para os addons responderem), se
+// NAO ha legenda em portugues em lugar nenhum, escolhe a origem nesta ordem:
+// embutida em texto, do servidor de midia (Jellyfin/Emby/Plex), em ingles de
+// addon. Liga essa legenda e a traducao.
+static int iaAutoFeito;
+static Uint32 iaAutoDesde;
+static int iaOrigemServidor(const LegUiCand *c) {
+  return strcasestr(c->origem, "jellyfin") || strcasestr(c->origem, "emby") || strcasestr(c->origem, "plex") ||
+         strcasestr(c->origem, "servidor");
+}
+void legendasui_ia_auto(void) {
+  int i, melhor = -1, nota = 0, soImagem = 0;
+  if (iaAutoFeito || !ajustes_ia_auto()) return;
+  if (!iaAutoDesde) { iaAutoDesde = SDL_GetTicks(); return; }
+  if (SDL_GetTicks() - iaAutoDesde < 12000u) return;
+  iaAutoFeito = 1;
+  if (legia_ativa()) return;
+  capturar();
+  for (i = 0; i < nCand; i++) if (!strncmp(cand[i].idioma, "pt", 2) && !cand[i].letreiro) return;
+  for (i = 0; i < nCand; i++) {
+    const LegUiCand *c = &cand[i];
+    int n;
+    if (c->letreiro) continue;
+    if (candImagem(c)) { soImagem = 1; continue; }
+    n = c->embutida ? 30 : iaOrigemServidor(c) ? 20 : !strncmp(c->idioma, "en", 2) ? 10 : 0;
+    if (n && !strncmp(c->idioma, "en", 2)) n += 5;   // ingles traduz melhor
+    if (n > nota) { nota = n; melhor = i; }
+  }
+  if (melhor < 0) {
+    if (soImagem) player_toast_ex(i18n("Sem legenda em português; a legenda em imagem não dá para traduzir."), 4500u, "pl_captions", 1);
+    return;
+  }
+  if (!legia_tem_chave(ajustes_ia_servico())) {
+    player_toast_ex(i18n("Tradução automática: cadastre a chave da IA em Ajustes."), 4500u, "pl_captions", 1);
+    return;
+  }
+  { char prim[24];
+    idPrimario(prim);
+    if (strcmp(prim, cand[melhor].id)) escolher(0, &cand[melhor]); }
+  player_ia_contexto();
+  if (legia_ligar(ajustes_ia_servico()))
+    player_toast_ex(i18n("Sem legenda em português: traduzindo com IA."), 4000u, "pl_captions", 0);
+}
+
+static int falaTecla(SDL_Keycode k, int ok) {
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_LEFT) { falaAberta = 0; return LEGUI_TRATADO; }
+  if (k == SDLK_UP && falaFoco > 0) falaFoco--;
+  else if (k == SDLK_DOWN && falaFoco < nFalas - 1) falaFoco++;
+  else if (ok && falaFoco >= 0 && falaFoco < nFalas) {
+    int v = player_leg_sincronizar_fala(&falas[falaFoco]);
+    char sv[32];
+    snprintf(sv, sizeof sv, "%+.2f s", v / 1000.0f);
+    plrui_decimal(sv);
+    snprintf(aviso, sizeof aviso, i18n("Legenda sincronizada. Atraso: %s"), sv);
+    avisoAte = SDL_GetTicks() + 4000u;
+    falaAberta = 0;
+  }
+  return LEGUI_TRATADO;
+}
 
 static const char *prefLinha(int slot) {
   const char *p = slot ? ling_legenda2() : ling_legenda();
@@ -338,12 +477,16 @@ static void montarLinhas(void) {
     }
     for (slot = 0; slot < 2; slot++)
       if (estadoSync(slot)) linhaFixa(LR_SYNC, slot, slot ? "sync|s" : "sync|p");
+    if (player_leg_tem_falas()) linhaFixa(LR_FALA, 0, "fala");   // KALIDORA (R1)
+    if (iaLinhaVisivel()) linhaFixa(LR_IA, 0, "ia");             // KALIDORA (R2)
     linhaFixa(LR_MAIS, 0, "mais");
   } else {
     // Same full list and per-slot delay controls as before; the language
     // submenu merely filters this list, without introducing another screen.
     linhaFixa(LR_ALVO, alvo, "m|alvo");
     linhaFixa(LR_ATRASO, alvo, "m|atraso");
+    if (!alvo && player_leg_tem_falas()) linhaFixa(LR_FALA, 0, "m|fala");   // KALIDORA (R1)
+    if (!alvo && iaLinhaVisivel()) linhaFixa(LR_IA, 0, "m|ia");             // KALIDORA (R2)
     linhaFixa(LR_NENHUMA, alvo, "m|-");
     // Sem idioma preferido (ou com "mostrar todas") o painel abre direto aqui
     // e a linha do AutoSync, que so existia em Recomendadas, sumia.
@@ -396,7 +539,7 @@ static void avisar(const char *s) {
 void legendasui_abrir(void) {
   char prim[24];
   int i;
-  aberto = 1; mais = ajustes_legendas_todas() || !temPreferencia(); ver = 0; menu = okPendente = okLongo = 0; alvo = 0; rolagemZerar(); aviso[0] = 0;
+  aberto = 1; falaAberta = 0; mais = ajustes_legendas_todas() || !temPreferencia(); ver = 0; menu = okPendente = okLongo = 0; alvo = 0; rolagemZerar(); aviso[0] = 0;
   focoChave[0] = 0; foco = 0;
   montarLinhas();
   // Open on the row of the active primary, else on the first row.
@@ -414,6 +557,8 @@ int legendasui_versoes(void) { return aberto && ver; }
 
 void legendasui_reiniciar(void) {
   legenda2_reiniciar();
+  iaAutoFeito = 0; iaAutoDesde = 0;   // KALIDORA (R2): uma vez por video
+  legia_desligar();
   aberto = menu = okPendente = okLongo = 0;
   mais = 0; ver = 0; alvo = 0; focoChave[0] = 0; foco = 0; rolagemZerar(); aviso[0] = 0;
 }
@@ -590,6 +735,7 @@ int legendasui_evento(const SDL_Event *e) {
     if (!menu) legendasui_atualizar(0.0f);
     return LEGUI_TRATADO;
   } else { okPendente = okLongo = 0; }
+  if (falaAberta) return falaTecla(k, ok);   // KALIDORA (R1)
   if (menu) {
     if (k == SDLK_LEFT || k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) menu = 0;
     else if (k == SDLK_UP && menuFoco > 0) menuFoco--;
@@ -630,6 +776,8 @@ int legendasui_evento(const SDL_Event *e) {
       case LR_CAND: escolher(l->slot, l->cand >= 0 ? &cand[l->cand] : NULL); break;
       case LR_ALVO: alvo = !alvo; break;
       case LR_ATRASO: break;
+      case LR_FALA: falaAbrir(); break;   // KALIDORA (R1)
+      case LR_IA: iaAlternar(); break;      // KALIDORA (R2)
       case LR_SYNC: {
         const char *rot[4];
         int n = nAcoes(l->slot, rot, 4);
@@ -831,6 +979,20 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
       snprintf(sub, ts, "%s", s ? s : "");
       *icone = "aj_wand";
       break; }
+    case LR_IA: {
+      char est[160];
+      snprintf(nome, tn, "%s", i18n("Traduzir para português (IA)"));
+      legia_estado(est, sizeof est);
+      if (legia_ativa()) snprintf(sub, ts, "%s", est[0] ? i18n(est) : i18n("Traduzindo…"));
+      else snprintf(sub, ts, "%s · %s", i18n("Desligada"), ajustes_ia_servico() ? "Groq" : "Gemini");
+      *icone = "aj_wand";
+      *ativo = legia_ativa();
+      break; }
+    case LR_FALA:
+      snprintf(nome, tn, "%s", i18n("Sincronizar pela fala"));
+      snprintf(sub, ts, "%s", i18n("Escolha a fala que está tocando agora"));
+      *icone = "aj_list-video";
+      break;
     case LR_ALVO:
       snprintf(nome, tn, "%s", i18n("Usar como"));
       *icone = "pl_captions";
@@ -1043,6 +1205,33 @@ void legendasui_corpo(GfxRect c, float a) {
   int vis = luVis(), fim, i;
   montarLinhas();
   pont = !menu && a > 0.99f && ponteiro_ativo();
+  if (falaAberta) {   // KALIDORA (R1): a lista de falas no lugar das linhas
+    TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, i18n("Qual fala está tocando agora?"), 243, 242, 239, 255);
+    float ly, passo = 64.0f, area;
+    int vis2, fim2;
+    txt_desenhar_alpha(t, x0 + 10.0f, y, a);
+    y += LU_TIT_H + 14.0f;
+    area = c.y + c.h - y - 70.0f;
+    vis2 = (int)(area / passo); if (vis2 < 1) vis2 = 1;
+    if (falaFoco < falaRol) falaRol = falaFoco;
+    if (falaFoco >= falaRol + vis2) falaRol = falaFoco - vis2 + 1;
+    fim2 = falaRol + vis2; if (fim2 > nFalas) fim2 = nFalas;
+    for (i = falaRol, ly = y; i < fim2; i++, ly += passo) {
+      char tx[400];
+      int sel = i == falaFoco, cc = sel ? 255 : 200;
+      GfxRect lr = { x0, ly, w, passo - 6.0f };
+      if (sel) plrui_linha_foco(lr, 18.0f, a);
+      falaTexto(&falas[i], tx, sizeof tx);
+      { TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, tx[0] ? tx : "…", cc, cc, cc - 2, 255, w - 44.0f);
+        txt_desenhar_alpha(ln, x0 + 22.0f, ly + (passo - 6.0f - (float)ln.h) * 0.5f, a); }
+    }
+    y = c.y + c.h - 62.0f;
+    gfx_cor((GfxRect){ x0, y, w, 1.0f }, 0.0f, 1, 1, 1, 0.07f * a);
+    { const char *k3[3] = { "\xe2\x86\x91\xe2\x86\x93", "OK", "Voltar" };
+      const char *r3[3] = { "Escolher", "É esta", "Cancelar" };
+      plrui_dicas(k3, r3, 3, x0 + w - 10.0f, y + 31.0f, 1, a); }
+    return;
+  }
   { TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, ver ? nomeIdioma(verIdioma) : mais ? "Todas as legendas" : "Recomendadas", 243, 242, 239, 255);
     float ty = y;
     const char *rot[2] = { "Faixas", "Estilo" };

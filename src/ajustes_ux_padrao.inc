@@ -367,3 +367,6 @@
   2, /* KALIDORA: logo size on title page: 100% */
   2, /* KALIDORA: logo size in player: 100% */
   1, /* KALIDORA: personal server rows on Home: off */
+  1, /* KALIDORA (R2): auto AI subtitle translation: Off */
+  0, /* KALIDORA (R2): AI service: Gemini */
+  0, /* KALIDORA (R2): AI key (action) */

@@ -7,6 +7,7 @@ int nv_android_cache_name(const char *name);
 uint64_t nv_android_cache_size(void);
 uint64_t nv_android_cache_size_all(void);
 void nv_android_cache_trim(uint64_t cap);
+void nv_android_cache_trim_fundo(void);   /* KALIDORA: pede a limpeza ao fio de fundo (so Android) */
 int nv_android_cache_clear(void);
 void nv_android_cache_touch(const char *path);
 void nv_android_cache_migrate(const char *data);

@@ -39,6 +39,8 @@ float legendasui_altura(void);
 void  legendasui_corpo(GfxRect corpo, float a);
 // Media change (faixas_reiniciar): drops the second subtitle and the focus.
 void  legendasui_reiniciar(void);
+// KALIDORA (R2): traducao automatica por IA; o player chama a cada quadro.
+void  legendasui_ia_auto(void);
 // Tests (#99 pointer): focused row index (-1 = panel closed), and the "Usar
 // como" slot (0 primary, 1 second) and the chosen AutoSync action.
 int   legendasui_teste_foco(int *alvo, int *syncAcao);

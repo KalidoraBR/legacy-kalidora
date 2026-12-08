@@ -332,6 +332,7 @@ void desc_localizar_indices(const int *idx, int n);
 const char *desc_sinopse_ep(const char *id);
 void desc_chave_ep(const CatItem *c, char *dst, size_t n);   // KALIDORA: "tt..:T:E" pelos campos do item
 const char *desc_nome_ep(const char *id);
+const char *desc_still_ep(const char *id);   // KALIDORA (08/12): NULL = ainda nao sabe; "" = sem still
 void desc_gravar_cache_agora(void);   // KALIDORA: ao sair/minimizar
 const char *desc_generos_ep(const char *id);   // KALIDORA
 const char *desc_periodo_ep(const char *id);   // KALIDORA   // KALIDORA: nome do episodio (TMDB)  // KALIDORA: "" se nao tem

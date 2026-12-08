@@ -285,6 +285,8 @@ static const char *uxSinonimos(int op) {
     case AJ_HERO_PASTA_DETALHES: return "pasta colecao detalhes destaque hero folder collection details title";
     case AJ_TRADUZ_CRITICAS: return "traduzir traducao criticas comentarios trakt pausa ingles portugues mymemory deepl";
     case AJ_DEEPL_CHAVE: return "deepl chave traducao traduzir criticas api key";
+    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE:
+      return "traduzir traducao legenda legendas ia inteligencia artificial gemini groq chave api key portugues ingles automatico subtitle translate ai";
     case AJ_HERO_EXPANDIDO: return "destaque expandido banner grande hero expandir seta cima continuar assistindo animacao";
     case AJ_SELOS_STREAMING: return "selos streaming netflix prime video disney provedor emblema logo esconder mostrar";
     case AJ_HERO_DURACAO: return "duracao tempo destaque hero runtime minutos horas esconder mostrar";

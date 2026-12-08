@@ -18,6 +18,8 @@ static const char *ajVisualIcone(int op) {
     case AJ_HERO_EXPANDIDO: return "aj_layout-dashboard";
     case AJ_TRADUZ_CRITICAS: return "aj_message-square";
     case AJ_DEEPL_CHAVE: return "aj_key-round";
+    case AJ_IA_CHAVE: return "aj_key-round";
+    case AJ_IA_AUTO: case AJ_IA_SERVICO: return "aj_captions";
     case AJ_HERO_TRANSICAO: return "aj_layout-dashboard";
     case AJ_FIL_ORDEM: return "aj_rows-3";
     case AJ_FIL_LIMITE: return "aj_rows-3";

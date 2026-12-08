@@ -1167,18 +1167,8 @@ void reacao_detalhe_dica(const CatItem *ci, float a) {
     txt_desenhar_alpha(l, x + 34.0f, y, a * 0.9f);
     return;
   }
-  if (!ci || strncmp(ci->imdb, "tt", 2)) return;
-  snprintf(perg, sizeof perg, "%s", i18n("↑ nota em estrelas"));
-  // DISCRETA: texto pequeno e cinza, sem caixa de foco — ela nao e um botao,
-  // e um lembrete de que CIMA abre a pergunta.
-  l = txt_linha_corta(TXT_G18M, perg, 176, 180, 190, 255, 620.0f);
-  w = 24.0f + 12.0f + (float)l.w;
-  x = NV_TELA_W - RX_MARGEM - w;
-  y = NV_TELA_H - 48.0f - (float)l.h;
-  gfx_cor((GfxRect){ x - 18.0f, y - 10.0f, w + 36.0f, (float)l.h + 20.0f }, 0.5f,
-          .094f, .098f, .11f, .96f * a);
-  gfx_icone((GfxRect){x, y + (l.h - 24) * .5f, 24, 24}, "aj_arrow-up", .78f, .80f, .83f, a);
-  txt_desenhar_alpha(l, x + 36.0f, y, a * .85f);
+  // A12: sem a dica "nota em estrelas"; agora ha o botao de estrela na linha.
+  (void)perg;
 }
 
 void reacao_teste_abrir(const char *imdb, const char *titulo, const char *midia,

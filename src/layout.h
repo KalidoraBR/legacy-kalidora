@@ -46,7 +46,7 @@ int layout_modo_mobile(void);
 // a mesma pilula colada na borda (borda 88). ajustes_rail_largura_fixa
 // reserva borda + vao - NV_CONTENT_PAD, e o conteudo comeca 64 px depois dela.
 #define NV_MENU_MODERNA_AUMENTO      1.20f
-#define NV_MENU_RAIL_BORDA_MODERNA (48.0f + 88.0f * NV_MENU_MODERNA_AUMENTO)
+#define NV_MENU_RAIL_BORDA_MODERNA (32.0f + 88.0f * NV_MENU_MODERNA_AUMENTO)   /* KALIDORA (08/12, A6): segue NV_MENU_X (era 48) */
 #define NV_MENU_RAIL_BORDA_PADRAO   88.0f
 #define NV_MENU_RAIL_VAO            36.0f   // KALIDORA: era 64 (barra fixa mais perto do conteudo)
 // KALIDORA: telas que comecam em "48 + rail" (Ajustes, diagnostico, guia ao vivo)

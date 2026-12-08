@@ -132,6 +132,42 @@ static int cachePath(const char *p) {
   const char *root=nv_android_cache_dir(); size_t n=strlen(root);
   return n && !strncmp(p,root,n) && p[n]=='/';
 }
+/* KALIDORA (08/12): A LIMPEZA SAI DA LINHA DE QUEM GRAVOU. Antes cada fclose/
+ * rename no cache varria a pasta inteira (lstat de milhares de imagens) na
+ * hora, e quando era o fio da tela (dados.c gravarInterno, o diario de
+ * travadas) o quadro parava 500 ms; os outros fios esperavam na trava. O
+ * diario da TV (travalog, amostras) mostrou: pos=rel, pilha em scan(). Agora
+ * quem grava so AVISA, e um fio de fundo, em prioridade baixa, varre no
+ * maximo a cada 30 s. O cache pode passar do teto por alguns segundos. */
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <time.h>
+static pthread_mutex_t pedTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t pedSinal = PTHREAD_COND_INITIALIZER;
+static int pedido, fioVivo;
+static void *fioLimpeza(void *u) {
+  (void)u;
+  setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 15);
+  for (;;) {
+    pthread_mutex_lock(&pedTrava);
+    while (!pedido) pthread_cond_wait(&pedSinal, &pedTrava);
+    pedido = 0;
+    pthread_mutex_unlock(&pedTrava);
+    nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+    { struct timespec t = { 30, 0 }; nanosleep(&t, NULL); }
+  }
+  return NULL;
+}
+void nv_android_cache_trim_fundo(void) {
+  pthread_mutex_lock(&pedTrava);
+  pedido = 1;
+  if (!fioVivo) {
+    pthread_t t;
+    if (!pthread_create(&t, NULL, fioLimpeza, NULL)) { pthread_detach(t); fioVivo = 1; }
+  }
+  pthread_cond_signal(&pedSinal);
+  pthread_mutex_unlock(&pedTrava);
+}
 int __wrap_fclose(FILE *f) {
   char fd[64],p[1200];
   snprintf(fd,sizeof fd,"/proc/self/fd/%d",fileno(f));
@@ -141,13 +177,13 @@ int __wrap_fclose(FILE *f) {
   int rc=__real_fclose(f);
   if (cached && !rc) {
     nv_android_cache_touch(p);
-    if (writing) nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+    if (writing) nv_android_cache_trim_fundo();
   }
   return rc;
 }
 int __wrap_rename(const char *a,const char *b) {
   int rc=__real_rename(a,b);
-  if (!rc && cachePath(b)) nv_android_cache_trim(NV_ANDROID_CACHE_BYTES);
+  if (!rc && cachePath(b)) nv_android_cache_trim_fundo();
   return rc;
 }
 #endif

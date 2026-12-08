@@ -19,6 +19,11 @@ void (*capmkv_teste_antes_de_publicar)(void);
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static unsigned ger;                       // reproducao corrente
 static double nomeado, ultimo;             // regra da LG: nome > ultimo no ultimo quarto
+// KALIDORA (08/12, B4): a LISTA INTEIRA da reproducao corrente, para o menu
+// "Capitulos" do player. Vem do proprio arquivo (MKV de addon, torrent ou
+// servidor de midia), entao vale para qualquer origem que o app consiga ler.
+static MkvCap lista[MKV_MAX_CAPS];
+static int nLista;
 
 // URL NO HEAP, do tamanho dela, e nao char[512]: o player guarda ate 4096
 // (video_tpk.c/video_android.c urlAtual) e link assinado de debrid/CDN passa
@@ -102,6 +107,8 @@ static int publicar(const MkvCap *caps, int n, int checa, unsigned g) {
   nomeado = a = n > 0 ? mkv_creditos_nomeados(caps, n) : 0.0;
   ultimo = b = n > 0 ? mkv_creditos_ultimo(caps, n) : 0.0;
   if (k > 0) intro_definir_capitulos(v, k);
+  nLista = n > MKV_MAX_CAPS ? MKV_MAX_CAPS : n > 0 ? n : 0;
+  if (nLista) memcpy(lista, caps, (size_t)nLista * sizeof *lista);
   pthread_mutex_unlock(&trava);
   if (n > 0) {
     printf("[mkv] %d capitulos; creditos nomeados em %.0fs, ultimo em %.0fs\n", n, a, b);
@@ -111,6 +118,18 @@ static int publicar(const MkvCap *caps, int n, int checa, unsigned g) {
 }
 
 void capmkv_aplicar(const MkvCap *caps, int n) { publicar(caps, n, 0, 0); }
+
+int capmkv_lista(MkvCap *out, int max) {
+  int n;
+  pthread_mutex_lock(&trava);
+  n = nLista;
+  if (out && max > 0) {
+    if (n > max) n = max;
+    memcpy(out, lista, (size_t)n * sizeof *out);
+  }
+  pthread_mutex_unlock(&trava);
+  return n;
+}
 
 double capmkv_creditos(double dur) {
   double a, b;
@@ -180,7 +199,7 @@ static void *fio(void *arg) {
 
 void capmkv_zerar(void) {
   pthread_mutex_lock(&trava);
-  ger++; nomeado = ultimo = 0.0;
+  ger++; nomeado = ultimo = 0.0; nLista = 0;
   intro_definir_capitulos(NULL, 0);   // sob a trava: nenhum fio publica no meio
   pthread_mutex_unlock(&trava);
 }

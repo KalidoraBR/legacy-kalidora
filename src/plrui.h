@@ -45,6 +45,8 @@ void plrui_disco_osd(GfxRect r, float a);
 float plrui_botao_largura(const char *rotulo, const char *icone);
 float plrui_botao(float x, float y, const char *rotulo, const char *icone, float foco, float a);
 float plrui_botao_video(float x, float y, const char *rotulo, const char *icone, float foco, float a);
+// KALIDORA: o mesmo botao com largura minima (para pares do mesmo tamanho).
+float plrui_botao_video_larg(float x, float y, const char *rotulo, const char *icone, float foco, float a, float wMin);
 
 // Kicker: 15/700 em caixa alta espacada, `cinza` 0..255 (115 = .45, 158 = .62).
 // Devolve a largura. x < 0 so mede.
@@ -90,6 +92,8 @@ void plrui_respira(float cx, float cy, float d, Uint32 agora, float a);
 void plrui_sep(float x, float yc, float a);
 
 // Tempo "1:12:40" / "32:28" (sem hora quando menor que uma hora).
+// KALIDORA (08/12, B2): do topo da barra ao topo do "0:59 / 44:44", nos controles e na pausa.
+#define NV_TEMPO_SOB_BARRA 18.0f
 void plrui_tempo(char *b, size_t n, double seg);
 
 // Troca o ponto decimal pela virgula nas linguas que escrevem com virgula

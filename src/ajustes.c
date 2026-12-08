@@ -4,6 +4,7 @@
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
 #include "traduz.h"
+#include "legia.h"   // KALIDORA (R2)
 #include "legfontes.h"
 #include "logrede.h"
 #include "jsw.h"
@@ -748,6 +749,9 @@ typedef enum {
   AJ_LOGO_TAM_TITULO, AJ_LOGO_TAM_PLAYER,
   // KALIDORA (06/12): fileiras do Jellyfin/Emby/Plex na Home. LOCAL.
   AJ_SRV_FILEIRAS,
+  // KALIDORA (R2): traducao de legenda por IA. LOCAL; a chave fica em arquivo
+  // proprio (legia.c), nunca no ajustes.txt.
+  AJ_IA_AUTO, AJ_IA_SERVICO, AJ_IA_CHAVE,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -800,6 +804,7 @@ _Static_assert(sizeof V_FUNDO_DIN_COR / sizeof *V_FUNDO_DIN_COR == sizeof FUNDO_
                "V_FUNDO_DIN_COR: um nome por linha de FUNDO_DIN_TEMA");
 static const char *V_QUALIDADE[] = { "Automática", "4K", "1080p", "720p" };
 static const char *V_LIGA[]      = { "Ligado", "Desligado" };
+static const char *V_IA_SERVICO[] = { "Gemini", "Groq" };   // KALIDORA (R2)
 static const char *V_LIGA_AUTO[] = { "Ligado", "Desligado", "Automático" };
 // Estilo da fileira de formato do player; o indice e o PLR_FMT_* de ajustes.h
 // e o gravado em "plrFormatoLocal".
@@ -1905,6 +1910,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Logo na página do título", V_LOGO_TAMANHO, 13), // local: logoTamTituloLocal
   ESC("Logo no player", V_LOGO_TAMANHO, 13),           // local: logoTamPlayerLocal
   ESC("Fileiras do Jellyfin na Home", V_LIGA, 2),      // local: srvFileirasLocal
+  ESC("Traduzir legenda automaticamente (IA)", V_LIGA, 2),  // local: iaAutoLocal
+  ESC("Serviço da tradução por IA", V_IA_SERVICO, 2),       // local: iaServicoLocal
+  ACAO("Chave da IA (tradução de legenda)"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2247,6 +2255,7 @@ static const char *CHAVE[] = {
   "logoTamanhoLocal",
   "logoTamTituloLocal", "logoTamPlayerLocal",
   "srvFileirasLocal",
+  "iaAutoLocal", "iaServicoLocal", "-iaChave",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3660,6 +3669,8 @@ int ajustes_selos_streaming(void) { return lig(AJ_SELOS_STREAMING); }
 int ajustes_hero_expandido(void) { return lig(AJ_HERO_EXPANDIDO); }
 int ajustes_ep_destaque(void) { return valor[AJ_EP_ESTILO] != 1; }
 int ajustes_traduz_criticas(void) { return lig(AJ_TRADUZ_CRITICAS); }
+int ajustes_ia_auto(void) { return lig(AJ_IA_AUTO); }                   // KALIDORA (R2)
+int ajustes_ia_servico(void) { return valor[AJ_IA_SERVICO] == 1 ? 1 : 0; }
 int ajustes_hero_pasta_detalhes(void) { return lig(AJ_HERO_PASTA_DETALHES); }
 int ajustes_hero_cheio(void)          { return lig(AJ_HERO_CHEIO); }
 int ajustes_hero_sinopse_grande(void) { return ajustes_sinopse_tamanho() > 0 || ajustes_hero_tamanho() > 0; }
@@ -6214,6 +6225,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_PAUSA_NOTAS: /* nem as notas */
     case AJ_PAUSA_ELENCO: /* nem o elenco */
     case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE: /* KALIDORA: desta TV */
+    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE: /* KALIDORA (R2): desta TV */
     case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_CONTAGEM: /* idem: local desta TV */
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: /* o web nao tem a fileira de formato */
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE: /* o web nao tem o Seekr */
@@ -7273,6 +7285,7 @@ static const char *textoLeitura(int op) {
   }
   if (op == AJ_FANART_CHAVE) return fanartMascarada();
   if (op == AJ_DEEPL_CHAVE) return traduz_chave_deepl_mascarada();
+  if (op == AJ_IA_CHAVE) return legia_chave_mascarada(valor[AJ_IA_SERVICO]);
   if (op == AJ_SEEKR_CHAVE) return seekrMascarada();
   if (op == AJ_SEEKR_TESTAR) return skTesteTexto();
   if (op == AJ_SELOS_PACOTE_ADD) return spAddTexto();
@@ -7818,6 +7831,9 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
     case AJ_TRADUZ_CRITICAS: return "Traduz para o idioma do app as críticas do Trakt que aparecem ao pausar. O original aparece primeiro e a tradução entra no lugar. Grátis pelo MyMemory (cerca de 5 mil letras por dia); com a chave da DeepL, usa a DeepL. Cada crítica é traduzida uma vez só e fica guardada nesta TV.";
+    case AJ_IA_AUTO: return "Quando o vídeo não tem legenda em português (nem nos addons nem embutida), traduz para o português uma legenda de outro idioma enquanto você assiste, começando do ponto em que está. Ordem da origem: embutida no vídeo, do servidor de mídia (Jellyfin) e em inglês de addon. Desligado: só traduz quando você escolher no menu de legendas.";
+    case AJ_IA_SERVICO: return "Qual IA faz a tradução. Gemini (Google) tem chave gratuita e traduz melhor. Groq também é gratuito, mas a tradução costuma ser mais fraca.";
+    case AJ_IA_CHAVE: return "Sua chave de API do serviço escolhido acima (Gemini: aistudio.google.com; Groq: console.groq.com). Fica só nesta TV e aparece mascarada. Vazio apaga.";
     case AJ_DEEPL_CHAVE: return "Opcional. Sua chave da DeepL API Free (grátis em deepl.com/pro-api, 500 mil letras por mês) deixa a tradução das críticas melhor. Fica só nesta TV e aparece mascarada. Vazio apaga.";
     case AJ_PAUSA_COMENTARIOS: return "Com o painel ao pausar ligado, comentários públicos do Trakt sobre o que você está vendo passam em rodízio. Não precisa de conta; sem comentários ou sem rede, nada aparece.";
     case AJ_PAUSA_NOTAS: return "Com o painel ao pausar ligado, mostra as notas do título (IMDb, Rotten Tomatoes, Metacritic, TMDB e outras) embaixo do ano e da duração. Num episódio, só as notas do próprio episódio. Fonte sem nota não aparece.";
@@ -10054,6 +10070,14 @@ static void eventoTela(const SDL_Event *e) {
       if (a >= 0 && selospacote_da_tv(a)) { selospacote_remover(a); spResultado = -1; spEspelhar(); }
       return;
     }
+    if (focoOp == AJ_IA_CHAVE) {
+      stCampo = focoOp;
+      teclado_abrir_com(valor[AJ_IA_SERVICO] == 1 ? "Chave do Groq" : "Chave do Gemini",
+                        valor[AJ_IA_SERVICO] == 1 ? "Chave da API do Groq (começa com gsk_). Vazio apaga."
+                                                  : "Chave da API do Gemini (começa com AIza). Vazio apaga.",
+                        120, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_.", NULL);
+      return;
+    }
     if (focoOp == AJ_DEEPL_CHAVE) {
       // Como o fanart: a chave NUNCA volta para o campo; vazio apaga.
       stCampo = focoOp;
@@ -10199,6 +10223,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       else if (stCampo == PF_CAMPO) { if (pfDigitado(teclado_texto())) r = TECLADO_NADA; }
       else if (stCampo == AJ_FANART_CHAVE)    fanartDefinir(teclado_texto());
       else if (stCampo == AJ_DEEPL_CHAVE)     traduz_definir_chave_deepl(teclado_texto());
+      else if (stCampo == AJ_IA_CHAVE)        legia_definir_chave(valor[AJ_IA_SERVICO], teclado_texto());
       else if (stCampo == AJ_SEEKR_CHAVE)     { seekrDefinir(teclado_texto()); atomic_store_explicit(&skTeste, 0, memory_order_release); }
       else if (stCampo == AJ_SELOS_PACOTE_ADD) spAdicionar(teclado_texto());
       else if (stCampo == AJ_URL_M3U_ADD || stCampo == AJ_URL_XMLTV_ADD)
@@ -10855,6 +10880,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_DV_MKV:
     case AJ_LEG_FORCADA:
     case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE:
+    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE:
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_SIN_PAUSA_TAM:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:

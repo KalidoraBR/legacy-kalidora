@@ -1,0 +1,23 @@
+Tradução de legenda por IA (Legacy Kalidora)
+=============================================
+
+O recurso "Traduzir para português (IA)" foi escrito do zero para este app,
+em C (src/legia.c). Nenhum trecho de código dos projetos abaixo foi copiado;
+eles serviram de referência para a ideia e para o fluxo (origem da legenda,
+traduzir a partir do ponto atual, guardar o que já foi traduzido, avisos).
+Os créditos ficam registrados aqui, junto com as licenças de cada um.
+
+- ARVIO — https://github.com/ProdigyV21/ARVIO
+  Licença: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  Referência: tradução da legenda embutida, escolha da legenda de origem.
+
+- Nuvio Arc (NuvioTV-Fork, versão 1.2.0-arc.6) — https://github.com/ysosrs123/NuvioTV-Fork
+  Licença: GNU General Public License v3.0 (https://www.gnu.org/licenses/gpl-3.0.html)
+  Referência: opção "Traduzir para...", progresso e tradução salva.
+
+Serviços usados (com a chave de cada pessoa, digitada no app):
+- Google Gemini API — https://ai.google.dev
+- Groq API — https://console.groq.com
+
+A chave fica guardada só no aparelho e nunca é enviada a outro lugar além
+do próprio serviço escolhido.

@@ -6097,6 +6097,10 @@ void app_atualizar(float dt, Uint32 agora) {
       // NEXT: o bingeGroup exato da fonte que tocava vem antes de tudo (o Nuvio
       // faz o mesmo, tambem com a escolha manual ligada).
       lembrada = escolhaDoNext(base, NULL, 0) ? fontepref_binge_tocando(base) : -1;
+      // KALIDORA (07/12): no Next com a mesma fonte achada (bingeGroup da que
+      // tocava), toca direto mesmo com "escolher a fonte ao reproduzir": a
+      // pessoa ja escolheu no episodio anterior. Sem ela, a folha abre.
+      int nextMesmaFonte = lembrada >= 0;
       if (lembrada < 0)
         lembrada = base[0] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)
                                                      : fontepref_escolher(base)) : -1;
@@ -6113,7 +6117,7 @@ void app_atualizar(float dt, Uint32 agora) {
       // vivo, e la a escolha ja e feita pela playlist que responde.
       //
       // #667: a remembered source sets the sheet's focus, never consent to play.
-      if (ajustes_fonte_manual() && stream_n() > 0) {
+      if (ajustes_fonte_manual() && stream_n() > 0 && !nextMesmaFonte) {
         aguardandoFonte = 0;
         folhaParaTocar = 1;
         nomeParaFolha(); stream_folha_abrir();
@@ -6833,7 +6837,7 @@ void app_atualizar(float dt, Uint32 agora) {
         // partir do proprio video parado (ilha_minimizar_dissolver).
         ilha_minimizar_dissolver(player_retido());
 #endif
-      } else if (ajustes_saida_player_home_seca() || cwVoltarHome) {
+      } else if (ajustes_saida_player_home() || ajustes_saida_player_home_seca() || cwVoltarHome) {
         // KALIDORA (dono, 06/12): "saio do video e quero a pagina inicial, nao
         // a pagina do episodio". Fecha o que estiver por cima e vai para a home.
         if (detail_aberto()) detail_fechar_seco();

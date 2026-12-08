@@ -1149,8 +1149,10 @@ void reacao_detalhe_dica(const CatItem *ci, float a) {
   }
   if (c.modoDetalhe && !c.aberto && !c.modoPainel) c.anim = 0.0f;
   if (a < 0.01f) return;
-  // Keep the saved half-star value visible on the title page.
-  if (ci && ci->imdb[0] && reacao_nota(ci->imdb) > 0) {
+  // KALIDORA (lista 2, A19): a nota mora na etiqueta roxa da linha de
+  // generos (detail.c); nada mais solto no canto do banner.
+  if (ci && ci->imdb[0] && reacao_nota(ci->imdb) > 0) return;
+  if (0) {
     int n = reacao_nota(ci->imdb);
     char tx[160];
     snprintf(tx, sizeof tx, "%s · %d.%d", i18n("Sua nota"), n / 2, (n % 2) * 5);

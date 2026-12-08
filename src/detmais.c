@@ -7,7 +7,9 @@
 #include "plrui.h"
 #include "ponteiro.h"
 #include "text.h"
+#include "gfx.h"
 #include <string.h>
+#include <stdio.h>
 
 // A ILHA E A DO MENU DO CARTAZ (ctxmenu.c, CTX_*): 420 de largura, linhas de
 // 60 com 4 de vao, 14 de respiro, raio 32, icone de 24 a 20 da borda e 18 ate
@@ -85,10 +87,19 @@ int detmais_evento(const SDL_Event *e) {
   return -1;
 }
 
+// KALIDORA (lista 2, A15): o menu do cartaz (ctxmenu.c) desenha na camada
+// ampliada pelo "Tamanho da interface", e este nao: na TV ele lia bem menor.
+// Agora a caixa e o conteudo crescem pelo mesmo fator.
+// O fator e RELATIVO a escala em que a pagina ja desenha (a caixa e medida
+// nas mesmas unidades do botao "..."), por isso nao depende do aparelho.
+#define DM_AUMENTO 1.25f
+static float dmEscala(void) { return DM_AUMENTO; }
+
 GfxRect detmais_caixa(GfxRect anc) {
   GfxRect r;
-  float h = DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP;
-  r.w = DM_W; r.h = h;
+  float k = dmEscala();
+  float h = (DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP) * k;
+  r.w = DM_W * k; r.h = h;
   r.x = anc.x;
   if (r.x + r.w > NV_TELA_W - DM_BORDA) r.x = NV_TELA_W - DM_BORDA - r.w;
   // ABAIXO do circular, como um menu que desce do botao; perto do pe da tela
@@ -132,6 +143,10 @@ void detmais_desenhar(GfxRect anc, float a) {
   pc = anim_clamp((p - 0.45f) / 0.55f, 0.0f, 1.0f) * a;
   if (pc <= 0.002f) return;
   gfx_recorte(r.x, r.y, r.w, r.h);
+  { float k = dmEscala();
+    float escAnt = gfx_escala(); gfx_escala_sair(escAnt * k);
+    // Dentro da escala as medidas sao as de 100%; a posicao volta dividida.
+    fim.x /= k; fim.y /= k; fim.w /= k; fim.h /= k;
   for (i = 0; i < n; i++) {
     GfxRect l = { fim.x + DM_PAD, fim.y + DM_PAD + (float)i * (DM_LINHA + DM_GAP),
                   fim.w - DM_PAD * 2.0f, DM_LINHA };
@@ -145,5 +160,6 @@ void detmais_desenhar(GfxRect anc, float a) {
     txt_desenhar_alpha(t, l.x + 20.0f + DM_ICONE + 18.0f, l.y + (l.h - t.h) * 0.5f, lum * pc);
     if (aberto && p > 0.85f) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);
   }
+    gfx_escala_sair(escAnt); }
   gfx_sem_recorte();
 }

@@ -570,6 +570,13 @@ static const char *trailerUrlDaFonte(int qual) {
 }
 #endif
 static int temporada = 0;            // temporada ESCOLHIDA (nao a focada)
+// KALIDORA (lista 2, B8/R3): temporada com mais de FAIXA_N episodios vira
+// varias abas de FAIXA_N em FAIXA_N ("T1 · 1–100", "T1 · 101–200"...). A
+// fileira de episodios mostra so a faixa escolhida: Bleach T1 (366) parava no
+// E240 porque a fileira tem N_ITENS colunas, e 100 por vez nao pesa na TV.
+#define FAIXA_N 100
+static int faixa = 0;                // faixa escolhida dentro da temporada
+static int faixaFixa = 0;            // irParaTemporada nao recalcula a faixa
 // Repouso do foco sobre a fileira de temporadas, para trocar de temporada ao
 // PARAR numa pilula em vez de a cada pilula por que se passa.
 // Episodio para o qual a aba de temporada APONTA. A rolagem da fileira de
@@ -736,6 +743,9 @@ static float alturaCabComentarios(void);
 static int temporadaEm(int c);
 static int colTemp(int pos);   // coluna da fileira de temporadas (0 = shuffle)
 static int posTemp(int c);
+static int epsDaTemporada(int c);
+static int nFaixasDe(int k);
+static void mirarEp(int t, int e);
 static int epAbsoluto(int c);
 static int epVisiveis(void);
 static int epNaoExibido(const CatEp *ep);
@@ -889,15 +899,109 @@ static const char *cabecalhoDe(int r) {
 //
 // COLUNA E RELATIVA, cat_episodio() e ABSOLUTO. Todo mundo que le a fileira
 // passa por epAbsoluto(); quem conta, por epVisiveis().
-static int epAbsoluto(int c) {
+// Episodios por temporada, guardados: a fileira de abas pergunta isso varias
+// vezes por quadro e a lista pode ter 2400 episodios.
+static int epsTempCache(int k) {
+  static const CatItem *cCi;
+  static int cIdx = -1, cN = -1, cNT = -1, cEps[CAT_TEMP_MAX];
+  const CatItem *ci = cat_item(idx);
+  int n = cat_n_episodios(idx), nt = ci ? ci->nTemporadas : 0, j;
+  if (k < 0 || k >= CAT_TEMP_MAX) return epsDaTemporada(k);
+  if (cIdx != idx || cCi != ci || cN != n || cNT != nt) {
+    for (j = 0; j < CAT_TEMP_MAX; j++) cEps[j] = -1;
+    cIdx = idx; cCi = ci; cN = n; cNT = nt;
+  }
+  if (cEps[k] < 0) cEps[k] = epsDaTemporada(k);
+  return cEps[k];
+}
+static int nFaixasDe(int k) {
+  int q = epsTempCache(k);
+  return q > FAIXA_N ? (q + FAIXA_N - 1) / FAIXA_N : 1;
+}
+// Abas = temporadas, com as longas abertas em faixas.
+static int nAbasTemp(void) {
+  const CatItem *ci = cat_item(idx);
+  int k, t = 0;
+  if (!ci) return 0;
+  for (k = 0; k < ci->nTemporadas; k++) t += nFaixasDe(k);
+  return t;
+}
+static void abaPara(int aba, int *k, int *f) {
+  const CatItem *ci = cat_item(idx);
+  int j, nf;
+  *k = 0; *f = 0;
+  if (!ci) return;
+  for (j = 0; j < ci->nTemporadas; j++) {
+    nf = nFaixasDe(j);
+    if (aba < nf) { *k = j; *f = aba < 0 ? 0 : aba; return; }
+    aba -= nf;
+  }
+  if (ci->nTemporadas > 0) { *k = ci->nTemporadas - 1; *f = nFaixasDe(*k) - 1; }
+}
+static int abaDe(int k, int f) {
+  int j, t = 0;
+  for (j = 0; j < k; j++) t += nFaixasDe(j);
+  if (f < 0) f = 0;
+  if (f >= nFaixasDe(k)) f = nFaixasDe(k) - 1;
+  return t + f;
+}
+// Escolher uma aba = escolher temporada E faixa (o irParaTemporada seguinte
+// mantem a faixa em vez de procurar a do proximo episodio).
+static void abaEscolher(int aba) {
+  abaPara(aba, &temporada, &faixa);
+  faixaFixa = 1;
+}
+// Posicao (0..q-1) do episodio t/e dentro da temporada escolhida, ou -1.
+static int posNaTemporada(int t, int e) {
   int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, j = 0;
+  if (alvo != t) return -1;
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || ep->temporada != alvo) continue;
+    if (ep->episodio == e) return j;
+    j++;
+  }
+  return -1;
+}
+// Leva a faixa ate o episodio t/e (da temporada ja escolhida).
+static void mirarEp(int t, int e) {
+  int p = posNaTemporada(t, e);
+  faixa = (p >= 0 && epsTempCache(temporada) > FAIXA_N) ? p / FAIXA_N : 0;
+  foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(temporada);
+}
+// Faixa de entrada numa temporada: a do proximo episodio, senao a do seguinte
+// ao ultimo visto, senao a primeira.
+static int faixaInicial(void) {
+  const CatItem *ci = cat_item(idx);
+  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, j = 0, ult = -1, t, e, q;
+  q = epsTempCache(temporada);
+  if (!ci || q <= FAIXA_N) return 0;
+  if (episodioPadrao(&t, &e, NULL) && t == alvo) {
+    int p = posNaTemporada(t, e);
+    if (p >= 0) return p / FAIXA_N;
+  }
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || ep->temporada != alvo) continue;
+    if (epFoiVisto(ci->imdb, ep->temporada, ep->episodio)) ult = j;
+    j++;
+  }
+  return ult >= 0 && ult + 1 < q ? (ult + 1) / FAIXA_N : 0;
+}
+
+static int epAbsoluto(int c) {
+  int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, j = 0, base = 0;
   if (c < 0) return -1;
   // Sem lista de temporadas nao ha filtro possivel: a fileira e a lista crua.
   { const CatItem *ci = cat_item(idx);
     if (!ci || ci->nTemporadas < 1) return c < n ? c : -1; }
+  if (epsTempCache(temporada) > FAIXA_N) {
+    if (c >= FAIXA_N) return -1;
+    base = faixa * FAIXA_N;
+  }
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
-    if (e && e->temporada == alvo && j++ == c) return i;
+    if (e && e->temporada == alvo && j++ == base + c) return i;
   }
   return -1;
 }
@@ -922,6 +1026,11 @@ static int epVisiveis(void) {
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
     if (e && e->temporada == alvo) q++;
+  }
+  if (q > FAIXA_N) {
+    q -= faixa * FAIXA_N;
+    if (q > FAIXA_N) q = FAIXA_N;
+    if (q < 0) q = 0;
   }
   return q;
 }
@@ -951,7 +1060,11 @@ static int colunaInicialTemporada(void) {
 static void irParaTemporada(int c, int moverFoco) {
   int col;
   (void)c;
+  if (!faixaFixa) faixa = faixaInicial();
+  faixaFixa = 0;
+  if (faixa >= nFaixasDe(temporada)) faixa = 0;
   col = colunaInicialTemporada();
+  foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(temporada);
   epAncora = col;
   foco.colunaLembrada[SEC_EPISODIOS] = col;
   if (moverFoco && epVisiveis() > 0) { foco.fileira = SEC_EPISODIOS; foco.coluna = col; }
@@ -1018,6 +1131,7 @@ static void tocarAleatorio(void) {
   temporada = k;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   irParaTemporada(k, 0);
+  mirarEp(t, e);
   q = epVisiveis();
   for (c = 0; c < q; c++) {
     const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
@@ -1037,9 +1151,18 @@ static void tocarAleatorio(void) {
 static int detail_ep_borda(int dir) {
   const CatItem *ci = cat_item(idx);
   int nt = ci && ci->nTemporadas > 0 ? ci->nTemporadas : 1, nova = temporada + dir, q, col;
-  if (nova < 0 || nova >= nt) return 0;
+  int novaFaixa = faixa + dir;
   if (dir > 0 ? foco.coluna < foco.nColunas[SEC_EPISODIOS] - 1 : foco.coluna > 0) return 0;
-  temporada = nova;
+  if (novaFaixa >= 0 && novaFaixa < nFaixasDe(temporada)) {
+    // Mesma temporada, proxima faixa (Bleach: E100 -> E101).
+    faixa = novaFaixa;
+    faixaFixa = 1;
+  } else {
+    if (nova < 0 || nova >= nt) return 0;
+    temporada = nova;
+    faixa = dir > 0 ? 0 : nFaixasDe(nova) - 1;
+    faixaFixa = 1;
+  }
   irParaTemporada(temporada, 0);
   q = epVisiveis();
   col = dir > 0 || q < 1 ? 0 : q - 1;
@@ -1717,6 +1840,8 @@ static void abrirInterno(const HomeItem *it) {
   // titulo — sem depender do /shows/<id>/progress/watched, que ainda nao
   // respondeu neste instante.
   temporada = 0;
+  faixa = 0;
+  faixaFixa = 0;
   epAncora = 0;
   epEscolhido = 0;
   comentEp = 0;  // Every title opens on show comments, never a previous episode.
@@ -1735,7 +1860,10 @@ static void abrirInterno(const HomeItem *it) {
         if (ep->episodio == e) { achouCol = col; break; }
         col++;
       }
-      if (achouCol >= 0) epAncora = achouCol;
+      if (achouCol >= 0) {
+        faixa = epsTempCache(temporada) > FAIXA_N ? achouCol / FAIXA_N : 0;
+        epAncora = achouCol - faixa * FAIXA_N;
+      }
     } }
   int cols[N_SECOES]; for (int i = 0; i < N_SECOES; i++) cols[i] = secaoColunas(i);
   focus_iniciar(&foco, N_SECOES, cols);
@@ -2152,6 +2280,7 @@ static void sincronizarEpisodioPadrao(void) {
   for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == t) break;
   if (k >= ci->nTemporadas) return;
   temporada = k;
+  mirarEp(t, e);
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   for (c = 0; c < epVisiveis(); c++) {
     const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
@@ -2201,6 +2330,7 @@ static void comentariosEscolher(void) {
       if (ci->temporadas[k] == comEpT) {
         temporada = k;
         irParaTemporada(k, 0);
+        mirarEp(comEpT, comEpE);
         foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
         n = foco.nColunas[SEC_EPISODIOS] = epVisiveis();
         for (c = 0; c < n; c++) {
@@ -2450,14 +2580,15 @@ static float alturaSecao(int r) {
 static int nTemps(void) {
   const CatItem *ci = cat_item(idx);
   if (!ehSerie() || !ci || ci->nTemporadas <= 0) return 0;
-  return ci->nTemporadas < N_ITENS - 1 ? ci->nTemporadas : N_ITENS - 1;
+  { int t = nAbasTemp(); return t < N_ITENS - 1 ? t : N_ITENS - 1; }
 }
 // O botao de episodio aleatorio e a PRIMEIRA coluna da fileira, antes da
 // Temporada 1 (dono, #205): no fim de uma serie de muitas temporadas ele caia
 // fora da tela. Daqui para baixo a coluna 0 e dele e as abas comecam na 1.
 static int ehShuffle(int c) { int n = nTemps(); return n > 0 && c == 0; }
 // Coluna da fileira que carrega a temporada na posicao `pos`, e a volta.
-static int colTemp(int pos) { return pos + 1; }
+// KALIDORA (R3): `pos` e a TEMPORADA; a coluna e a da aba da faixa atual.
+static int colTemp(int pos) { return abaDe(pos, pos == temporada ? faixa : 0) + 1; }
 static int posTemp(int c)   { return c - 1; }
 
 static int secaoN(int r) {
@@ -3292,13 +3423,13 @@ static void detail_evento_(const SDL_Event *e) {
       // temporada inteira nao pode sair por engano num OK comum. A aba
       // segurada passa a ser a escolhida, para os checks que mudarem estarem
       // na lista que aparece por tras.
-      temporada = posTemp(foco.coluna);
+      abaEscolher(posTemp(foco.coluna));
       irParaTemporada(temporada, 0);
-      episodios_menu_temporada(idx, temporadaEm(posTemp(foco.coluna)));
+      episodios_menu_temporada(idx, temporadaEm(temporada));
     } else if (foco.fileira == SEC_TEMPORADAS) {
       // Trocar de aba BUSCA a temporada. Antes so mudava o realce e a lista
       // continuava a mesma, o que fazia a aba parecer quebrada.
-      temporada = posTemp(foco.coluna);
+      abaEscolher(posTemp(foco.coluna));
       irParaTemporada(temporada, 1);
     } else if (foco.fileira == SEC_ELENCO && abaIdDe(abaInfo) == ABA_ELENCO) {
       // OK num rosto abre a FILMOGRAFIA da pessoa. E o `openCastDetail` do web
@@ -3998,8 +4129,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // mostra. Esperar meio segundo para trocar uma VISTA e a propria "demora ao
   // trocar de temporada" que o repouso tentava evitar.
   if (nivel >= 1 && foco.fileira == SEC_TEMPORADAS) {
-    if (!ehShuffle(foco.coluna) && posTemp(foco.coluna) != temporada) {
-      temporada = posTemp(foco.coluna);
+    if (!ehShuffle(foco.coluna) && posTemp(foco.coluna) != abaDe(temporada, faixa)) {
+      abaEscolher(posTemp(foco.coluna));
       irParaTemporada(temporada, 0);
     }
   } else if (foco.fileira == SEC_EPISODIOS) {
@@ -4397,6 +4528,15 @@ static int minutosDe(const char *s) {
   return total;
 }
 
+// KALIDORA (lista 2, A19): o roxo da nota (botao de estrela e etiqueta).
+#define NOTA_ROXO_R 0.42f
+#define NOTA_ROXO_G 0.36f
+#define NOTA_ROXO_B 0.93f
+// KALIDORA (lista 2, B9): ate onde a linha de generos/notas pode ir.
+#define limiteLinhaMeta() (detalheRetrato() ? NV_DETW2_X + larguraTextoHero() : NV_TELA_W - 120.0f)
+// KALIDORA (lista 2, A14): o rotulo do Proximo/Reproduzir acompanha o botao
+// que cresceu no A8: 28/700 no lugar de 25/600.
+#define TXT_DET_PRIMARIO TXT_G28B
 static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, float a) {
   // FOCO E TAMANHO, NAO ANEL.
   //
@@ -4432,6 +4572,8 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
     if (focado) { float fr, fg, fb; ic = focoAcento(&fr, &fg, &fb);
                   luzFoco(r, a);
                   gfx_cor(r, NV_RAIO_PILL, fr, fg, fb, a); }
+    else if (icone == ACAO_NOTA && cat_item(idx) && reacao_nota(cat_item(idx)->imdb) > 0) {
+      ic = 1.0f; gfx_cor(r, NV_RAIO_PILL, NOTA_ROXO_R, NOTA_ROXO_G, NOTA_ROXO_B, a); }
     else { ic = 1.0f; gfx_cor(r, NV_RAIO_PILL, 0.14f, 0.15f, 0.17f, a); }
     // Os tres glifos do web: biblioteca (+), assistido (olho) e trailer
     // (placa do YouTube). Sao SVG la e nao existem na familia embarcada, entao
@@ -4505,6 +4647,8 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
     } else {
     if (focado) { tinta = focoAcento(&fr, &fg, &fb); luzFoco(r, a); }
     gfx_cor(r, NV_RAIO_PILL, fr, fg, fb, a); }
+    // KALIDORA (A14): sobre a pilula clara a tinta fica quase preta, nao cinza.
+    if (focado && tinta < 0.5f) tinta = 0.06f;
     tintaBotao = tinta; }
 
   // Triangulo 28x30 e vao de 21 ate a tinta do rotulo, medidos no aparelho
@@ -4519,9 +4663,9 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
     float iw = NV_DETW2_BTN_ICONE_W * s, ih = NV_DETW2_BTN_ICONE_H * s;
     int c = (int)(tintaBotao * 255.0f + 0.5f);
     TxtLinha l = detalheRetrato() ?
-      txt_linha_corta(TXT_DET_BOTAO, rot, c, c, c, 255,
+      txt_linha_corta(TXT_DET_PRIMARIO, rot, c, c, c, 255,
                       r.w - NV_DETW2_BTN_PADX * 2 - iw - NV_DETW2_BTN_GAPI * s) :
-      txt_linha(TXT_DET_BOTAO, rot, c, c, c, 255);
+      txt_linha(TXT_DET_PRIMARIO, rot, c, c, c, 255);
     float tw = primarioPct >= 0 ? NV_DETW2_TRILHO_W * s + NV_DETW2_BTN_GAPI * s : 0.0f;
     float grupo = iw + NV_DETW2_BTN_GAPI * s + tw + l.w;
     float x = r.x + (r.w - grupo) * 0.5f;
@@ -4563,7 +4707,7 @@ static void desenhaSecundario(GfxRect r, const char *rot, int focado, float a) {
 // 319 contra os 321 lidos na captura. Um rotulo maior cresce a pilula em vez de
 // estourar por baixo do texto.
 static float larguraPrimario(const char *rot) {
-  TxtLinha l = txt_linha(TXT_DET_BOTAO, rot, 0, 0, 0, 255);
+  TxtLinha l = txt_linha(TXT_DET_PRIMARIO, rot, 0, 0, 0, 255);
   float w = NV_DETW2_BTN_PADX * 2 + NV_DETW2_BTN_ICONE_W + NV_DETW2_BTN_GAPI + l.w;
   if (primarioPct >= 0) w += NV_DETW2_TRILHO_W + NV_DETW2_BTN_GAPI;
   return detalheRetrato() ? fminf(w, (larguraTextoHero() - NV_DETW2_BTN_GAP) * .5f) : w;
@@ -5419,10 +5563,15 @@ static void heroWeb(float a, float desloc) {
     // Rotten Tomatoes 87%; Metacritic num quadrado colorido). De fabrica sao as
     // mesmas de sempre: IMDb, Rotten Tomatoes, Trakt. Quando a linha nao cabe
     // saem primeiro as menos importantes (notasfontes.c) — nunca estoura.
+    // KALIDORA (lista 2, B9): a nota do IMDb sumia em series de tres generos
+    // e periodo longo (Power Rangers, Bleach): a linha reservava 205 px para
+    // o "Sua nota —" e o planejador tirava as notas por falta de lugar. Agora
+    // so se reserva a etiqueta quando ha nota, e a linha vai ate a borda.
     { NotasPlano plano;
       float pontoW = NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D;
+      float reservaNota = reacao_nota(cat_item(idx)->imdb) > 0 ? 250.0f : 0.0f;
       notasui_planejar(&plano, notasDados()->cru,
-                       NV_DETW2_X + larguraTextoHero() - x - 205,
+                       limiteLinhaMeta() - x - reservaNota,
                        algo ? pontoW : 0.0f, NULL);
       if (plano.n > 0) {
         if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
@@ -5455,7 +5604,7 @@ static void heroWeb(float a, float desloc) {
                  p100, vis, exib);
         { TxtLinha lp = txt_linha(TXT_DET_SIN, pct, 179, 179, 179, 255);
           if (x + NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D + lp.w
-              <= NV_DETW2_X + larguraTextoHero()) {
+              + (reacao_nota(cat_item(idx)->imdb) > 0 ? 250.0f : 0.0f) <= limiteLinhaMeta()) {
             desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
             x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D;
             txt_desenhar_alpha(lp, x, yc - lp.h * 0.5f, a);
@@ -5464,16 +5613,23 @@ static void heroWeb(float a, float desloc) {
       }
     }
     // KALIDORA (06/12): "Sua nota" depois do "% assistido" (antes um cobria o outro).
-    { char mine[96], value[24];
-      int n = reacao_nota(cat_item(idx)->imdb);
-      if (n) { snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value); }
-      else snprintf(value, sizeof value, "—");
-      snprintf(mine, sizeof mine, "%s  %s", i18n("Sua nota"), value);
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      x += 24;
-      gfx_icone((GfxRect){x, yc - 10, 20, 20}, "pl_star", ar, ag, ab, a);
-      x += 28.0f + plrui_kicker(mine, x + 28, yc - 9, 208, 195, 181, a);   // KALIDORA: o "% assistido" vinha por cima
+    // KALIDORA (lista 2, A19): antes de avaliar, nada; depois, a etiqueta
+    // roxa "★ Sua nota 5,0" no corpo da linha, no fim dela.
+    { int n = reacao_nota(cat_item(idx)->imdb);
+      if (n > 0) {
+        char mine[64], value[24];
+        snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value);
+        snprintf(mine, sizeof mine, "%s %s", i18n("Sua nota"), value);
+        TxtLinha ln = txt_linha(TXT_DET_META_FORTE, mine, 255, 255, 255, 255);
+        float ic = 24.0f, padx = 16.0f, h = ln.h + 10.0f;
+        float w = padx + ic + 8.0f + ln.w + padx;
+        x += 20.0f;
+        gfx_cor((GfxRect){ x, yc - h * 0.5f, w, h }, h * 0.5f,
+                NOTA_ROXO_R, NOTA_ROXO_G, NOTA_ROXO_B, a);
+        gfx_icone((GfxRect){ x + padx, yc - ic * 0.5f, ic, ic }, "pl_star-f", 1, 1, 1, a);
+        txt_desenhar_alpha(ln, x + padx + ic + 8.0f, yc - ln.h * 0.5f, a);
+        x += w;
+      }
     }
   }
 
@@ -5494,8 +5650,25 @@ static int temporadaEm(int c) {
     return (c >= 0 && c < ci->nTemporadas) ? ci->temporadas[c] : ci->temporadas[0];
   return c + 1;
 }
-static void rotuloTemporada(int c, char *dst, size_t n) {
-  int s = temporadaEm(c);
+static void rotuloTemporada(int aba, char *dst, size_t n) {
+  int c, f, s;
+  abaPara(aba, &c, &f);
+  s = temporadaEm(c);
+  if (nFaixasDe(c) > 1) {
+    // "T1 · 1–100": numeros REAIS do primeiro e do ultimo episodio da faixa.
+    int alvo = s, ne = cat_n_episodios(idx), i, j = 0, ini = f * FAIXA_N, fim = ini + FAIXA_N - 1;
+    int e0 = ini + 1, e1 = fim + 1;
+    for (i = 0; i < ne; i++) {
+      const CatEp *ep = cat_episodio(idx, i);
+      if (!ep || ep->temporada != alvo) continue;
+      if (j == ini) e0 = ep->episodio;
+      if (j <= fim) e1 = ep->episodio;
+      j++;
+    }
+    if (s == 0) snprintf(dst, n, i18n("Especiais · %d\xe2\x80\x93%d"), e0, e1);
+    else snprintf(dst, n, i18n("T%d · %d\xe2\x80\x93%d"), s, e0, e1);
+    return;
+  }
   if (s == 0) snprintf(dst, n, "%s", i18n("Especiais"));
   else snprintf(dst, n, i18n("Temporada %d"), s);
 }
@@ -5511,7 +5684,7 @@ static int epsDaTemporada(int c) {
 // Item do SEGMENTADO (.sg do mockup): 19/600 com 20 de cada lado e a
 // contagem de episodios em 16 depois de 9 px.
 static float larguraTemporada(int c) {
-  char rot[32]; rotuloTemporada(c, rot, sizeof rot);
+  char rot[48]; rotuloTemporada(c, rot, sizeof rot);
   TxtLinha l = txt_linha(TXT_CALLOUT, rot, 255, 255, 255, 255);
   return l.w + NV_DETP_TEMP_PADX * 2;
 }
@@ -5665,8 +5838,8 @@ static void desenhaShuffle(GfxRect r, float f, float a) {
 // 14% / #34363E, texto branco) e FOCADA (pilula cheia no acento com a luz,
 // tinta de contraste). A contagem de episodios vai ao lado, em 16 a 35%.
 static void desenhaTemporada(GfxRect r, int c, float f, float a) {
-  char rot[32]; rotuloTemporada(c, rot, sizeof rot);
-  int sel = (c == temporada);
+  char rot[48]; rotuloTemporada(c, rot, sizeof rot);
+  int sel = (c == abaDe(temporada, faixa));
   float raio = NV_RAIO_PILL;
   // TODA temporada e um CHIP, escolhida ou nao. Antes so a escolhida tinha
   // container e as outras eram texto solto sobre o fundo — nao liam como um

@@ -104,12 +104,15 @@ static char   proxNome[120];
 static int temProximo(void) { return serie && proxT >= 0 && proxE > 0; }
 // KALIDORA (07/12, proposta A): cartao da serie maior e mais legivel.
 // A14 (08/12): um pouco menor que a proposta A (1400x372), a pedido do dono.
-#define PP_S_W 1240.0f
-#define PP_S_H 330.0f
+// KALIDORA (lista 2, A17): cartao COMPACTO no canto inferior direito.
+// Miniatura menor, temporada/episodio, nome, data, contagem e botoes; sem a
+// sinopse. Era 1240x330 com miniatura 480x270 no lado esquerdo.
+#define PP_S_W 960.0f
+#define PP_S_H 244.0f
 #define PP_S_BASE 108.0f   // da base da tela ate a base do cartao
-#define PP_S_PAD 30.0f
-#define PP_S_TW 480.0f
-#define PP_S_TH 270.0f
+#define PP_S_PAD 24.0f
+#define PP_S_TW 336.0f
+#define PP_S_TH 189.0f
 static int temPedidoEpisodio(void) { return pedT >= 0 && pedE > 0; }
 static char   preEpisodio[64], preAlvo[64];
 static int    preTentou;
@@ -735,40 +738,42 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     int resta = fecharEm > agora ? (int)((fecharEm - agora + 999) / 1000) : 0;
     char cab[64], num[64], dur[32], serieLinha[220], chEp[64];
     const char *nomeEp;
-    if (ilha.x + ilha.w > NV_TELA_W - 40.0f) ilha.x = (NV_TELA_W - ilha.w) * 0.5f;
+    // A17: ancorado a direita; se os dois botoes nao couberem, cresce para a esquerda.
+    { float wb0 = fmaxf(plrui_botao_largura("Assistir agora", "pl_play-f"),
+                        plrui_botao_largura("Ficar nos créditos", NULL));
+      float precisa = PP_S_PAD + PP_S_TW + 24.0f + wb0 * 2.0f + 16.0f + PP_S_PAD;
+      if (precisa > ilha.w) ilha.w = fminf(precisa, NV_TELA_W - 2.0f * x); }
+    ilha.x = NV_TELA_W - NV_ILHA_MARGEM_D - ilha.w;
     for (i = 0; i < n; i++) {
       const CatEp *e = cat_episodio(idx, i);
       if (e && e->temporada == proxT && e->episodio == proxE) { px = e; break; }
     }
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 620.0f, NV_TELA_W, 620.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.66f * a);
-    plrui_material_video(ilha, 36.0f, a);
-    tr = (GfxRect){ ilha.x + PP_S_PAD, ilha.y + PP_S_PAD, PP_S_TW, PP_S_TH };
+    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 440.0f, NV_TELA_W, 440.0f }, 0, GFX_VEU_BAIXO,
+             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.55f * a);
+    plrui_material_video(ilha, 32.0f, a);
+    tr = (GfxRect){ ilha.x + PP_S_PAD, ilha.y + (ilha.h - PP_S_TH) * 0.5f, PP_S_TW, PP_S_TH };
     { const char *arte = (px && px->thumb[0]) ? px->thumb : (ci ? ci->backdrop : "");
       GLuint tx0 = arte[0] ? tex_obter_larg(arte, tr.w) : 0;
-      gfx_cor(tr, 22.0f / tr.h, 0.102f, 0.106f, 0.125f, a);
+      gfx_cor(tr, 18.0f / tr.h, 0.102f, 0.106f, 0.125f, a);
       if (tx0 && posplay_desfocar_thumb(idx, proxT, proxE))
         tx0 = gfx_desfocado(tx0, arte);
       if (tx0) {
         gfx_tex_aspect_atual = tex_aspecto(arte);
-        gfx_rect(tr, tx0, GFX_CARD, 0, 0, 0, 22.0f / tr.h, 0, 0, 0, a);
+        gfx_card_forcar_cover_atual = 2.0f;   // KALIDORA (A22): laterais borradas, sem faixa cinza
+        gfx_rect(tr, tx0, GFX_CARD, 0, 0, 0, 18.0f / tr.h, 0, 0, 0, a);
+        gfx_card_forcar_cover_atual = 0.0f;
         gfx_tex_aspect_atual = 0.0f;
       } }
     dur[0] = 0;
     if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
     snprintf(num, sizeof num, i18n("T%dE%d"), proxT, proxE);
-    { TxtLinha l = txt_linha(TXT_ILHA_SUB_L, num, 243, 242, 239, 255);
-      GfxRect chip = { tr.x + 16.0f, tr.y + tr.h - 16.0f - 38.0f, (float)l.w + 28.0f, 38.0f };
-      if (ajustes_vidro()) gfx_vidro_chip(chip, 0.5f, 0.80f, a);
-      else gfx_cor(chip, 0.5f, 0.082f, 0.086f, 0.102f, a);
-      txt_desenhar_alpha(l, chip.x + 14.0f, chip.y + (38.0f - (float)l.h) * 0.5f, a); }
-    { float tx = tr.x + tr.w + 32.0f, tw = ilha.x + ilha.w - PP_S_PAD - tx, ty = ilha.y + PP_S_PAD;
+    { float tx = tr.x + tr.w + 24.0f, tw = ilha.x + ilha.w - PP_S_PAD - tx, ty = ilha.y + PP_S_PAD;
       if (aguardaCena) snprintf(cab, sizeof cab, "%s", i18n("Cena pós-créditos"));
       else if (resta > 0) snprintf(cab, sizeof cab, i18n("A seguir em %d s"), resta);
       else snprintf(cab, sizeof cab, "%s", i18n("A seguir"));
       anelContagem(tx + 13.0f, ty + 13.0f, resta > 0 ? (float)resta / (float)ajustes_proximo_contagem() : 1.0f, a);
       plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.88f);
-      ty += 26.0f + 12.0f;
+      ty += 26.0f + 8.0f;
       { char tmpT[32], tmpE[32];
         snprintf(tmpT, sizeof tmpT, i18n("Temporada %d"), proxT);
         snprintf(tmpE, sizeof tmpE, i18n("Episódio %d"), proxE);
@@ -779,21 +784,14 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       if (ci) { CatItem cp = *ci; cp.temporada = proxT; cp.episodio = proxE; desc_chave_ep(&cp, chEp, sizeof chEp); }
       nomeEp = chEp[0] ? desc_nome_ep(chEp) : "";
       if (!nomeEp[0] || desc_nome_episodio_generico(nomeEp, proxE)) nomeEp = (px && px->nome[0]) ? px->nome : num;
-      { TxtLinha t = txt_linha_corta(TXT_V2_36B, nomeEp, 243, 242, 239, 255, tw);
-        txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 4.0f; }
+      { TxtLinha t = txt_linha_corta(TXT_G28B, nomeEp, 243, 242, 239, 255, tw);
+        txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 2.0f; }
       if (px && (px->data[0] || dur[0])) {
         char est[96];
         snprintf(est, sizeof est, "%s%s%s", px->data, px->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
         { TxtLinha l = txt_linha_corta(TXT_ILHA_SUB_L, est, 243, 242, 239, 190, tw);
           txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 8.0f; } }
-      { const char *sin = chEp[0] ? desc_sinopse_ep(chEp) : "";
-        if (!sin[0] && px) sin = px->sinopse;
-        // Quantas linhas de sinopse CABEM acima dos botoes (no maximo 2):
-        // com o cartao menor, um titulo alto nao pode empurrar texto sobre eles.
-        { float livre = ilha.y + ilha.h - PP_S_PAD - 60.0f - 10.0f - ty;
-          int nl = livre >= 58.0f ? 2 : livre >= 29.0f ? 1 : 0;
-          if (sin && sin[0] && nl > 0)
-            sinopse_bloco_corta(TXT_ILHA_SUB_L, sin, 243, 242, 239, tx, ty, tw, 29.0f, a * 0.86f, nl); } }
+      // A17: sem sinopse no cartao compacto.
       { float by = ilha.y + ilha.h - PP_S_PAD - 60.0f;
         if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
           float wb = fmaxf(plrui_botao_largura("Continuar assistindo", "pl_play-f"),

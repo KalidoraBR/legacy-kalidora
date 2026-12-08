@@ -6443,6 +6443,19 @@ void player_morph_de(GfxRect logo, GfxRect play) {
 // uma passada; a nitida so enquanto recua (~1 s). O preto so com o furo aberto
 // (sem furo o preto opaco de baixo ja esta la). Logo, anel e linha sao
 // retangulos pequenos.
+// KALIDORA (lista 2, A20): logo 35% maior, o conjunto logo + episodio no
+// meio da tela, e a varredura de luz de 2 s (de -20% a 130% da largura; acima
+// de 110% fica tudo aceso um instante).
+#define A20_LOGO 1.35f
+static float a20Base;
+static float a20Topo(float lh) {
+  float grupo = lh + 22.0f + 44.0f;
+  return (NV_TELA_H - grupo) * 0.5f - 10.0f;
+}
+static float a20Varredura(float t) {
+  float q = fmodf(t, 2.0f) / 2.0f * 1.5f - 0.2f;
+  return q > 1.1f ? 1.0f : q < 0.0f ? 0.0f : q;
+}
 static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   float v = cine.veu, f = cine.foco, t = (float)(agora - cine.desde) / 1000.0f;
@@ -6489,6 +6502,14 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     }
     if (ts) gfx_rect(alvo, ts, GFX_CARD, 0, 0, 0, 0.0f, 0, 0, 0, v);
     gfx_tex_aspect_atual = 0.0f;
+    if (!canto) {
+      // KALIDORA (lista 2, A20): o poster continua no fundo, um pouco
+      // escurecido por igual (a claridade da simulacao, ~50%), para o logo e o
+      // nome do episodio lerem no meio da tela sem apagar a arte.
+      gfx_cor(tela, 0.0f, 0, 0, 0, 0.42f * v * (morph ? k : entra));
+      gfx_rect((GfxRect){ 0, NV_TELA_H * 0.5f, NV_TELA_W, NV_TELA_H * 0.5f }, 0, GFX_VEU_BAIXO,
+               0, 0, 0, 0.0f, 0, 0, 0, 0.35f * v * (morph ? k : entra));
+    } else
     gfx_rect((GfxRect){ 0, NV_TELA_H * 0.5f, NV_TELA_W, NV_TELA_H * 0.5f }, 0, GFX_VEU_BAIXO,
              0, 0, 0, 0.0f, 0, 0, 0, 0.85f * v * (morph ? k : entra));
   } else {
@@ -6510,26 +6531,58 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     float ar = tex_aspecto(marca), lw = 0.0f, lh = 0.0f;
     GfxRect r;
     if (ar <= 0.0f) ar = 560.0f / 172.0f;
-    logo_caixa(c ? c->imdb : NULL, LOGO_TELA_TITULO, ar, 560.0f * sc, 172.0f * sc, &lw, &lh);
+    logo_caixa(c ? c->imdb : NULL, LOGO_TELA_TITULO, ar, 560.0f * sc * (canto ? 1.0f : A20_LOGO),
+               172.0f * sc * (canto ? 1.0f : A20_LOGO), &lw, &lh);
     if (lw > NV_TELA_W * 0.8f) { lw = NV_TELA_W * 0.8f; lh = lw / ar; }
-    r = (GfxRect){ canto ? lx : cx - lw * 0.5f, anel.y - gap - lh, lw, lh };
+    r = (GfxRect){ canto ? lx : cx - lw * 0.5f, canto ? anel.y - gap - lh : a20Topo(lh), lw, lh };
     if (morph && l0.w > 0.0f) {
       r.x = l0.x + (r.x - l0.x) * k; r.y = l0.y + (r.y - l0.y) * k;
       r.w = l0.w + (r.w - l0.w) * k; r.h = l0.h + (r.h - l0.h) * k;
     }
     topo = r.y;
+    if (!canto && !(morph && tm < 1.0f) && !reduz) {
+      // A20: o proprio logo acende da esquerda para a direita, em repeticao,
+      // sem dizer porcentagem: base a 35% e a parte "acesa" por cima.
+      int sh = tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO;
+      float q = a20Varredura(t), xq = r.x + r.w * q;
+      gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, 0.35f * v * entra);
+      if (xq > r.x) {
+        gfx_recorte(r.x, r.y - 2.0f, (xq - 24.0f) - r.x > 0.0f ? (xq - 24.0f) - r.x : 0.0f, r.h + 4.0f);
+        gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, 0.65f * v * entra);
+        gfx_sem_recorte();
+        gfx_recorte(r.x, r.y - 2.0f, xq - r.x, r.h + 4.0f);
+        gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, 0.35f * v * entra);
+        gfx_sem_recorte();
+      }
+    } else
     gfx_rect(r, lg, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .96f, .96f, .97f,
              v * entra);
+    a20Base = r.y + r.h;
   } else {
     TxtLinha l = txt_linha_corta(TXT_TITULO2, c ? c->titulo : "", 255, 255, 255, 255, 1400.0f);
-    topo = anel.y - gap - l.h;
+    topo = canto ? anel.y - gap - l.h : a20Topo((float)l.h);
+    if (!canto && !reduz) {
+      // A20 sem logo: o nome do titulo com o mesmo efeito.
+      float x0 = cx - l.w * 0.5f, xq = x0 + l.w * a20Varredura(t);
+      txt_desenhar_alpha(l, x0, topo, 0.35f * v * entra);
+      if (xq > x0) {
+        gfx_recorte(x0, topo - 4.0f, (xq - 24.0f) - x0 > 0.0f ? (xq - 24.0f) - x0 : 0.0f, l.h + 8.0f);
+        txt_desenhar_alpha(l, x0, topo, 0.65f * v * entra);
+        gfx_sem_recorte();
+        gfx_recorte(x0, topo - 4.0f, xq - x0, l.h + 8.0f);
+        txt_desenhar_alpha(l, x0, topo, 0.35f * v * entra);
+        gfx_sem_recorte();
+      }
+    } else
     txt_desenhar_alpha(l, canto ? lx : cx - l.w * 0.5f, topo, v * entra);
+    a20Base = topo + l.h;
   }
   // Dolby Vision slot 1: the mark above the logo (dvtelaui.c); the rest is this same drawing.
   dvtela_abertura_marca(canto, canto ? lx : cx, topo, v * entra);
 
   // O PLAY VIRA O ANEL: a pilula encolhe ate o circulo (raio = h/2), o branco
   // some nos primeiros 45% e a borda vira o trilho; o arco acende nos ultimos 40%.
+  if (!canto) goto a20SemAnel;   // A20: tirar a bolinha
   if (morph) {
     float aw = 1.0f - tm / 0.45f;
     ra.x = p0.x + (anel.x - p0.x) * k; ra.y = p0.y + (anel.y - p0.y) * k;
@@ -6551,9 +6604,11 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
       else if (pct < 0 && !reduz) gfx_arco(ra, 3.0f, fmodf(t / 1.2f, 1.0f), 0.25f, r, g, b, 0.9f * aa);
     } }
 
+a20SemAnel:
   // UMA LINHA QUIETA sob o anel: o episodio (so serie). O add-on so com o
   // ajuste ligado; a de demora so depois de 8 s.
-  base = canto ? ra.y + 4.0f : ra.y + ra.h + 30.0f; y = base;
+  // A20: no estilo central o nome do episodio vem LOGO ABAIXO do logo.
+  base = canto ? ra.y + 4.0f : a20Base + 22.0f; y = base;
   tx = ra.x + ra.w + 20.0f;
   if (linhaEp[0]) {
     // KALIDORA (dono, 06/12): o nome do episodio maior e em negrito.
@@ -6582,6 +6637,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   if (abrecine_demorando(&cine, agora)) {
     float d = (float)(agora - cine.desde - ABRECINE_DEMORA_MS) / 600.0f;
     TxtLinha l = txt_linha(TXT_G19M, i18n("Só mais um instante…"), 243, 242, 239, 255);
+    if (!canto) y += 12.0f;
     txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, 0.62f * v * (reduz || d > 1.0f ? 1.0f : d));
     y += 34.0f;
   }

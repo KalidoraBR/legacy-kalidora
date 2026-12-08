@@ -226,11 +226,11 @@ static void quebrarSinopse(const char *s, float w) {
   const char *p = s;
   int n = 0;
   snprintf(chave, sizeof chave, "%.80s|%zu", s, strlen(s));
-  if (sinCache.w == w && sinCache.max == sinMax && sinCache.tamanho == ajustes_sinopse_tamanho() && sinCache.idioma == ajustes_idioma() && !strcmp(sinCache.chave, chave)) return;
+  if (sinCache.w == w && sinCache.max == sinMax && sinCache.idioma == ajustes_idioma() && !strcmp(sinCache.chave, chave)) return;
   memset(&sinCache, 0, sizeof sinCache);
   snprintf(sinCache.chave, sizeof sinCache.chave, "%s", chave);
   sinCache.w = w; sinCache.idioma = ajustes_idioma(); sinCache.max = sinMax; sinCache.tamanho = ajustes_sinopse_tamanho();
-  while (*p && n < sinopse_linhas(TXT_ILHA_TEXTO, 28, sinMax)) {
+  while (*p && n < sinMax) {
     char linha[300] = "";
     const char *corte = NULL;
     while (*p == ' ') p++;
@@ -239,18 +239,18 @@ static void quebrarSinopse(const char *s, float w) {
       size_t k = txt_token_tam(p), nl = strlen(linha);
       if (nl + k + 2 >= sizeof tent) break;
       snprintf(tent, sizeof tent, "%s%s%.*s", linha, nl ? " " : "", (int)k, p);
-      if (nl && (float)txt_largura(sinopse_estilo(TXT_ILHA_TEXTO), tent) > w) { corte = p; break; }
+      if (nl && (float)txt_largura(TXT_ILHA_TEXTO, tent) > w) { corte = p; break; }
       snprintf(linha, sizeof linha, "%s", tent);
       p += k;
       while (*p == ' ') p++;
     }
     // A ULTIMA linha leva a reticencia quando ainda sobra texto.
-    if (n == sinopse_linhas(TXT_ILHA_TEXTO, 28, sinMax) - 1 && (corte || *p)) {
+    if (n == sinMax - 1 && (corte || *p)) {
       size_t nl = strlen(linha);
       for (;;) {
         char tent[310];
         snprintf(tent, sizeof tent, "%s\xe2\x80\xa6", linha);
-        if ((float)txt_largura(sinopse_estilo(TXT_ILHA_TEXTO), tent) <= w || nl == 0) {
+        if ((float)txt_largura(TXT_ILHA_TEXTO, tent) <= w || nl == 0) {
           snprintf(sinCache.l[n], sizeof sinCache.l[n], "%s", tent); break; }
         // tira a ultima palavra
         while (nl && linha[nl - 1] != ' ') nl--;
@@ -271,7 +271,7 @@ static void quebrarSinopse(const char *s, float w) {
 #define LOGO_W   300.0f
 #define LOGO_H    64.0f
 #define NOTAS_H   30.0f
-#define SIN_LEAD  sinopse_entrelinha(TXT_ILHA_TEXTO, 28.0f)
+#define SIN_LEAD  28.0f   /* KALIDORA (A16): entrelinha fixa do corpo do painel */
 #define LINHA_H   34.0f
 #define ICONE     20.0f
 
@@ -285,6 +285,49 @@ static const char *arteDe(const CatItem *ci) {
 // Uma linha "icone + texto" do fim da extensao.
 static float linhaIcone(const char *icone, const char *texto, float x, float y, float w,
                         float a, int desenhar) {
+  // KALIDORA (lista 2, A16): texto que nao cabe QUEBRA (primeiro no " · ",
+  // depois por palavra), ate 3 linhas, em vez de cortar a data.
+  float lw = w - ICONE - 12.0f;
+  if ((float)txt_largura(TXT_ILHA_META, texto) > lw) {
+    char ln[3][200], resto[400];
+    int nl = 0, k;
+    const char *sep = strstr(texto, " \xc2\xb7 ");
+    snprintf(resto, sizeof resto, "%s", texto);
+    while (resto[0] && nl < 3) {
+      char tent[200];
+      int corte = -1, len = (int)strlen(resto), q;
+      if ((float)txt_largura(TXT_ILHA_META, resto) <= lw || nl == 2) {
+        snprintf(ln[nl++], sizeof ln[0], "%s", resto); break;
+      }
+      if (nl == 0 && sep) {
+        int ps = (int)(sep - texto);
+        snprintf(tent, sizeof tent, "%.*s", ps, resto);
+        if ((float)txt_largura(TXT_ILHA_META, tent) <= lw) corte = ps;
+      }
+      if (corte < 0)
+        for (q = len - 1; q > 0; q--) {
+          if (resto[q] != ' ') continue;
+          snprintf(tent, sizeof tent, "%.*s", q, resto);
+          if ((float)txt_largura(TXT_ILHA_META, tent) <= lw) { corte = q; break; }
+        }
+      if (corte <= 0) { snprintf(ln[nl++], sizeof ln[0], "%s", resto); break; }
+      snprintf(ln[nl++], sizeof ln[0], "%.*s", corte, resto);
+      { const char *r = resto + corte;
+        while (*r == ' ') r++;
+        if (!strncmp(r, "\xc2\xb7", 2)) { r += 2; while (*r == ' ') r++; }
+        memmove(resto, r, strlen(r) + 1); }
+    }
+    if (desenhar) {
+      gfx_icone((GfxRect){ x, y + (LINHA_H - ICONE) * 0.5f, ICONE, ICONE }, icone,
+                .953f, .949f, .937f, .62f * a);
+      for (k = 0; k < nl; k++) {
+        TxtLinha t = txt_linha_corta(TXT_ILHA_META, ln[k], 243, 242, 239, 255, lw);
+        txt_desenhar_alpha(t, x + ICONE + 12.0f,
+                           y + (float)k * (LINHA_H - 4.0f) + (LINHA_H - (float)t.h) * 0.5f, .78f * a);
+      }
+    }
+    return LINHA_H + (float)(nl - 1) * (LINHA_H - 4.0f);
+  }
   TxtLinha t = txt_linha_corta(TXT_ILHA_META, texto, 243, 242, 239, 255, w - ICONE - 12.0f);
   if (desenhar) {
     gfx_icone((GfxRect){ x, y + (LINHA_H - ICONE) * 0.5f, ICONE, ICONE }, icone,
@@ -374,12 +417,12 @@ static float fazer(const CatItem *ci, const CtxInfoEstado *st, float x, float y,
     y += 16.0f;
     for (i = 0; i < sinCache.n; i++) {
       if (desenhar) {
-        TxtLinha t = txt_linha_corta(sinopse_estilo(TXT_ILHA_TEXTO), sinCache.l[i], 243, 242, 239, 255, cw);
+        TxtLinha t = txt_linha_corta(TXT_ILHA_TEXTO, sinCache.l[i], 243, 242, 239, 255, cw);
         txt_desenhar_alpha(t, cx, y + (float)i * SIN_LEAD, .66f * ca);
       }
     }
     if (sinCache.n) y += (float)sinCache.n * SIN_LEAD -
-                         (SIN_LEAD - sinopse_entrelinha(TXT_ILHA_TEXTO, 24.0f));
+                         (SIN_LEAD - 24.0f);
   }
 
   // ONDE PAROU, AMIGOS, AGENDA.
@@ -474,8 +517,8 @@ static float compactoN(const CatItem *ci, const CtxInfoEstado *st, float x, floa
     sinMax = sinN; quebrarSinopse(m.sinopse, w); sinMax = CTXI_SIN_LINHAS;
     for (i = 0; i < sinCache.n; i++) {
       if (desenhar) {
-        TxtLinha t = txt_linha_corta(sinopse_estilo(TXT_ILHA_TEXTO), sinCache.l[i], 243, 242, 239, 255, w);
-        if (sombra) { TxtLinha d = txt_linha_corta(sinopse_estilo(TXT_ILHA_TEXTO), sinCache.l[i], 0, 0, 0, 255, w);
+        TxtLinha t = txt_linha_corta(TXT_ILHA_TEXTO, sinCache.l[i], 243, 242, 239, 255, w);
+        if (sombra) { TxtLinha d = txt_linha_corta(TXT_ILHA_TEXTO, sinCache.l[i], 0, 0, 0, 255, w);
                       txt_desenhar_alpha(d, x + 1.5f, y + (float)i * SIN_LEAD + 1.5f, .7f * ca); }
         txt_desenhar_alpha(t, x, y + (float)i * SIN_LEAD, (sombra ? .9f : .66f) * ca);
       }

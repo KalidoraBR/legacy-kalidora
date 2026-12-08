@@ -423,6 +423,11 @@ static int okPressionando = 0;
 static int okLongDisparado = 0;
 static int okConsumirSoltura = 0;
 static float okHold = 0.0f;
+// KALIDORA (lista 2, A21): a AURA que percorre a borda do card enquanto o OK
+// esta segurado. auraF segue o okHold e, solto antes da volta completa, recua
+// sozinha (~0,4 s). auraR/auraC: o card em que ela comecou.
+static float auraF = 0.0f;
+static int auraR = -1, auraC = -1;
 static float okDip = 1.0f;   // escala do card sob o OK apertado (pressdip.h)
 
 // --- hero-carrossel ---
@@ -3881,6 +3886,14 @@ static void home_atualizar_(float dt, Uint32 agora) {
     okHold = anim_clamp((agora - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
   else if (!okPressionando)
     okHold = 0.0f;
+  if (okPressionando && okHold > 0.0f && !focoHero) {
+    if (auraR != foco.fileira || auraC != foco.coluna) { auraR = foco.fileira; auraC = foco.coluna; }
+    auraF = okHold;
+  } else if (auraF > 0.0f) {
+    auraF -= dt * (motionReduzido ? 100.0f : 2.5f);
+    if (auraF < 0.0f) auraF = 0.0f;
+  }
+  if (ctx_aberto()) auraF = 0.0f;   // virou o painel: a aura sai junto
   okDip = pressdip_passo(okDip, okPressionando && !focoHero, dt);
   if (okPressionando && okHold >= 1.0f && !okLongDisparado) {
     okLongDisparado = 1;
@@ -4784,7 +4797,8 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
         cwo_data_curta(cwo_estreia(ci->imdb), (long long)time(NULL) * 1000LL,
                        ajustes_idioma(), 1, quando, sizeof quando))
       snprintf(destaque, sizeof destaque, i18n("ESTREIA %s"), quando);
-    else snprintf(destaque, sizeof destaque, "%s", i18n("A SEGUIR"));
+    // KALIDORA (lista 2, A23): sem o "A SEGUIR" embaixo do logo — a etiqueta
+    // do card ja diz isso. A nota do IMDb continua na linha.
   }
   const char *selo = (ci && ci->classificacao[0] && !contHero && !seguirHero) ? ci->classificacao : NULL;
   char nota[8];
@@ -4848,7 +4862,9 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // detalhe (catalogo com url nova do TMDB) parecia "sumiu a arte do titulo".
   int mostraNomeLogo = heroNomeLogo(ci, urlLogo && tex_falhou(urlLogo) ? NULL : urlLogo,
                                     tlogo != 0, desc_tmdb_idioma());
-  int caption = mostraNomeLogo && urlLogo && !tex_falhou(urlLogo) && ci && ci->titulo[0];
+  // KALIDORA (lista 2, A18): sem o nome pequeno repetido embaixo do logo.
+  // Sem logo o nome continua aparecendo NO LUGAR dele (ramo de texto).
+  int caption = 0 && mostraNomeLogo && urlLogo && !tex_falhou(urlLogo) && ci && ci->titulo[0];
   float captionH = caption ? txt_bloco_corta(heroMetaEstilo(), ci->titulo, 255, 255, 255,
                                             -1, 0, sinW, heroMetaLinha(), 0, 1) : 0;
   // Padrão has a shorter banner: fit the logo into the measured remaining
@@ -7154,7 +7170,8 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
     gfx_card_forcar_cover_atual = (tipo == FILEIRA_DESTAQUE_QUADRADO ||
                                    tipo == FILEIRA_RETORNO ||
                                    tipo == FILEIRA_HEROI ||
-                                   tipo == FILEIRA_POSTER_GRANDE) ? 1.0f : 0.0f;
+                                   tipo == FILEIRA_POSTER_GRANDE) ? 1.0f
+                                : tipo == FILEIRA_CONTINUE ? 2.0f : 0.0f;   // A22: laterais borradas
     gfx_tex_aspect_atual = tex_aspecto(caminho);
     // O esqueleto fica por baixo so enquanto a arte esvanece: um
     // desenho do tamanho do card por ~220 ms, e depois nenhum.
@@ -7715,6 +7732,65 @@ static void desenhaDividido(int r, float cardY) {
   } else if (ci->titulo[0]) {
     TxtLinha tn = txt_linha_corta(TXT_TITULO1, ci->titulo, 245,246,249,255, tw);
     txt_desenhar(tn, x, b.logoB - tn.h);
+  }
+}
+
+// A AURA (A21): luz roxa que anda pela borda do card a partir do meio de
+// cima, no sentido horario, como um anel de carregamento no formato do card.
+// `f` de 0 a 1 = a fracao do contorno ja percorrida. Leve: retangulos nas
+// retas e pontos nos cantos, em duas passadas (brilho largo e fio claro).
+static void auraTraco(float x0, float y0, float x1, float y1, float t, float r, float g, float b, float a) {
+  float x = x0 < x1 ? x0 : x1, y = y0 < y1 ? y0 : y1;
+  float w = (x0 < x1 ? x1 - x0 : x0 - x1), h = (y0 < y1 ? y1 - y0 : y0 - y1);
+  gfx_cor((GfxRect){ x - t * 0.5f, y - t * 0.5f, w + t, h + t }, 0.5f, r, g, b, a);
+}
+static void auraPassada(GfxRect c, float rp, float f, float t, float cr, float cg, float cb, float a,
+                        float *px, float *py) {
+  const float PI2 = 1.5707963f;
+  float x0 = c.x, y0 = c.y, x1 = c.x + c.w, y1 = c.y + c.h, cx = c.x + c.w * 0.5f;
+  float retaH = c.w - 2.0f * rp, retaV = c.h - 2.0f * rp, arco = rp * PI2;
+  float total = 2.0f * retaH + 2.0f * retaV + 4.0f * arco, resta = f * total, d;
+  int k;
+  // Trechos: meia reta de cima, canto, direita, canto, baixo, canto, esquerda,
+  // canto, meia reta de cima. Cantos: centro e angulo inicial.
+  float ccx[4] = { x1 - rp, x1 - rp, x0 + rp, x0 + rp };
+  float ccy[4] = { y0 + rp, y1 - rp, y1 - rp, y0 + rp };
+  float ang0[4] = { -PI2, 0.0f, PI2, 2.0f * PI2 };
+  *px = cx; *py = y0;
+  // meia reta de cima (do meio ate o canto direito)
+  d = retaH * 0.5f; if (d > resta) d = resta;
+  if (d > 0.0f) { auraTraco(cx, y0, cx + d, y0, t, cr, cg, cb, a); *px = cx + d; *py = y0; }
+  resta -= d;
+  for (k = 0; k < 4 && resta > 0.0f; k++) {
+    float da = arco < resta ? arco : resta, passo = t * 0.45f, u;
+    if (passo < 1.5f) passo = 1.5f;
+    for (u = 0.0f; u <= da; u += passo) {
+      float an = ang0[k] + (rp > 0.0f ? u / rp : 0.0f);
+      *px = ccx[k] + cosf(an) * rp; *py = ccy[k] + sinf(an) * rp;
+      gfx_cor((GfxRect){ *px - t * 0.5f, *py - t * 0.5f, t, t }, 0.5f, cr, cg, cb, a);
+    }
+    resta -= da;
+    if (resta <= 0.0f) break;
+    { float lado = (k == 0 || k == 2) ? retaV : (k == 1 ? retaH : retaH * 0.5f);
+      float dd = lado < resta ? lado : resta;
+      if (k == 0) { auraTraco(x1, y0 + rp, x1, y0 + rp + dd, t, cr, cg, cb, a); *px = x1; *py = y0 + rp + dd; }
+      else if (k == 1) { auraTraco(x1 - rp, y1, x1 - rp - dd, y1, t, cr, cg, cb, a); *px = x1 - rp - dd; *py = y1; }
+      else if (k == 2) { auraTraco(x0, y1 - rp, x0, y1 - rp - dd, t, cr, cg, cb, a); *px = x0; *py = y1 - rp - dd; }
+      else { auraTraco(x0 + rp, y0, x0 + rp + dd, y0, t, cr, cg, cb, a); *px = x0 + rp + dd; *py = y0; }
+      resta -= dd; }
+  }
+}
+static void desenhaAura(GfxRect c, float raioFrac, float f) {
+  float rp = raioFrac * c.h, px, py;
+  if (f <= 0.003f) return;
+  if (f > 1.0f) f = 1.0f;
+  // contorno de fundo bem fraco (o caminho que falta)
+  auraPassada(c, rp, 1.0f, 2.0f, 1.0f, 1.0f, 1.0f, 0.18f, &px, &py);
+  auraPassada(c, rp, f, 14.0f, 0.56f, 0.49f, 1.0f, 0.22f, &px, &py);   // brilho
+  auraPassada(c, rp, f, 4.0f, 0.86f, 0.83f, 1.0f, 0.95f, &px, &py);    // fio
+  if (f < 0.999f) {
+    gfx_cor((GfxRect){ px - 16.0f, py - 16.0f, 32.0f, 32.0f }, 0.5f, 0.72f, 0.68f, 1.0f, 0.35f);
+    gfx_cor((GfxRect){ px - 6.0f, py - 6.0f, 12.0f, 12.0f }, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f);
   }
 }
 
@@ -8632,6 +8708,10 @@ static void home_desenhar_(Uint32 agora) {
           // atingido o limiar, ctxmenu ja foi aberto e a soltura e consumida.
           // Mesma guarda: segurar o OK no destaque desenhava a barra de
           // progresso no primeiro card, que nao e o item sob pressao.
+          if ((tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO) && !focoHero &&
+              auraF > 0.0f && r == auraR && c == auraC && focus_indice(&foco, r, c)) {
+            desenhaAura((GfxRect){ px, py, w, h }, raio, auraF);
+          } else
           if (!focoHero && okPressionando && okHold > 0.0f &&
               foco_pode_pressao_longa() && focus_indice(&foco, r, c)) {
             float bx = px + NV_HOME_TEXT_GUTTER;

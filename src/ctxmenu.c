@@ -2137,9 +2137,12 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     r.w = P.w + (C.w - P.w) * e; r.h = P.h + (C.h - P.h) * e;
     raioPx = raioP + (CTX_ILHA_RAIO - raioP) * e;
     if (raioPx > 0.5f * (r.h < r.w ? r.h : r.w)) raioPx = 0.5f * (r.h < r.w ? r.h : r.w);
-    sa = anim_clamp(e * 3.0f, 0.0f, 1.0f);
-    ca = anim_clamp((e - 0.8f) / 0.2f, 0.0f, 1.0f);
-    artA = grande ? 1.0f : 1.0f - anim_clamp((e - 0.15f) / 0.55f, 0.0f, 1.0f);
+    // KALIDORA (lista 2, A21): a arte fica inteira enquanto o card cresce e
+    // so cede no fim, quando o conteudo do painel (que traz a propria imagem
+    // em cima) ja esta acendendo; a superficie so aparece por baixo da arte.
+    sa = anim_clamp((e - 0.5f) / 0.3f, 0.0f, 1.0f);
+    ca = anim_clamp((e - 0.6f) / 0.4f, 0.0f, 1.0f);
+    artA = grande ? 1.0f : 1.0f - anim_clamp((e - 0.75f) / 0.25f, 0.0f, 1.0f);
     ilhaCtx(r, raioPx, sa);
     if (artA > 0.01f && cartazArte[0]) {
       GLuint t = tex_obter_larg(cartazArte, P.w);
@@ -2158,9 +2161,9 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     infoDesenhada = 1; infoLadoUlt = cg.lado;
     infoCaixa = C;
     menuCaixa = (GfxRect){ cg.menuX, y, CTX_W, alt };
-    // O menu sai da borda do cartao, acendendo depois dele.
+    // O menu sai da borda do cartao e acende JUNTO com os textos (A21).
     x -= (float)cg.lado * (1.0f - e) * 40.0f;
-    a = anim_clamp((e - 0.35f) / 0.65f, 0.0f, 1.0f);
+    a = anim_clamp((e - 0.6f) / 0.4f, 0.0f, 1.0f);
   } else
   if (temCartaz && !doPainel && !cartazFixo && cartaoDaHome()) {
     /* feito */

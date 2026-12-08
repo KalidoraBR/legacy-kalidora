@@ -499,7 +499,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec3 cor = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
   "#else\n"
   "  float ra = uAspect / max(uTexAsp, 0.01);\n"
-  "  float contem = (uForceCover < 0.5 && uTexAsp > 0.05 && (ra < 0.80 || ra > 1.25)) ? 1.0 : 0.0;\n"
+  "  float contem = ((uForceCover < 0.5 || uForceCover > 1.5) && uTexAsp > 0.05 && (ra < 0.80 || ra > 1.25)) ? 1.0 : 0.0;\n"
   "  vec2 uv0 = cover(vUv);\n"
   "  if (contem > 0.5) {\n"
   "    uv0 = vUv;\n"
@@ -517,6 +517,22 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec3 cor = (contem > 0.5 && (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0))\n"
   "    ? vec3(0.173)\n"
   "    : texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+  // KALIDORA (lista 2, A22): uForceCover = 2 -> as laterais deixam de ser
+  // cinza: a propria imagem, esticada para cobrir (cover), borrada em 9
+  // amostras largas e escurecida. Nao corta nem estica a imagem do meio.
+  "  if (uForceCover > 1.5 && contem > 0.5 && (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)) {\n"
+  "    vec2 c = clamp(cover(vUv), 0.0, 1.0);\n"
+  "    vec3 s = texture2D(uTex, c).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2( 0.05, 0.0), 0.0, 1.0)).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2(-0.05, 0.0), 0.0, 1.0)).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2( 0.0, 0.07), 0.0, 1.0)).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2( 0.0,-0.07), 0.0, 1.0)).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2( 0.035, 0.05), 0.0, 1.0)).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2(-0.035, 0.05), 0.0, 1.0)).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2( 0.035,-0.05), 0.0, 1.0)).rgb;\n"
+  "    s += texture2D(uTex, clamp(c + vec2(-0.035,-0.05), 0.0, 1.0)).rgb;\n"
+  "    cor = s * (0.62 / 9.0);\n"
+  "  }\n"
   "#endif\n"
   "  if (uFoco > 0.004) {\n"
   // uVarre = a LUZ ENTRANDO (revela.h): a faixa nasce fora do canto

@@ -32,6 +32,14 @@ no dia a dia.
 
 ## Novidades
 
+### 2.4.0: Temporadas longas, segurar-OK novo e tela de carregamento
+
+- Temporadas longas (ex.: Bleach) completas, em abas de 100 episódios.
+- Nota do IMDb de volta na página da série; etiqueta roxa "Sua nota".
+- Segurar o OK no Continuar assistindo com luz roxa na borda e painel que cresce do card.
+- Tela de carregamento nova, com logo maior acendendo.
+- Aviso de próximo episódio compacto no canto; miniaturas 4:3 sem faixas cinza.
+
 ### 2.3.6: Tradução de legenda por IA, capítulos e muitos ajustes
 
 - Tradução de legenda por IA (Gemini ou Groq, com a sua chave), a partir do ponto do vídeo, com contexto da obra; modo automático opcional.

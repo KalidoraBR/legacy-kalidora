@@ -45,6 +45,9 @@ int  plugins_remover_repo(int i);
 // Acrescenta pela URL digitada (com ou sem /manifest.json). 1 = entrou;
 // 0 = invalida; -1 = ja existe; -2 = lista cheia.
 int  plugins_adicionar_repo(const char *url);
+// KALIDORA: o mesmo, com nome, tipo (NUVIO_JS, EXTERNAL_DEX...) e ligado vindos
+// de outra conta (nuviosync.c). Tipo que nao roda aqui guarda a URL exata.
+int  plugins_adicionar_repo_completo(const char *url, const char *nome, const char *tipo, int ativo);
 // Le os manifestos de novo (fio proprio). Volta na hora.
 void plugins_atualizar(void);
 int  plugins_atualizando(void);

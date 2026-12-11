@@ -48,6 +48,7 @@
 #include "perfilsel.h"
 #include "perfisessao.h"
 #include "sync.h"
+#include "nuviosync.h"
 #include "traktauth.h"
 #include "discord.h"
 #include "simklauth.h"
@@ -5093,6 +5094,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Um ciclo por vez, e so quando a conta existe. O passo e barato: sem fio
   // terminado ele nao faz nada.
   sync_passo((unsigned)agora);
+  nuviosync_passo((unsigned)agora);   // KALIDORA: "Manter igual ao Nuvio"
   agenda_filmes_atualizar();
   // SERVIDOR DA CONTA FORA DO AR (#215): um aviso discreto na ilha, uma vez
   // por queda, e retirado quando ele volta. Sem isto a pessoa via a home sem
@@ -5701,6 +5703,12 @@ void app_atualizar(float dt, Uint32 agora) {
     int idx = -1;
     HomeItem it;
     SpotPedido pedPessoa;
+    int detIdx = ctx_pediu_detalhes();
+    if (detIdx >= 0) {
+      // KALIDORA (lista 3, A24): "Ver detalhes" do menu de segurar OK.
+      if (tela == TELA_HOME && home_item_focado(&it) && it.indice == detIdx) abrirTitulo(&it, 1, 1);
+      else abrirPorIndice(detIdx);
+    } else
     if (tela == TELA_HOME && home_pediu_abrir()) {
       if (home_item_focado(&it)) abrirTitulo(&it, 1, 1);
     } else if (tela == TELA_EXPLORAR && explorar_pediu_abrir(&idx)) {

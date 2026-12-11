@@ -558,6 +558,32 @@ int plugins_adicionar_repo(const char *url) {
   return 1;
 }
 
+int plugins_adicionar_repo_completo(const char *url, const char *nome, const char *tipo, int ativo) {
+  char man[700];
+  int i, js = !tipo || !tipo[0] || !strcasecmp(tipo, "NUVIO_JS") || !strcasecmp(tipo, "JS");
+  if (!ehHttp(url) || strlen(url) >= 590 || strpbrk(url, " \t\r\n")) return 0;
+  if (js) urlManifesto(url, man, sizeof man);
+  else snprintf(man, sizeof man, "%s", url);
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < E.nRepos; i++) {
+    char m2[700];
+    if (!strcmp(E.repos[i].r.url, man) || !strcmp(E.repos[i].r.url, url)) { pthread_mutex_unlock(&trava); return -1; }
+    urlManifesto(E.repos[i].r.url, m2, sizeof m2);
+    if (js && !strcmp(m2, man)) { pthread_mutex_unlock(&trava); return -1; }
+  }
+  if (E.nRepos >= PLUG_REPOS_MAX) { pthread_mutex_unlock(&trava); return -2; }
+  memset(&E.repos[E.nRepos], 0, sizeof E.repos[E.nRepos]);
+  snprintf(E.repos[E.nRepos].r.url, sizeof E.repos[E.nRepos].r.url, "%s", man);
+  snprintf(E.repos[E.nRepos].r.nome, sizeof E.repos[E.nRepos].r.nome, "%s", nome ? nome : "");
+  snprintf(E.repos[E.nRepos].r.tipo, sizeof E.repos[E.nRepos].r.tipo, "%s", js ? "NUVIO_JS" : tipo);
+  E.repos[E.nRepos].r.ativo = ativo ? 1 : 0;
+  E.nRepos++;
+  editou();
+  soltarEGravar();
+  plugins_atualizar();
+  return 1;
+}
+
 // ------------------------------------------------------------ sync (ACK)
 
 void plugins_retrato(PlugRetrato *s) {

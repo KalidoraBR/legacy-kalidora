@@ -26,6 +26,7 @@ void ctx_abrir(int indice);
 // despachadas continuam nos seus proprios workers, com o dono original.
 void ctx_abrir_sessao(void);
 int  ctx_aberto(void);
+int  ctx_pediu_detalhes(void);   // KALIDORA (A24): indice ou -1; consome
 void ctx_evento(const SDL_Event *e);
 void ctx_atualizar(float dt, Uint32 agora);
 void ctx_desenhar(Uint32 agora);

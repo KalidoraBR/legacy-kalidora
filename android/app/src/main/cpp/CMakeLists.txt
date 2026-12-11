@@ -156,6 +156,26 @@ if(NUVIO_RUST_MKVCORE)
   target_link_libraries(main PRIVATE "${RUST_MKV_LIB}")
 endif()
 
+# libass (legenda ASS/SSA embutida estilizada, NV_ASS_LIBASS): libass +
+# HarfBuzz + FriBidi estaticos de tools/build-ass-android.sh, em
+# <NUVIO_ASS_ROOT>/<abi>. A FreeType e a do SDL2_ttf (alvo `freetype`, mesma
+# versao com que o libass foi configurado): um FT_* so dentro da libmain.so.
+# Vazio = sem libass (ASS sai como texto do Media3, como antes).
+set(NUVIO_ASS_ROOT "" CACHE PATH "pasta <abi>/{include,lib} de tools/build-ass-android.sh (vazio = sem libass)")
+if(NUVIO_ASS_ROOT)
+  set(ASS_DIR "${NUVIO_ASS_ROOT}/${ANDROID_ABI}")
+  if(NOT EXISTS "${ASS_DIR}/lib/libass.a")
+    message(FATAL_ERROR "libass ausente em ${ASS_DIR} (rode tools/build-ass-android.sh ${ANDROID_ABI})")
+  endif()
+  enable_language(CXX)   # HarfBuzz e C++ (libc++ estatico do ANDROID_STL)
+  set_target_properties(main PROPERTIES LINKER_LANGUAGE CXX)
+  target_compile_definitions(main PRIVATE NV_ASS_LIBASS)
+  target_include_directories(main PRIVATE "${ASS_DIR}/include")
+  target_link_libraries(main PRIVATE "${ASS_DIR}/lib/libass.a" "${ASS_DIR}/lib/libharfbuzz.a"
+    "${ASS_DIR}/lib/libfribidi.a" freetype)
+  target_link_options(main PRIVATE "-Wl,--gc-sections")
+endif()
+
 # Motor P2P embutido (src/p2pmotor.h): nuvio-engine + libtorrent + OpenSSL,
 # estaticos e ja compilados por tools/p2p-motor/build-android.sh. C++ dentro de
 # um nucleo C: liga com o driver C++ e o libc++ estatico do ANDROID_STL.

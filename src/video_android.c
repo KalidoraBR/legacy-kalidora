@@ -22,9 +22,13 @@
 // texto: o Kotlin entrega os cues (nativeLegenda) e o app desenha. Legenda
 // EXTERNA (OpenSubtitles/addon) nem passa por aqui: legenda.c baixa e desenha.
 //
-// TODO: ASS com libass (NV_ASS_LIBASS nao esta definido nesta fase, entao a
-// sonda MKV segue "nao ha sonda", como no .tpk); capitulos do MKV para
-// video_creditos; passthrough fino de AC3/EAC3 por AudioCapabilities.
+// ASS/SSA EMBUTIDA (10/12): o Media3 so entrega o texto cru do ASS (sem cor,
+// posicao, fonte nem letreiro). Com a sonda do MKV abaixo (a mesma do .tpk) a
+// faixa ganha CodecID e ordinal do arquivo; faixas.c manda a ASS ao overlay
+// do app (mkvass colhe, libass desenha, NV_ASS_LIBASS no CMake) e desliga a
+// legenda do player. SRT/WebVTT seguem com o Media3 (FX_TEXTO_OVERLAY 0).
+//
+// TODO: passthrough fino de AC3/EAC3 por AudioCapabilities.
 #ifdef NV_ANDROID
 #include "marco.h"
 #include "streams.h"
@@ -33,6 +37,10 @@
 #include "ajustes.h"
 #include "xtream.h"
 #include "capmkv.h"
+#include "mkv.h"
+#include "mkvass.h"
+#include "faixasmkv.h"
+#include "rede.h"
 #include "audioinfo.h"
 #include "video_reconexao.h"
 #include "idioma.h"
@@ -47,6 +55,7 @@
 #include <SDL2/SDL.h>
 #include <jni.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <limits.h>
@@ -341,6 +350,12 @@ static Uint32 legAte;
 
 static char urlAtual[NV_MEDIA_URL_MAX];
 static char cabecalhos[2048];
+// Sonda do cabecalho do MKV (ver sondaMkv, perto do video_bombear).
+static MkvFaixa mkvFx[MKV_MAX_FAIXAS];
+static volatile int mkvN, mkvEstado, faixasNovas, mkvSondarJa, mkvNaoMkv;
+static volatile unsigned mkvGeracao;
+static Uint32 mkvOlhou;
+static void mkvZerar(int procurar);
 // ULTIMA JANELA ENTREGUE ao Kotlin (dedupe de reenvio; ver janelaSeMudou, la
 // embaixo, onde a regra vive junto das funcoes que enviam).
 static int envX, envY, envW, envH, envEnc, temEnv;
@@ -494,6 +509,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JN
   }
   nAudio = nNovasA;
   nNovasA = nNovasL = 0;
+  if (mkvN > 0) faixasNovas = 1;   // lista nova do player: o cabecalho do MKV vale de novo
   printf("[video] faixas: %d audio, %d legenda\n", nAudio, nLeg);
   fflush(stdout);
   // Recarregar de reconexao: devolve as faixas que a pessoa tinha.
@@ -921,6 +937,16 @@ int video_tocar_retomada(const char *u, double segundos, double pct) {
     ? (int)(pct * 100.0 + 0.5) : 0;
   snprintf(urlAtual, sizeof urlAtual, "%s", u ? u : "");
   if (limited) capmkv_zerar(); else capmkv_iniciar(urlAtual);
+  // Ajustes > Idiomas e legendas > "Legenda ASS com estilo" desligado: sem
+  // sonda, a ASS vai ao Media3 como texto simples (o comportamento antigo).
+  {
+    int http = urlAtual[0] && (!strncmp(urlAtual, "http://", 7) || !strncmp(urlAtual, "https://", 8));
+    if (http && !limited && !ajustes_legenda_ass_app()) {
+      printf("[mkv] sonda desligada (Ajustes: Legenda ASS com estilo = Desligado)\n");
+      fflush(stdout);
+    }
+    mkvZerar(!limited && http && ajustes_legenda_ass_app());
+  }
   nv_recon_zerar(&recon);
   reconPermitida = reconProxima; reconProxima = 0;
   reconIniciou = 0; reconErroPend = 0;
@@ -974,9 +1000,99 @@ int  video_reconectando(void) {
   return nv_recon_ativa(&recon) && (recon.pendente || !prontoLoad) ? recon.tentativa : 0;
 }
 
+// --- CABECALHO DO MKV (sonda, como no video_tpk.c) -----------------------------
+// O Media3 lista as faixas sem o CodecID; sem ele faixas.c nao sabe que a
+// legenda e ASS e ela ia ao player ("fonte nao e MKV (nao ha sonda)"). Fonte,
+// nesta ordem: o trecho que a pre-busca do mkvass ja leu (sem rede), senao UM
+// Range proprio num fio lateral, com o video andando ha 5 s ou quando a folha
+// pede (video_sondar_mkv_agora). A reconexao reabre o MESMO arquivo: o que foi
+// lido continua valendo.
+// mkvEstado: 0 nada a fazer, 1 procurando, 2 fio na rede, 3 lido (ou desistiu).
+// (O estado fica junto de urlAtual, la em cima: nativeFaixasFim tambem o usa.)
+typedef struct { char url[sizeof urlAtual]; unsigned geracao; } PedidoMkv;
+
+static void mkvZerar(int procurar) {
+  mkvGeracao++;
+  mkvN = 0; faixasNovas = 0; mkvSondarJa = 0; mkvOlhou = 0;
+  mkvNaoMkv = !procurar;
+  mkvEstado = procurar ? 1 : 0;
+}
+
+static void guardarMkv(const MkvFaixa *fx, int n) {
+  int i;
+  memcpy(mkvFx, fx, sizeof mkvFx);
+  for (i = 0; i < n; i++)
+    if (fx[i].tipo == 17)
+      printf("[mkv] legenda num=%d codec=%s idioma=%s nome=%s forcada=%d\n",
+             fx[i].numero, fx[i].codec, fx[i].idioma[0] ? fx[i].idioma : "-",
+             fx[i].nome[0] ? fx[i].nome : "-", fx[i].forcado);
+  fflush(stdout);
+  mkvN = n;
+  faixasNovas = 1;
+}
+
+static void *fioMkv(void *arg) {
+  PedidoMkv *p = arg;
+  MkvFaixa *fx = calloc(MKV_MAX_FAIXAS, sizeof *fx);
+  int n;
+  rede_lateral(1);   // #385: leitura lateral ao video
+  n = fx ? mkv_faixas(p->url, fx, MKV_MAX_FAIXAS) : 0;
+  if (p->geracao == mkvGeracao) {
+    printf("[mkv] sonda pela rede: %d faixa(s)\n", n);
+    fflush(stdout);
+    if (n > 0) guardarMkv(fx, n);
+    else mkvNaoMkv = 1;
+    mkvEstado = 3;
+  }
+  free(fx); free(p);
+  return NULL;
+}
+
+static void sondaMkv(double pos) {
+  Uint32 t = SDL_GetTicks();
+  if (mkvEstado == 1 && urlAtual[0] && t - mkvOlhou >= 500) {
+    unsigned char *cab = NULL; long cabN = 0;
+    mkvOlhou = t;
+    if (mkvass_cabecalho(urlAtual, NULL, NULL) && mkvass_cabecalho(urlAtual, &cab, &cabN)) {
+      MkvFaixa *fx = calloc(MKV_MAX_FAIXAS, sizeof *fx);
+      int n = fx ? mkv_faixas_do_trecho(cab, cabN, fx, MKV_MAX_FAIXAS, NULL, 0, NULL) : 0;
+      printf("[mkv] sonda pelo trecho da pre-busca (%ld bytes, sem rede): %d faixa(s)\n", cabN, n);
+      fflush(stdout);
+      if (n > 0) { guardarMkv(fx, n); mkvEstado = 3; }
+      free(fx); free(cab);
+    }
+    if (mkvEstado == 1 && prontoLoad && (pos >= 5.0 || mkvSondarJa)) {
+      PedidoMkv *p = malloc(sizeof *p);
+      pthread_t fio;
+      mkvEstado = 3;
+      if (p) {
+        snprintf(p->url, sizeof p->url, "%s", urlAtual);
+        p->geracao = mkvGeracao;
+        mkvEstado = 2;
+        if (pthread_create(&fio, NULL, fioMkv, p) == 0) pthread_detach(fio);
+        else { free(p); mkvEstado = 3; mkvNaoMkv = 1; }
+      } else mkvNaoMkv = 1;
+    }
+  }
+  // Aplica com a lista do player ja conhecida (nativeFaixasFim religa o
+  // faixasNovas quando o Kotlin manda a lista de novo).
+  // So as LEGENDAS: o rotulo de audio do Media3 ja traz codec/canais/Atmos.
+  if (faixasNovas && mkvN > 0 && nLeg) {
+    int m;
+    faixasNovas = 0;
+    m = faixasmkv_aplicar(faixaAudio, 0, faixaLeg, nLeg, mkvFx, mkvN);
+    printf("[mkv] %d rotulo(s) de faixa vindos do cabecalho\n", m);
+    for (int i = 0; i < nLeg; i++)
+      printf("[mkv] legenda %d: %s codec=%s ordinal=%d\n", i, faixaLeg[i].rotulo,
+             faixaLeg[i].codec[0] ? faixaLeg[i].codec : "?", faixaLeg[i].ordinalMkv);
+    fflush(stdout);
+  }
+}
+
 void video_bombear(void) {
   double pos = video_pos();
   int eraRecarga = recarregarPausa >= 0;
+  if (ativo) sondaMkv(pos);
   if (recarregarPausa >= 0) {
     if (falhou || terminou || !ativo) recarregarPausa = -1;
     else if (prontoLoad && !reconErroPend && !recon.pendente) {
@@ -1062,6 +1178,7 @@ void video_bombear(void) {
 void video_parar(void) {
   novaRetomada(-1);
   capmkv_zerar();   // fio de capitulos em voo nao alimenta o proximo titulo
+  mkvZerar(0);      // nem a sonda do cabecalho
   nv_recon_zerar(&recon);
   reconErroPend = 0; reconErroVideo = 0; reconFaixasPend = 0; reconBuscarMs = -1; reconPausado = 0;
   recarregarPausa = -1;
@@ -1242,10 +1359,17 @@ int  video_n_legenda(void) { return nLeg; }
 const VideoFaixa *video_audio(int i) { return (i >= 0 && i < nAudio) ? &faixaAudio[i] : 0; }
 const VideoFaixa *video_legenda(int i) { return (i >= 0 && i < nLeg) ? &faixaLeg[i] : 0; }
 int  video_legenda_ordinal_mkv(int i) { return (i >= 0 && i < nLeg) ? faixaLeg[i].ordinalMkv : -1; }
-// "Nao ha sonda": sem libass (NV_ASS_LIBASS) a sonda de MKV nao serve a nada.
-// TODO quando o libass entrar: sonda real, como video.c.
-int  video_mkv_sondado(void) { return 2; }
-void video_sondar_mkv_agora(void) {}
+// Como no .tpk: 0 enquanto procura, ou com o cabecalho lido e ainda nao
+// aplicado as faixas (sondaMkv, no proximo bombear); 2 quando nao e MKV.
+int  video_mkv_sondado(void) {
+  if (!urlAtual[0] || mkvNaoMkv) return 2;
+  if (mkvEstado == 1 || mkvEstado == 2) return 0;
+  if (faixasNovas && mkvN > 0) return 0;
+  return 1;
+}
+// Barato: a folha chama a cada quadro enquanto espera. O Range sai no proximo
+// bombear, sem esperar os 5 s de video (precisa do prepare feito).
+void video_sondar_mkv_agora(void) { if (mkvEstado == 1) mkvSondarJa = 1; }
 int  video_audio_atual(void) { return audioAtual; }
 int  video_legenda_atual(void) { return legAtual; }
 void video_escolher_audio(int i) {

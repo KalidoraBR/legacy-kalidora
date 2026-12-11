@@ -258,6 +258,10 @@ static char pedCategoriaImdb[24];
 // OK nao abre a pagina e nao havia outra porta. Nos demais cartoes o toque ja
 // abre o titulo (dono, 06/10/2026).
 static int detalhesOk, detalhesPend, deOutraTela;
+// KALIDORA (lista 3, A24): o titulo cujo "Ver detalhes" foi escolhido; app.c
+// consome (ctx_pediu_detalhes) e abre a pagina de qualquer tela.
+static int detalhesIdx = -1;
+int ctx_pediu_detalhes(void) { int v = detalhesIdx; detalhesIdx = -1; return v; }
 
 // --- ESTILO DA FILEIRA -------------------------------------------------------
 //
@@ -470,7 +474,10 @@ static void montar(void) {
   // na extensao ao lado do menu (ctxinfo.h).
   // Sem IMDb nao ha endpoint remoto suportado para esta acao. Nao oferecer
   // um botao que so aparentaria funcionar e inventaria estado local.
-  if (detalhesOk && !doPainel && ci->imdb[0]) juntar("Ver detalhes", OP_DETALHES);
+  // KALIDORA (lista 3, A24): "Ver detalhes" em todo cartao de titulo (home,
+  // Biblioteca, Busca, catalogos), sempre em cima.
+  (void)detalhesOk;
+  if (!doPainel && !doSocial && ci->imdb[0]) juntar("Ver detalhes", OP_DETALHES);
   if (ci->imdb[0]) {
     // O MESMO VERBO DO PAINEL E DO BOTAO "+". Estava "Adicionar à biblioteca",
     // e "Biblioteca" e o nome de uma TELA — a pessoa lia o rotulo, ia ate a
@@ -1055,7 +1062,7 @@ static void aplicar(void) {
       if (recenviar_abrir(ci)) aberto = 0;
       break;
     case OP_DETALHES:
-      home_pedir_abrir();
+      detalhesIdx = indiceAtual();
       aberto = 0;
       pagina = 0;
       break;
@@ -2143,6 +2150,54 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     sa = anim_clamp((e - 0.5f) / 0.3f, 0.0f, 1.0f);
     ca = anim_clamp((e - 0.6f) / 0.4f, 0.0f, 1.0f);
     artA = grande ? 1.0f : 1.0f - anim_clamp((e - 0.75f) / 0.25f, 0.0f, 1.0f);
+    if (!grande) {
+      // KALIDORA (lista 3, B13): a FOTO DO CARD VIAJA ATE O LUGAR DO BANNER e
+      // se transforma na foto da serie (so com ela ja carregada); o fundo
+      // escuro do painel cresce por baixo; textos e menu so entram no fim,
+      // com o fundo ja escuro. Fechar faz o mesmo caminho ao contrario.
+      GfxRect B = ctxinfo_arte_rect(ci, C.x, C.y, C.w), A;
+      const char *ban = ctxinfo_arte_url(ci);
+      GLuint tb = (B.w > 0.0f && ban) ? tex_obter_larg(ban, B.w) : 0, tc;
+      float k = 0.0f, ra, stillA;
+      // KALIDORA (dono, 10/12): sem a foto viajando. O painel inteiro
+      // esmaece no lugar (banner ja no lugar dele), rapido.
+      sa = anim_clamp(e / 0.55f, 0.0f, 1.0f);
+      ca = anim_clamp((e - 0.25f) / 0.55f, 0.0f, 1.0f);
+      ilhaCtx(r, raioPx, sa);
+      if (B.w > 0.0f) {
+        A = B;
+        ra = 22.0f;
+        (void)raioP;
+        k = tb ? sa : 0.0f;            // a foto da serie, ja carregada
+        stillA = tb ? 0.0f : sa;       // ainda nao: a do card, no lugar dela
+      } else {
+        A = r; ra = raioPx;
+        stillA = 0.0f;
+      }
+      if (ra > 0.5f * (A.h < A.w ? A.h : A.w)) ra = 0.5f * (A.h < A.w ? A.h : A.w);
+      tc = (stillA > 0.01f && cartazArte[0]) ? tex_obter_larg(cartazArte, P.w) : 0;
+      gfx_card_forcar_cover_atual = 1.0f;
+      if (tc) {
+        gfx_tex_aspect_atual = tex_aspecto(cartazArte);
+        gfx_rect(A, tc, GFX_CARD, 0, 0, 0, ra / A.h, 0, 0, 0, stillA);
+      }
+      if (tb && k > 0.01f) {
+        gfx_tex_aspect_atual = tex_aspecto(ban);
+        gfx_rect(A, tb, GFX_CARD, 0, 0, 0, ra / A.h, 0, 0, 0, k);
+      }
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_card_forcar_cover_atual = 0.0f;
+      if (B.w > 0.0f) gfx_veu_base(A, ra / A.h, 0.62f, 0.78f * sa);
+      if (ca > 0.01f) {
+        ctxinfo_arte_externa = 1;
+        ctxinfo_desenhar(ci, &est, C.x, C.y, C.w, sa, ca);
+        ctxinfo_arte_externa = 0;
+      }
+      infoDesenhada = 1; infoLadoUlt = cg.lado;
+      infoCaixa = C;
+      menuCaixa = (GfxRect){ cg.menuX, y, CTX_W, alt };
+      a = ca;
+    } else {
     ilhaCtx(r, raioPx, sa);
     if (artA > 0.01f && cartazArte[0]) {
       GLuint t = tex_obter_larg(cartazArte, P.w);
@@ -2164,6 +2219,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     // O menu sai da borda do cartao e acende JUNTO com os textos (A21).
     x -= (float)cg.lado * (1.0f - e) * 40.0f;
     a = anim_clamp((e - 0.6f) / 0.4f, 0.0f, 1.0f);
+    }
   } else
   if (temCartaz && !doPainel && !cartazFixo && cartaoDaHome()) {
     /* feito */

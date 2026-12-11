@@ -128,6 +128,9 @@ int  cwo_conta_a_seguir(const char *id);
 void cwo_ajustados_definir(const char *const *ids, int n);
 // A virada de temporada do enfeite (S3E10 nao existe, vira S4E1) muda o id.
 void cwo_conta_trocar(const char *velho, const char *novo);
+// KALIDORA: os "a seguir" da conta OFICIAL do Nuvio (nuviosync.c). Contam como
+// "a seguir" em cwo_conta_a_seguir e sao trocados por cwo_conta_trocar.
+void cwo_nuvio_definir(const char *const *ids, int n);
 
 // O "a seguir" que VIROU DE TEMPORADA so entra quando a estreia ja passou ou
 // esta a ate 7 dias; sem data nao entra. shouldShowNextUpEpisodeForContinue

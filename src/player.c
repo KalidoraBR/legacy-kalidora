@@ -243,6 +243,8 @@ enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
 static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
 static double scrubInicio;
+static double saltoDelta;   /* KALIDORA: quanto o ultimo avanco andou */
+static Uint32 saltoAte;
 static Uint32 scrubUltimo;
 static SaltoEst scrubSalto;   // rajada do teclado (salto.h)
 #ifdef NV_TPK
@@ -4394,6 +4396,7 @@ static void terminarSalto(void) {
     buscarUsuario(posSeg);
     if (scrubTocava) { video_pausar(0); tocando = 1; }
   }
+  saltoDelta = posSeg - scrubInicio; saltoAte = SDL_GetTicks() + 1400u;
   scrubToque = 0; scrubInicio = 0.0;
 }
 
@@ -4843,7 +4846,9 @@ void player_atualizar(float dt, Uint32 agora) {
   janelaPasso(agora);
   if (!aberto) return;
 
-  entrada = anim_mola(entrada, saindo ? 0.0f : 1.0f, dt, NV_MOLA_TELA);
+  // KALIDORA (lista 3, B10): ao SAIR a tela some no dobro da velocidade
+  // (~0,2 s em vez de ~0,45 s); a entrada continua igual.
+  entrada = anim_mola(entrada, saindo ? 0.0f : 1.0f, saindo ? dt * 1.6f : dt, NV_MOLA_TELA);
   // ZAPPING: o prazo do debounce vence aqui. O banner segura o OSD longe enquanto
   // ha troca pendente; o deslocamento vira o pedido que o app executa.
   if (ehCanal()) {
@@ -5309,7 +5314,9 @@ void player_atualizar(float dt, Uint32 agora) {
     if (!noFim) eofDesde = -1.0;
     else {
       if (eofDesde < 0.0) eofDesde = agoraEof;
-      if ((!eSerie || !desc_episodios_carregando(idxAtual()) || agoraEof - eofDesde >= 8.0) &&
+      // KALIDORA (lista 3, B10): recusou o proximo -> nao espera a lista (ate 8 s).
+      if ((!eSerie || posplay_recusado() || !desc_episodios_carregando(idxAtual()) ||
+           agoraEof - eofDesde >= 8.0) &&
           (!player_proximo_episodio() || !posplay_aguarda_escolha())) { saindo = 1; pediuSair = 1; }
     }
   }
@@ -6447,6 +6454,7 @@ void player_morph_de(GfxRect logo, GfxRect play) {
 // meio da tela, e a varredura de luz de 2 s (de -20% a 130% da largura; acima
 // de 110% fica tudo aceso um instante).
 #define A20_LOGO 1.35f
+static float suave01(float x) { x = x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; return x * x * (3.0f - 2.0f * x); }
 static float a20Base;
 static float a20Topo(float lh) {
   float grupo = lh + 22.0f + 44.0f;
@@ -6455,6 +6463,17 @@ static float a20Topo(float lh) {
 static float a20Varredura(float t) {
   float q = fmodf(t, 2.0f) / 2.0f * 1.5f - 0.2f;
   return q > 1.1f ? 1.0f : q < 0.0f ? 0.0f : q;
+}
+// KALIDORA (lista 3, A25): com o video pronto a luz NAO recomeca: segue de onde
+// estava ate o fim do logo em ABRECINE_LOGO_MS. Devolve a posicao crua
+// (-0,2..1,3); >= 1,1 = tudo aceso.
+static float a20Bruta(Uint32 agora) {
+  float t;
+  if (cine.viva || !cine.fim || (Sint32)(cine.fim - cine.desde) < 0)
+    return fmodf((float)(agora - cine.desde) / 1000.0f, 2.0f) / 2.0f * 1.5f - 0.2f;
+  t = (float)(cine.fim - cine.desde) / 1000.0f;
+  return fmodf(t, 2.0f) / 2.0f * 1.5f - 0.2f +
+         (float)(agora - cine.fim) / (float)ABRECINE_LOGO_MS * 1.4f;
 }
 static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -6483,9 +6502,13 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     morphDe = cine.desde; l0 = morphLogo; p0 = morphPlay;
     morph = !reduz && morphEm && p0.w > 0.0f && (Sint32)(cine.desde - morphEm) < 1000;
   }
-  tm = !morph || t >= 0.9f ? 1.0f : t > 0.0f ? t / 0.9f : 0.0f;
-  k = tm >= 1.0f ? 1.0f : 1.0f - powf(2.0f, -10.0f * tm);
-  entra = morph || reduz ? 1.0f : (t < 0.4f ? t / 0.4f : 1.0f);
+  // KALIDORA (dono, 10/12): "o carregar esta bruto". O ease-out-expo arrancava
+  // quase todo o caminho no primeiro decimo de segundo; agora acelera e freia
+  // suave (ease-in-out cubico) em 1 s.
+  tm = !morph || t >= 1.0f ? 1.0f : t > 0.0f ? t / 1.0f : 0.0f;
+  k = tm >= 1.0f ? 1.0f : tm < 0.5f ? 4.0f * tm * tm * tm
+                                    : 1.0f - powf(-2.0f * tm + 2.0f, 3.0f) * 0.5f;
+  entra = morph || reduz ? 1.0f : suave01(t / 0.5f);
   if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
   if (tb) tb = gfx_desfocado(tb, arte);
   gfx_tex_aspect_atual = arte ? tex_aspecto(arte) : 0.0f;
@@ -6506,7 +6529,8 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
       // KALIDORA (lista 2, A20): o poster continua no fundo, um pouco
       // escurecido por igual (a claridade da simulacao, ~50%), para o logo e o
       // nome do episodio lerem no meio da tela sem apagar a arte.
-      gfx_cor(tela, 0.0f, 0, 0, 0, 0.42f * v * (morph ? k : entra));
+      // KALIDORA (lista 3, A25): um pouco mais firme (era 0,42).
+      gfx_cor(tela, 0.0f, 0, 0, 0, 0.50f * v * (morph ? k : entra));
       gfx_rect((GfxRect){ 0, NV_TELA_H * 0.5f, NV_TELA_W, NV_TELA_H * 0.5f }, 0, GFX_VEU_BAIXO,
                0, 0, 0, 0.0f, 0, 0, 0, 0.35f * v * (morph ? k : entra));
     } else
@@ -6544,15 +6568,21 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
       // A20: o proprio logo acende da esquerda para a direita, em repeticao,
       // sem dizer porcentagem: base a 35% e a parte "acesa" por cima.
       int sh = tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO;
-      float q = a20Varredura(t), xq = r.x + r.w * q;
-      gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, 0.35f * v * entra);
-      if (xq > r.x) {
-        gfx_recorte(r.x, r.y - 2.0f, (xq - 24.0f) - r.x > 0.0f ? (xq - 24.0f) - r.x : 0.0f, r.h + 4.0f);
-        gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, 0.65f * v * entra);
-        gfx_sem_recorte();
-        gfx_recorte(r.x, r.y - 2.0f, xq - r.x, r.h + 4.0f);
-        gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, 0.35f * v * entra);
-        gfx_sem_recorte();
+      float qb = a20Bruta(agora), q = qb > 1.1f ? 1.0f : qb < 0.0f ? 0.0f : qb, xq = r.x + r.w * q;
+      if (!cine.viva && qb >= 1.1f) gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, v * entra);
+      else gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, 0.35f * v * entra);
+      if (xq > r.x && !(!cine.viva && qb >= 1.1f)) {
+        // KALIDORA (10/12): a borda da luz e ESFUMADA em 8 faixas (era um
+        // degrau seco de 24 px), e o aceso cresce sem pular.
+        const int N = 8; const float pena = 72.0f;
+        int i;
+        for (i = 0; i < N; i++) {
+          float ate = xq - pena * (float)i / (float)N;
+          if (ate <= r.x) break;
+          gfx_recorte(r.x, r.y - 2.0f, ate - r.x, r.h + 4.0f);
+          gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, (0.65f / (float)N) * v * entra);
+          gfx_sem_recorte();
+        }
       }
     } else
     gfx_rect(r, lg, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .96f, .96f, .97f,
@@ -6563,9 +6593,11 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     topo = canto ? anel.y - gap - l.h : a20Topo((float)l.h);
     if (!canto && !reduz) {
       // A20 sem logo: o nome do titulo com o mesmo efeito.
-      float x0 = cx - l.w * 0.5f, xq = x0 + l.w * a20Varredura(t);
-      txt_desenhar_alpha(l, x0, topo, 0.35f * v * entra);
-      if (xq > x0) {
+      float qb = a20Bruta(agora), x0 = cx - l.w * 0.5f;
+      float xq = x0 + l.w * (qb > 1.1f ? 1.0f : qb < 0.0f ? 0.0f : qb);
+      int aceso = !cine.viva && qb >= 1.1f;
+      txt_desenhar_alpha(l, x0, topo, (aceso ? 1.0f : 0.35f) * v * entra);
+      if (xq > x0 && !aceso) {
         gfx_recorte(x0, topo - 4.0f, (xq - 24.0f) - x0 > 0.0f ? (xq - 24.0f) - x0 : 0.0f, l.h + 8.0f);
         txt_desenhar_alpha(l, x0, topo, 0.65f * v * entra);
         gfx_sem_recorte();
@@ -6613,6 +6645,11 @@ a20SemAnel:
   if (linhaEp[0]) {
     // KALIDORA (dono, 06/12): o nome do episodio maior e em negrito.
     TxtLinha l = txt_linha_corta(TXT_ILHA_NOME_L, linhaEp, 246, 245, 242, 235, 1300.0f);
+    // KALIDORA (lista 3, A25): sombra sob o nome, para nao sumir em arte clara.
+    { TxtLinha s = txt_linha_corta(TXT_ILHA_NOME_L, linhaEp, 0, 0, 0, 255, 1300.0f);
+      float sx = (canto ? tx : cx - l.w * 0.5f);
+      txt_desenhar_alpha(s, sx + 2.0f, y + 2.0f, 0.75f * v * entra);
+      txt_desenhar_alpha(s, sx, y + 1.0f, 0.35f * v * entra); }
     txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, v * entra);
     y += 44.0f;
   }
@@ -6682,7 +6719,79 @@ static void capaReabertura(GfxRect furo, const CatItem *c, Uint32 agora) {
 }
 #endif
 
+static void player_desenhar_(Uint32 agora);
+// KALIDORA (dono, 10/12): FECHAR O VIDEO SEM CORTE SECO. Saindo, o video
+// escurece ate o preto (o plano de video nao tem alpha: e um veu preto por
+// cima de tudo); fechado, a tela de baixo sai do preto em PLR_FECHA_MS.
+// KALIDORA (11/12): quanto o avanco andou ("+10 s", "-1 min 30 s"), numa
+// pilula pequena e discreta embaixo, no centro. Aparece enquanto se avanca e
+// some 1,4 s depois de soltar. So desenha: nao mexe no avanco nem no video.
+static void saltoRotulo(double d, char *b, size_t n) {
+  const char *sinal = d < 0 ? "â" : "+";   /* U+2212 */
+  long t = lround(fabs(d)), h = t / 3600, m = (t % 3600) / 60, sg = t % 60;
+  if (h) snprintf(b, n, "%s%ld h %ld min", sinal, h, m);
+  else if (m && sg) snprintf(b, n, "%s%ld min %ld s", sinal, m, sg);
+  else if (m) snprintf(b, n, "%s%ld min", sinal, m);
+  else snprintf(b, n, "%s%ld s", sinal, sg);
+}
+static void saltoDesenhar(Uint32 agora) {
+  double d; float a = 1.0f;
+  if (ehCanal() || saindo) { saltoAte = 0; return; }
+  if (scrubbing) d = posSeg - scrubInicio;
+  else if (saltoAte && (Sint32)(saltoAte - agora) > 0) {
+    Uint32 resta = saltoAte - agora;
+    d = saltoDelta;
+    if (resta < 300u) a = suave01((float)resta / 300.0f);
+  } else { saltoAte = 0; return; }
+  if (fabs(d) < 0.5) return;
+  { char rot[40]; TxtLinha l; float w, h = 40.0f, x, y;
+    saltoRotulo(d, rot, sizeof rot);
+    l = txt_linha(TXT_G18M, rot, 255, 255, 255, 255);
+    w = (float)l.w + 32.0f;
+    x = (NV_TELA_W - w) * 0.5f;
+    y = NV_TELA_H * 0.70f;
+    gfx_cor((GfxRect){ x, y, w, h }, 0.5f, 0.0f, 0.0f, 0.0f, 0.55f * a);
+    txt_desenhar_alpha(l, x + 16.0f, y + (h - (float)l.h) * 0.5f, 0.92f * a); }
+}
+#define PLR_FECHA_MS 380u
+// KALIDORA (11/12): ao fechar, a tela de tras (detalhe/home) refaz textos e
+// listas no 1o e 2o quadros (log da TV: um quadro de 74 ms, upd 38 + texto 25).
+// O preto SEGURA ate esses quadros passarem e o clareamento so comeca depois,
+// medido a partir dali — o tranco fica escondido atras do preto.
+#define PLR_FECHA_SEGURA_MS 140u
+#define PLR_FECHA_QUADROS 3
+static Uint32 fechouEm, clareiaEm, quadroAnt;
+static int quadrosFechado;
 void player_desenhar(Uint32 agora) {
+  int estava = aberto, saiu = saindo;
+  player_desenhar_(agora);
+  if (aberto && !mini) saltoDesenhar(agora);
+  if (aberto && saindo && !ehCanal()) {
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, suave01(1.0f - entrada));
+    return;
+  }
+  if (estava && saiu && !aberto && !mini) {
+    fechouEm = agora | 1u; clareiaEm = 0; quadrosFechado = 0; quadroAnt = agora;
+  }
+  if (!aberto && fechouEm) {
+    Uint32 d;
+    if (!clareiaEm) {
+      // Quadro lento (> 40 ms) zera a contagem: so clareia com a tela estavel.
+      if (agora - quadroAnt > 40u) quadrosFechado = 0; else quadrosFechado++;
+      quadroAnt = agora;
+      if ((quadrosFechado >= PLR_FECHA_QUADROS && agora - fechouEm >= PLR_FECHA_SEGURA_MS) ||
+          agora - fechouEm >= 700u)
+        clareiaEm = agora | 1u;
+      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 1.0f);
+      return;
+    }
+    d = agora - clareiaEm;
+    if (d >= PLR_FECHA_MS) { fechouEm = clareiaEm = 0; return; }
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0,
+            1.0f - suave01((float)d / (float)PLR_FECHA_MS));
+  } else if (aberto) fechouEm = clareiaEm = 0;
+}
+static void player_desenhar_(Uint32 agora) {
   if (!aberto) return;
   const CatItem *c = item();
   // COR VIVA: o titulo que TOCA manda na cor (abrindo, OSD, pausa, pos-play),
@@ -6746,8 +6855,29 @@ void player_desenhar(Uint32 agora) {
     if (!player_com_video()) imagem = 1;
     cineUlt = agora;
     // The DV screen keeps the opening alive: it only falls with the real frame, DV or not.
-    abrecine_passo(&cine, (player_carregando() || dvtela_ativa()) && !ehCanal(), imagem, ajustes_abertura_detalhada(),
-                   agora, dtc, ajustes_animacoes_reduzidas());
+    { static Uint32 seguraAte;
+      int eraViva = cine.viva;
+      if (seguraAte) imagem = 0;   // ainda segurando: o veu nao cai
+      abrecine_passo(&cine, (player_carregando() || dvtela_ativa()) && !ehCanal(), imagem, ajustes_abertura_detalhada(),
+                     agora, dtc, ajustes_animacoes_reduzidas());
+      // KALIDORA (lista 3, A25): o VIDEO SO TOCA NA PASSAGEM. Quando a fonte
+      // fica pronta ele e pausado (direto no video, sem mexer em `tocando`,
+      // entao nada vai ao Trakt) enquanto o logo termina de acender, e solta
+      // junto com a dissolucao: nao se perde a primeira cena nem se ouve o som
+      // antes da imagem.
+      if (eraViva && !cine.viva && !cine.detalhada && cine.veu > 0.0f && tocando &&
+          player_com_video() && !ehCanal() && !ajustes_animacoes_reduzidas()) {
+        video_pausar(1);
+        seguraAte = (agora + ABRECINE_LOGO_MS) | 1u;
+      }
+      // CORRECAO (10/12): `tocando` copia video_tocando() a cada quadro, entao
+      // com a pausa acima ele ja virou 0 aqui. A soltura nao pode depender
+      // dele (o video ficava parado, sobretudo na troca de fonte): solta
+      // sempre, menos se a PESSOA pausou, se saiu ou se a fonte falhou.
+      if (seguraAte && ((Sint32)(agora - seguraAte) >= 0 || cine.viva || saindo || erroFonte)) {
+        seguraAte = 0;
+        if (!saindo && !erroFonte && !pausaPessoa) { video_pausar(0); tocando = 1; }
+      } }
     if (erroFonte || saindo || ehCanal()) cine.veu = 0.0f; }
   // Live video below (hardware plane): the glass of the frame is translucent
   // flat glass, no capture, no blur; the video shows through the hole.

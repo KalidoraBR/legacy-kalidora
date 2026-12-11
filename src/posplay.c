@@ -135,6 +135,12 @@ int posplay_visivel(void) { return visivel; }
 int posplay_aguarda_escolha(void) {
   return !dispensado || visivel || temPedidoEpisodio() || automaticoEntregue;
 }
+// KALIDORA (lista 3, B10): a pessoa dispensou o cartao ("Ficar nos creditos" /
+// Voltar) sem pedir o proximo. No fim do arquivo o player nao precisa mais
+// esperar a lista de episodios para decidir nada: sai na hora.
+int posplay_recusado(void) {
+  return dispensado && !visivel && !temPedidoEpisodio() && !automaticoEntregue;
+}
 // Cartao do proximo episodio: SOBRE o video em tela cheia (o video nao recua).
 // Os relacionados do filme, bem mais altos, continuam recuando o video.
 int posplay_sobre_video(void) { return visivel && (serie || aguardaCena); }

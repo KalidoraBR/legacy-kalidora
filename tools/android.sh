@@ -117,6 +117,12 @@ if [ "${NUVIO_RUST_MKVCORE:-1}" = 1 ]; then
   tools/rust-mkvcore.sh --android "$NV_RUST_MKV_DIR" >&2
   GR+=(-Pnuvio.rustMkvcore="$NV_RUST_MKV_DIR")
 fi
+# libass (legenda ASS embutida estilizada): ligada por padrao; NUVIO_ASS=0
+# desliga (ASS volta a sair como texto do Media3). Compila uma vez por ABI.
+if [ "${NUVIO_ASS:-1}" = 1 ]; then
+  bash tools/build-ass-android.sh ${NUVIO_ABIS:-arm64-v8a armeabi-v7a} >&2
+  GR+=(-Pnuvio.assRoot="$CACHE/ass")
+fi
 TAREFAS=()
 [ "$RELEASE_ONLY" = 1 ] || TAREFAS=(assembleDebug)
 # Chave de release FIXA (o Android so atualiza por cima com a mesma

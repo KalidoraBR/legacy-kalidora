@@ -1115,6 +1115,73 @@ static int extensaoFonte(const char *nome, const char *mime) {
          !strcasecmp(p, ".ttc") || !strcasecmp(p, ".otc");
 }
 
+// Fonte anexada maior que isto fica de fora na leitura por arquivo (CJK de
+// 15-20 MB): o libass usa as do app para esse idioma.
+#ifndef MKVASS_FONTE_MAX
+#define MKVASS_FONTE_MAX (6L * 1024 * 1024)
+#endif
+static unsigned char *range(Fio *f, Off ini, long n, long *tam);
+
+// ATTACHMENTS GRANDES DEMAIS PARA UM PEDIDO SO: anda AttachedFile por
+// AttachedFile (um Range curto para o cabecalho de cada um, outro so para os
+// dados de quem e fonte e cabe em MKVASS_FONTE_MAX). `ini` = inicio dos
+// dados do Attachments, `total` = tamanho deles. BLOQUEIA (fio do mkvass).
+// 1 quando leu ao menos uma fonte ou pulou de proposito.
+static int lerAttachmentsPorArquivo(Fio *f, Off ini, long total) {
+  long o = 0; int lidas = 0, puladas = 0;
+  while (o < total) {
+    long n = 0, pedir = total - o < 8192 ? total - o : 8192, t, c, fim, dN = 0;
+    int ui = 0, ut = 0; unsigned long id;
+    char nome[256] = {0}, mime[128] = {0}; Off dIni = -1;
+    unsigned char *b = range(f, ini + o, pedir, &n);
+    if (!b || n < 4) { free(b); break; }
+    id = lerId(b, n, &ui);
+    t = ui ? lerTam(b + ui, n - ui, &ut) : -1;
+    if (!id || t < 0 || t > total - o - ui - ut) { free(b); break; }
+    if (id == ID_ATTACHEDFILE) {
+      c = ui + ut; fim = c + t;
+      while (c < n && c < fim) {
+        int a = 0, w = 0; unsigned long cid = lerId(b + c, n - c, &a);
+        long ct = a ? lerTam(b + c + a, n - c - a, &w) : -1;
+        if (!cid || ct < 0) break;
+        if (cid == ID_FILEDATA) { dIni = ini + o + c + a + w; dN = ct; break; }
+        if (ct > n - c - a - w) break;
+        if (cid == ID_FILENAME) {
+          size_t z = (size_t)ct < sizeof nome - 1 ? (size_t)ct : sizeof nome - 1;
+          memcpy(nome, b + c + a + w, z); nome[z] = 0;
+        } else if (cid == ID_FILEMIMETYPE) {
+          size_t z = (size_t)ct < sizeof mime - 1 ? (size_t)ct : sizeof mime - 1;
+          memcpy(mime, b + c + a + w, z); mime[z] = 0;
+        }
+        c += a + w + ct;
+      }
+    }
+    free(b);
+    if (dIni >= 0 && dN > 0 && extensaoFonte(nome, mime)) {
+      if (dN <= MKVASS_FONTE_MAX && f->nFontes < 32) {
+        long dn = 0; unsigned char *d = range(f, dIni, dN, &dn);
+        FonteMkv *nv = d && dn == dN ? realloc(f->fontes, (size_t)(f->nFontes + 1) * sizeof *nv) : NULL;
+        if (nv) {
+          f->fontes = nv;
+          f->fontes[f->nFontes].nome = strdup(nome[0] ? nome : "attachment.ttf");
+          f->fontes[f->nFontes].dados = d;
+          f->fontes[f->nFontes].tam = dN;
+          if (f->fontes[f->nFontes].nome) { f->nFontes++; lidas++; d = NULL; }
+        }
+        free(d);
+      } else {
+        puladas++;
+        printf("[mkvass] fonte anexada pulada: %s (%ld KB)\n", nome, dN / 1024);
+      }
+    }
+    o += ui + ut + t;
+  }
+  printf("[mkvass] anexos grandes (%ld KB) lidos por arquivo: %d fonte(s), %d pulada(s)\n",
+         total / 1024, lidas, puladas);
+  fflush(stdout);
+  return lidas > 0 || puladas > 0;
+}
+
 static void liberarFontes(Fio *f) {
   int i;
   for (i = 0; i < f->nFontes; i++) { free(f->fontes[i].nome); free(f->fontes[i].dados); }
@@ -1903,7 +1970,16 @@ static int avancarFontes(Fio *f, int esperar) {
     if (!p || n < 2) { free(p); f->fontesPasso = 3; goto falhou; }
     ai = larguraDe(p[0]);
     an = ai > 0 && ai < n ? lerTam(p + ai, n - ai, &at) : -1;
-    if (an <= 0 || an > MKVASS_CORPO_MAX) { free(p); f->fontesPasso = 3; goto falhou; }
+    // Anexos maiores que o teto (lancamento com fontes CJK/tailandesas para 15
+    // idiomas, Rayearth/Crunchyroll 10/12): um arquivo por vez, pulando as
+    // fontes gigantes, em vez de ficar sem as fontes do autor.
+    if (an > MKVASS_CORPO_MAX) {
+      Off ini = f->posAttachments + ai + at;
+      free(p); f->fontesPasso = 3;
+      if (!lerAttachmentsPorArquivo(f, ini, an)) goto falhou;
+      goto completas;
+    }
+    if (an <= 0) { free(p); f->fontesPasso = 3; goto falhou; }
     if (ai + at + an <= n) {
       int ok = lerAttachments(f, p + ai + at, an);
       free(p); f->fontesPasso = 3;
@@ -1925,6 +2001,7 @@ static int avancarFontes(Fio *f, int esperar) {
     free(p); f->fontesPasso = 3;
     if (!ok) goto falhou;
   }
+completas:
   f->fontesCompletas = 1;
   // A proxima entrega e "primeira" de novo: limpa, passa as fontes, recarrega.
   // Tambem numa retomada (herdar): o fio anterior pode ter caido antes das

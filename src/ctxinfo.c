@@ -7,6 +7,8 @@
 #include "agenda.h"
 #include "logotitulo.h"
 #include "descoberta.h"
+#include "continuar.h"
+#include "gfx.h"
 #include "badges.h"
 #include "tex_cache.h"
 #include "text.h"
@@ -122,6 +124,10 @@ typedef struct {
   char prog[200]; float progFrac;
   char amigos[220], agenda[200];
   int  salvo, visto;
+  // KALIDORA (lista 3, A26): o BLOCO DO EPISODIO em destaque.
+  int  temEp;
+  char epRot[48], epDir[64], epNome[200];
+  float epFrac;
 } Modelo;
 static ExResumo resumo;   // copia do quadro (a sinopse aponta para ca)
 
@@ -147,14 +153,16 @@ static int temDuracao(const char *meta) {
   return 0;
 }
 
+static int n2generos(const char *g) { return g && g[0]; }
+
 static void montar(const CatItem *ci, const CtxInfoEstado *st, Modelo *m) {
   int f, serie = ehSerie(ci);
   memset(m, 0, sizeof *m);
   memset(&resumo, 0, sizeof resumo);
   if (temId(ci)) extras_resumo_obter(ci->imdb, &resumo);
   // META: tipo · "2022 · 3 temporadas" · duracao quando a ficha nao a trouxe.
-  juntar(m->meta, sizeof m->meta, !strcmp(ci->tipo, "movie") ? i18n("Filme")
-                                  : serie ? i18n("Série") : "");
+  // KALIDORA (lista 3, A26): "ano · duracao · generos" numa linha so, sem o
+  // tipo na frente (o painel ja diz o que e pelo bloco do episodio).
   juntar(m->meta, sizeof m->meta, ci->meta);
   if (!serie && resumo.duracao > 0 && !temDuracao(ci->meta)) {
     char d[32];
@@ -175,12 +183,15 @@ static void montar(const CatItem *ci, const CtxInfoEstado *st, Modelo *m) {
       else if (*g == ',') g++;
       if (item[0] && !ehPalavraDeTipo(item)) { juntar(m->genero, sizeof m->genero, i18n(item)); n++; }
     } }
+  if (m->genero[0] && n2generos(m->genero)) juntar(m->meta, sizeof m->meta, m->genero);
   snprintf(m->classif, sizeof m->classif, "%s", ci->classificacao[0] ? ci->classificacao : resumo.cert);
 
   // NOTAS: o que o resumo trouxe; o IMDb cai na reserva do catalogo, como na
   // pagina de titulo (detail.c, notasDados).
   for (f = 0; f < EX_NFONTES; f++) m->cru[f] = resumo.cru[f];
-  if (!m->cru[EX_IMDB] && ajustes_mdblist_fonte(EX_IMDB) && ci->imdb[0])
+  // KALIDORA (lista 3, A26): o IMDb do catalogo entra sempre que o resumo
+  // nao trouxe (era so com a fonte MDBList ligada: o painel ficava so com Trakt).
+  if (!m->cru[EX_IMDB] && ci->imdb[0])
     m->cru[EX_IMDB] = imdbnota_obter(ci->imdb, ci->nota, serie);
   for (f = 0; f < EX_NFONTES; f++) if (m->cru[f] > 0 && ajustes_nota_titulo(f)) m->temNotas = 1;
   m->notasCarregando = resumo.carregando && !resumo.pronto;
@@ -189,29 +200,39 @@ static void montar(const CatItem *ci, const CtxInfoEstado *st, Modelo *m) {
   m->sinopse = ci->sinopse[0] ? ci->sinopse : resumo.sinopse[0] ? resumo.sinopse
              : (!strcmp(idioma_iso(ajustes_idioma()), "en") ? resumo.sinopseEn : "");
 
-  // ONDE A PESSOA PAROU. Os mesmos textos da fileira e da Biblioteca.
-  { char ep[48] = "", resto[64] = "";
-    int emCurso = ci->progresso > 0 && ci->progresso < 100;
-    if (serie && ci->temporada > 0 && ci->episodio > 0)
-      snprintf(ep, sizeof ep, i18n("T%dE%d"), ci->temporada, ci->episodio);
-    if (emCurso && ci->restanteMin > 0) snprintf(resto, sizeof resto, i18n("%d min restantes"), ci->restanteMin);
-    else if (emCurso) snprintf(resto, sizeof resto, i18n("%d%% assistido"), ci->progresso);
-    if (emCurso) {
-      juntar(m->prog, sizeof m->prog, ep);
-      if (serie && ci->nomeEpisodio[0]) juntar(m->prog, sizeof m->prog, ci->nomeEpisodio);
-      juntar(m->prog, sizeof m->prog, resto);
-      m->progFrac = (float)ci->progresso / 100.0f;
-    } else if (ep[0] && ci->progresso == 0) {
-      // O "a seguir" da fileira: o proximo episodio, ainda nao comecado.
-      juntar(m->prog, sizeof m->prog, i18n("A seguir"));
-      juntar(m->prog, sizeof m->prog, ep);
-      if (ci->nomeEpisodio[0]) juntar(m->prog, sizeof m->prog, ci->nomeEpisodio);
+  // KALIDORA (lista 3, A26): O BLOCO DO EPISODIO. "T1E335" e, na mesma
+  // linha, "Faltam 23 min" (ou "A seguir" se nao comecou); embaixo o nome do
+  // episodio EM PORTUGUES (o do TMDB, o mesmo do card) e a barrinha. Episodio
+  // terminado mostra o proximo, como o card. Filme nao comecado: sem bloco.
+  { CatItem e = *ci, prox;
+    int emCurso;
+    if (serie && e.temporada > 0 && e.episodio > 0 && e.progresso >= ajustes_cw_concluido() &&
+        continuar_proximo(ci, &prox))
+      e = prox;
+    emCurso = e.progresso > 0 && e.progresso < ajustes_cw_concluido();
+    if (serie && e.temporada > 0 && e.episodio > 0) {
+      char ch[64];
+      const char *nm;
+      m->temEp = 1;
+      snprintf(m->epRot, sizeof m->epRot, i18n("T%dE%d"), e.temporada, e.episodio);
+      desc_chave_ep(&e, ch, sizeof ch);
+      nm = desc_nome_ep(ch);
+      if (!nm || !nm[0] || desc_nome_episodio_generico(nm, e.episodio)) nm = e.nomeEpisodio;
+      snprintf(m->epNome, sizeof m->epNome, "%s", nm ? nm : "");
+    } else if (emCurso) {
+      m->temEp = 1;
+      snprintf(m->epRot, sizeof m->epRot, "%s", i18n("Filme"));
+    }
+    if (m->temEp) {
+      if (emCurso && e.restanteMin > 0) snprintf(m->epDir, sizeof m->epDir, i18n("Faltam %d min"), e.restanteMin);
+      else if (emCurso) snprintf(m->epDir, sizeof m->epDir, i18n("%d%% assistido"), e.progresso);
+      else snprintf(m->epDir, sizeof m->epDir, "%s", i18n("A seguir"));
+      m->epFrac = emCurso ? (float)e.progresso / 100.0f : 0.0f;
     } }
 
   { AmigosTitulo t;
     if (temId(ci) && amigostitulo_obter(ci->imdb, &t))
       amigostitulo_linha_ilha(&t, m->amigos, sizeof m->amigos); }
-  if (serie && temId(ci)) agenda_frase(ci->imdb, m->agenda, sizeof m->agenda);
   m->salvo = st && st->salvo;
   m->visto = st && st->visto == 1;
 }
@@ -337,6 +358,15 @@ static float linhaIcone(const char *icone, const char *texto, float x, float y, 
   return LINHA_H;
 }
 
+// KALIDORA (lista 3, B13): durante a abertura o ctxmenu desenha a foto do
+// banner ele mesmo (a do card viaja ate ela); aqui so o logo e o veu nao.
+int ctxinfo_arte_externa = 0;
+GfxRect ctxinfo_arte_rect(const CatItem *ci, float x, float y, float w) {
+  if (!ci || !arteDe(ci)) return (GfxRect){ 0, 0, 0, 0 };
+  return (GfxRect){ x + PAD, y + PAD, w - 2.0f * PAD, ARTE_H };
+}
+const char *ctxinfo_arte_url(const CatItem *ci) { return ci ? arteDe(ci) : NULL; }
+
 // O MESMO LACO mede e desenha: a altura nunca discorda do desenho.
 static float fazer(const CatItem *ci, const CtxInfoEstado *st, float x, float y, float w,
                    float a, float ca, int desenhar) {
@@ -353,6 +383,10 @@ static float fazer(const CatItem *ci, const CtxInfoEstado *st, float x, float y,
   // cache de textura); sem ela, o logo vira cabecalho.
   if (arte) {
     GfxRect r = { x + PAD, y, w - 2.0f * PAD, ARTE_H };
+    if (desenhar && ctxinfo_arte_externa) {
+      logotitulo_desenhar(ci, ci->titulo, TXT_ILHA_NOME, r.x + INSET, r.y + r.h - 18.0f - LOGO_H,
+                          LOGO_W, LOGO_H, r.w - 2.0f * INSET, ca);
+    } else
     if (desenhar) {
       GLuint t = tex_obter_larg(arte, r.w);
       float raio = 22.0f / r.h;
@@ -373,36 +407,23 @@ static float fazer(const CatItem *ci, const CtxInfoEstado *st, float x, float y,
     y += 8.0f + 52.0f + 12.0f;
   }
 
-  // META + CLASSIFICACAO, e os generos embaixo.
-  { float cl = m.classif[0] ? badge_largura(m.classif) + 12.0f : 0.0f;
-    TxtLinha t = txt_linha_corta(TXT_ILHA_META, m.meta, 243, 242, 239, 255, cw - cl);
-    float h = (float)t.h > BADGE_H ? (float)t.h : BADGE_H;
-    if (m.meta[0] || m.classif[0]) {
-      if (desenhar) {
-        txt_desenhar_alpha(t, cx, y + (h - (float)t.h) * 0.5f, .78f * ca);
-        if (m.classif[0])
-          badge_desenhar(cx + (m.meta[0] ? (float)t.w + 12.0f : 0.0f), y + (h - BADGE_H) * 0.5f,
-                         m.classif, BADGE_NEUTRO, ca);
-      }
-      y += h + 6.0f;
-    } }
-  if (m.genero[0]) {
-    TxtLinha t = txt_linha_corta(TXT_ILHA_GENERO, m.genero, 243, 242, 239, 255, cw);
-    if (desenhar) txt_desenhar_alpha(t, cx, y, .52f * ca);
+  // KALIDORA (lista 3, A26), de cima para baixo: ano · duracao · generos;
+  // notas; o BLOCO DO EPISODIO; a sinopse em ate tres linhas; amigos.
+  if (m.meta[0]) {
+    TxtLinha t = txt_linha_corta(TXT_ILHA_META, m.meta, 243, 242, 239, 255, cw);
+    if (desenhar) txt_desenhar_alpha(t, cx, y, .78f * ca);
     y += (float)t.h + 4.0f;
   }
 
-  // NOTAS: a linha da pagina de titulo. Enquanto o resumo esta no ar e nao ha
-  // nota nenhuma, tres pilulas de esqueleto marcam o lugar.
   if (m.temNotas) {
     NotasPlano p;
-    y += 12.0f;
+    y += 8.0f;
     notasui_planejar(&p, m.cru, cw, 0.0f, NULL);
     if (desenhar) notasui_desenhar_linha(&p, cx, y + NOTAS_H * 0.5f, ca);
     y += NOTAS_H;
   } else if (m.notasCarregando) {
     int i;
-    y += 12.0f;
+    y += 8.0f;
     if (desenhar)
       for (i = 0; i < 3; i++)
         gfx_cor((GfxRect){ cx + (float)i * 92.0f, y + (NOTAS_H - 24.0f) * 0.5f, 80.0f, 24.0f },
@@ -410,38 +431,46 @@ static float fazer(const CatItem *ci, const CtxInfoEstado *st, float x, float y,
     y += NOTAS_H;
   }
 
-  // SINOPSE, ate quatro linhas.
+  if (m.temEp) {
+    const float bp = 16.0f;
+    float bx = x + PAD, bw = w - 2.0f * PAD, by, bh, tw = bw - 2.0f * bp;
+    TxtLinha rot = txt_linha_corta(TXT_ILHA_META, m.epRot, 243, 242, 239, 255, tw * 0.5f);
+    TxtLinha dir = txt_linha_corta(TXT_ILHA_META, m.epDir, 243, 242, 239, 255, tw * 0.5f);
+    TxtLinha nom = txt_linha_corta(TXT_G23B, m.epNome[0] ? m.epNome : "", 243, 242, 239, 255, tw);
+    float l1 = (float)(rot.h > dir.h ? rot.h : dir.h);
+    y += 16.0f;
+    by = y;
+    bh = bp + l1 + (m.epNome[0] ? 4.0f + (float)nom.h : 0.0f) + (m.epFrac > 0.0f ? 14.0f + 5.0f : 0.0f) + bp;
+    if (desenhar) {
+      gfx_cor((GfxRect){ bx, by, bw, bh }, 16.0f / bh, 1, 1, 1, .07f * ca);
+      txt_desenhar_alpha(rot, bx + bp, by + bp, .82f * ca);
+      txt_desenhar_alpha(dir, bx + bw - bp - (float)dir.w, by + bp, .82f * ca);
+      if (m.epNome[0]) txt_desenhar_alpha(nom, bx + bp, by + bp + l1 + 4.0f, ca);
+      if (m.epFrac > 0.0f) {
+        float ar, ag, ab, yb = by + bh - bp - 5.0f;
+        ajustes_acento(&ar, &ag, &ab);
+        gfx_cor((GfxRect){ bx + bp, yb, tw, 5.0f }, 0.5f, 1, 1, 1, .16f * ca);
+        gfx_cor((GfxRect){ bx + bp, yb, tw * (m.epFrac > 1.0f ? 1.0f : m.epFrac), 5.0f }, 0.5f, ar, ag, ab, ca);
+      }
+    }
+    y += bh;
+  }
+
+  // SINOPSE, ate tres linhas (A26).
   if (m.sinopse && m.sinopse[0]) {
     int i;
-    quebrarSinopse(m.sinopse, cw);
-    y += 16.0f;
+    sinMax = 3; quebrarSinopse(m.sinopse, cw); sinMax = CTXI_SIN_LINHAS;
+    y += 14.0f;
     for (i = 0; i < sinCache.n; i++) {
       if (desenhar) {
         TxtLinha t = txt_linha_corta(TXT_ILHA_TEXTO, sinCache.l[i], 243, 242, 239, 255, cw);
-        txt_desenhar_alpha(t, cx, y + (float)i * SIN_LEAD, .66f * ca);
+        txt_desenhar_alpha(t, cx, y + (float)i * SIN_LEAD, .70f * ca);
       }
     }
-    if (sinCache.n) y += (float)sinCache.n * SIN_LEAD -
-                         (SIN_LEAD - 24.0f);
+    if (sinCache.n) y += (float)sinCache.n * SIN_LEAD - (SIN_LEAD - 24.0f);
   }
 
-  // ONDE PAROU, AMIGOS, AGENDA.
-  if (m.prog[0] || m.amigos[0] || m.agenda[0]) y += 14.0f;
-  if (m.prog[0]) {
-    y += linhaIcone("aj_circle-play", m.prog, cx, y, cw, ca, desenhar);
-    if (m.progFrac > 0.0f) {
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      if (desenhar) {
-        gfx_cor((GfxRect){ cx + ICONE + 12.0f, y, cw - ICONE - 12.0f, 4.0f }, 0.5f, 1, 1, 1, .14f * ca);
-        gfx_cor((GfxRect){ cx + ICONE + 12.0f, y, (cw - ICONE - 12.0f) * m.progFrac, 4.0f }, 0.5f,
-                ar, ag, ab, ca);
-      }
-      y += 10.0f;
-    }
-  }
-  if (m.amigos[0]) y += linhaIcone("aj_users", m.amigos, cx, y, cw, ca, desenhar);
-  if (m.agenda[0]) y += linhaIcone("aj_calendar", m.agenda, cx, y, cw, ca, desenhar);
+  if (m.amigos[0]) { y += 14.0f; y += linhaIcone("aj_users", m.amigos, cx, y, cw, ca, desenhar); }
 
   // SELOS de estado: o que ja e verdade sobre o titulo nesta conta.
   if (m.salvo || m.visto) {

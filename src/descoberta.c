@@ -1,4 +1,5 @@
 #include "arteurl.h"
+#include "continuar.h"
 #include "descoberta.h"
 #include "dados.h"
 #include "idioma.h"
@@ -37,6 +38,7 @@
 #include "servidores.h"
 #include "descdebounce.h"
 #include "nlanc.h"
+#include "nuviosync.h"
 #include <stdint.h>   /* uintptr_t: a geracao viaja no argumento do fio */
 #include <stdio.h>
 #include <string.h>
@@ -3505,15 +3507,17 @@ static int montarContinuar(CatItem *saida, int max) {
   // num fio so — a mesma razao do vetor de Decl mais abaixo.
   static CatItem doTrakt[CONT_MAX], daConta[CONT_MAX];
   // Tres fontes: conta, Trakt e Simkl, cada uma com ate CONT_MAX.
-  static Cand juntos[CONT_MAX * 3];
+  static Cand juntos[CONT_MAX * 4];
   // Os REMOTOS numa lista so (Trakt e Simkl), por ponteiro. E ela que a conta
   // enfrenta abaixo: para a regra "a mesma obra entra uma vez, a mais recente
   // ganha", Trakt e Simkl sao a mesma pergunta feita a dois servicos.
-  static CatItem *remotos[CONT_MAX * 2];
+  static CatItem *remotos[CONT_MAX * 3];
   // O lote do Simkl vai no HEAP e so quando e pedido: 12 CatItem sao ~190 KB,
   // e na Samsung (teto de 128 MiB do WebAssembly) nao se paga isso em BSS para
   // quem nunca vinculou o Simkl.
   CatItem *doSimkl = NULL;
+  CatItem *doNuvio = NULL;   // KALIDORA: conta oficial do Nuvio (nuviosync.c)
+  int nN = 0;
   int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
 
   // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Nuvio,
@@ -3535,6 +3539,8 @@ static int montarContinuar(CatItem *saida, int max) {
   int querConta = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_CONTA;
   int querTrakt = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_TRAKT;
   int querSimkl = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_SIMKL) && simkl_ativo();
+  // KALIDORA: "Nuvio oficial" (so leitura). Em "Todas" so entra com vinculo.
+  int querNuvio = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_NUVIO) && nuviosync_ativo();
 
   if (max > CONT_MAX) max = CONT_MAX;
   __atomic_add_fetch(&cwGer, 1u, __ATOMIC_RELAXED);
@@ -3555,6 +3561,39 @@ static int montarContinuar(CatItem *saida, int max) {
   }
   if (fonte == AJ_CWF_SIMKL && !simkl_ativo())
     printf("[desc] continuar assistindo: fonte Simkl sem vinculo; fileira vazia\n");
+  if (fonte == AJ_CWF_NUVIO && !nuviosync_ativo())
+    printf("[desc] continuar assistindo: fonte Nuvio oficial sem vinculo; fileira vazia\n");
+  // KALIDORA: CONTA OFICIAL DO NUVIO. Pausados + "a seguir" calculado como o da
+  // conta (episodio depois do ultimo visto). As sementes vao para a lista de
+  // "a seguir" (cwordem) ANTES do enfeite: e por ela que trakt.c confere no
+  // Cinemeta que o episodio existe e vira a temporada quando preciso.
+  if (querNuvio) {
+    static char nvSeeds[CONT_MAX][64];
+    static CatItem nvCat;
+    const char *nvIds[CONT_MAX];
+    int nSd = 0, k;
+    doNuvio = (CatItem *)malloc(sizeof(CatItem) * CONT_MAX);
+    if (doNuvio) {
+      nN = nuviosync_continuar(doNuvio, CONT_MAX, nvSeeds, &nSd, CONT_MAX);
+      for (k = 0; k < nSd; k++) nvIds[k] = nvSeeds[k];
+      descCwoDefinir(cwo_nuvio_definir, nvIds, nSd);
+      // Id que nao e do IMDb (tmdb:, kitsu:): o catalogo local pode ter a arte.
+      for (k = 0; k < nN; k++) {
+        char base[64];
+        if (!strncmp(doNuvio[k].imdb, "tt", 2)) continue;
+        idbase_copiar(doNuvio[k].imdb, base, sizeof base);
+        memset(&nvCat, 0, sizeof nvCat);
+        if (cat_copiar_por_id(base, doNuvio[k].tipo, &nvCat)) {
+          if (!doNuvio[k].titulo[0]) snprintf(doNuvio[k].titulo, sizeof doNuvio[k].titulo, "%s", nvCat.titulo);
+          if (!doNuvio[k].poster[0]) snprintf(doNuvio[k].poster, sizeof doNuvio[k].poster, "%s", nvCat.poster);
+          if (!doNuvio[k].backdrop[0]) snprintf(doNuvio[k].backdrop, sizeof doNuvio[k].backdrop, "%s", nvCat.backdrop);
+          if (!doNuvio[k].logo[0]) snprintf(doNuvio[k].logo, sizeof doNuvio[k].logo, "%s", nvCat.logo);
+        }
+      }
+      if (nN > 0) nN = descEnfeitar(doNuvio, nN);
+      nN = filtrarRemoto(doNuvio, nN, cwo_conta_a_seguir, &fora);
+    }
+  } else descCwoDefinir(cwo_nuvio_definir, NULL, 0);
 
   // TRAKT E SIMKL NA MESMA OBRA: progresso vence sugestao sem prova. Os dois
   // costumam concordar (muita gente sincroniza um no outro), e dois cards da
@@ -3579,6 +3618,14 @@ static int montarContinuar(CatItem *saida, int max) {
     repetidos++;
     if (candidatoVence(&doSimkl[i], remotos[achou]))
       remotos[achou] = &doSimkl[i];
+  }
+  for (i = 0; i < nN; i++) {
+    int k, achou = -1;
+    for (k = 0; k < nR && achou < 0; k++)
+      if (mesmaObra(remotos[k], &doNuvio[i])) achou = k;
+    if (achou < 0) { if (nR < (int)(sizeof remotos / sizeof *remotos)) remotos[nR++] = &doNuvio[i]; continue; }
+    repetidos++;
+    if (candidatoVence(&doNuvio[i], remotos[achou])) remotos[achou] = &doNuvio[i];
   }
   nL = querConta ? continuarLocal(daConta, CONT_MAX) : 0;
   // KALIDORA: "SO O TRAKT" NAO APAGA O QUE ESTA TV ACABOU DE GRAVAR. Filme
@@ -3609,7 +3656,7 @@ static int montarContinuar(CatItem *saida, int max) {
 
   // Os "a seguir" que a desmarcacao moveu (Trakt/Simkl acima; a conta, que ja
   // foi montada em contaASeguir, entra pelo seu proprio registro e pelo id novo).
-  { const char *aj[CONT_MAX * 3];
+  { const char *aj[CONT_MAX * 4];
     int k;
     for (k = 0; k < nAjustados; k++) aj[k] = ajustadosIds[k];
     descCwoDefinir(cwo_ajustados_definir, aj, nAjustados); }
@@ -3689,8 +3736,9 @@ static int montarContinuar(CatItem *saida, int max) {
       int troca;
       int pa = emAndamento(juntos[k].item->progresso);
       int pb = emAndamento(juntos[k - 1].item->progresso);
-      if (ajustes_cw_ordem() != CWO_PADRAO && pa != pb) troca = pa;
-      else if (a != b) troca = a > b;
+      // KALIDORA (11/12): sem "em andamento antes do a seguir" — so o instante.
+      (void)pa; (void)pb;
+      if (a != b) troca = a > b;
       else        troca = juntos[k].ord < juntos[k - 1].ord;
       if (!troca) break;
       { Cand t = juntos[k - 1]; juntos[k - 1] = juntos[k]; juntos[k] = t; }
@@ -3705,10 +3753,10 @@ static int montarContinuar(CatItem *saida, int max) {
   // "Proximos episodios" com eles. `showUnairedNextUp` desligado os tira de vez
   // (shouldShowNextUpEpisodeForContinueWatching do web): antes esta preferencia
   // tambem nao era lida por ninguem.
-  { static CwoItem cwo[CONT_MAX * 3];
-    static Cand ordenados[CONT_MAX * 3];
-    static int perm[CONT_MAX * 3];
-    static const char *futIds[CONT_MAX * 3];
+  { static CwoItem cwo[CONT_MAX * 4];
+    static Cand ordenados[CONT_MAX * 4];
+    static int perm[CONT_MAX * 4];
+    static const char *futIds[CONT_MAX * 4];
     long long agora = (long long)time(NULL) * 1000LL;
     int modo = ajustes_cw_ordem(), naoExibidos = ajustes_cw_mostrar_nao_exibidos();
     int proxFora = 0, escondidos = 0, semData = 0, principal, nFut = 0, mp, mf, w = 0;
@@ -3812,6 +3860,7 @@ static int montarContinuar(CatItem *saida, int max) {
              "mantidos os %d card(s) da tela\n", k);
       fflush(stdout);
       free(doSimkl);
+      free(doNuvio);
       return k;
     }
   }
@@ -3822,18 +3871,20 @@ static int montarContinuar(CatItem *saida, int max) {
              saida[i].episodio, saida[i].progresso, juntos[i].ms,
              juntos[i].item >= daConta && juntos[i].item < daConta + CONT_MAX ? "conta"
              : doSimkl && juntos[i].item >= doSimkl && juntos[i].item < doSimkl + CONT_MAX ? "simkl"
+             : doNuvio && juntos[i].item >= doNuvio && juntos[i].item < doNuvio + CONT_MAX ? "nuvio"
              : "trakt");
   }
   // O que ja foi localizado antes entra AQUI, sem rede: a fileira nao pisca em
   // ingles a cada refazagem. O que falta e buscado depois de publicada
   // (localizarContinuarPublicado), para o texto novo nunca atrasar a fileira.
   aplicarLocCache(saida, nJ);
-  printf("[desc] continuar assistindo: %d do Trakt, %d do Simkl (%d fora de 1-90%%), "
+  printf("[desc] continuar assistindo: %d do Trakt, %d do Simkl, %d do Nuvio oficial (%d fora de 1-90%%), "
          "%d da conta, %d repetido(s); %d na fileira\n",
-         nT, nS, fora, nL, repetidos, nJ);
+         nT, nS, nN, fora, nL, repetidos, nJ);
   fflush(stdout);
   // O lote do Simkl ja foi COPIADO para `saida` acima; nada mais aponta nele.
   free(doSimkl);
+  free(doNuvio);
   return nJ;
 }
 
@@ -3920,8 +3971,22 @@ int desc_continuar_otimista(int indice) {
   int n, k, mudou, travou;
   if (!ci || !ci->imdb[0]) return 0;
   novo = *ci;
+  // KALIDORA (lista 3, B11): episodio de serie TERMINADO tambem vai para a
+  // frente na hora, ja como o PROXIMO episodio (continuar_proximo, com a lista
+  // que o player acabou de usar), sem esperar o Trakt. A identidade e a mesma
+  // que o "a seguir" do Trakt traz depois (base:T:E), entao a resposta dele
+  // nao remonta a fileira.
+  if (!strcmp(novo.tipo, "series") && novo.temporada > 0 && novo.episodio > 0 &&
+      novo.progresso >= ajustes_cw_concluido()) {
+    CatItem prox;
+    if (!continuar_proximo(ci, &prox)) return 0;
+    novo = prox;
+    novo.progresso = 0;
+    novo.retomadoMs = (long long)time(NULL) * 1000LL;
+  } else
   if (novo.progresso < ajustes_cw_minimo() || novo.progresso >= ajustes_cw_concluido()) return 0;
   if (ajustes_cw_fonte() == AJ_CWF_SIMKL && !simkl_ativo()) return 0;
+  if (ajustes_cw_fonte() == AJ_CWF_NUVIO && !nuviosync_ativo()) return 0;
   if (!strcmp(novo.tipo, "series") && novo.temporada >= 0 && novo.episodio > 0) {
     char base[64];
     idbase_copiar(ci->imdb, base, sizeof base);
@@ -10482,6 +10547,7 @@ void desc_abrir_sessao(void) {
   pthread_mutex_unlock(&vtTrava);
   sobIndice = -1;
   cwo_conta_definir(NULL, 0);
+  cwo_nuvio_definir(NULL, 0);
   cwo_ajustados_definir(NULL, 0);
   cwo_publicar_futuros(NULL, 0);
   cat_definir_tudo(NULL, 0, NULL, 0);

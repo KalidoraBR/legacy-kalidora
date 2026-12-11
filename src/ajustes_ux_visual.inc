@@ -19,7 +19,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_TRADUZ_CRITICAS: return "aj_message-square";
     case AJ_DEEPL_CHAVE: return "aj_key-round";
     case AJ_IA_CHAVE: return "aj_key-round";
-    case AJ_IA_AUTO: case AJ_IA_SERVICO: return "aj_captions";
+    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_LEG_ASS_APP: return "aj_captions";
     case AJ_HERO_TRANSICAO: return "aj_layout-dashboard";
     case AJ_FIL_ORDEM: return "aj_rows-3";
     case AJ_FIL_LIMITE: return "aj_rows-3";
@@ -159,7 +159,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_FONTE_AQUECER: return "aj_wifi";
     case AJ_FONTE_TOCAR_CONFERINDO: return "aj_zap";
     case AJ_FONTE_PRAZO: return "aj_list-video";
-    case AJ_FONTE_PRIORIDADE: case AJ_FONTE_HDR: return "aj_list-video";
+    case AJ_FONTE_PRIORIDADE: case AJ_FONTE_HDR: case AJ_FONTE_SRV_PRIMEIRO: return "aj_list-video";
     case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: return "aj_list-video";
     case AJ_FONTE_ESCOPO: case AJ_FONTE_OUTROS: return "aj_list-video";
     case AJ_FONTE_ADDONS_PERM: return "aj_puzzle";
@@ -278,6 +278,12 @@ static const char *ajVisualIcone(int op) {
     case AJ_SAIR: return "aj_log-out";
     case AJ_TRAKT: return "aj_plug";
     case AJ_SIMKL: return "aj_plug";
+    case AJ_NV_ENTRAR: return "aj_log-in";
+    case AJ_NV_PERFIL: return "aj_user-round";
+    case AJ_NV_ADD_SOMAR: case AJ_NV_ADD_TROCAR: case AJ_NV_ADD_RESTAURAR: return "aj_cloud";
+    case AJ_NV_SAIR: return "aj_log-out";
+    case AJ_NV_PLUGINS: return "aj_cloud";
+    case AJ_NV_SEGUIR: return "aj_cloud";
     case AJ_SALVOS_DEST: return "aj_plug";
     case AJ_CW_FONTE: return "aj_plug";
     case AJ_CW_PROXIMO: return "aj_plug";

@@ -13,6 +13,9 @@
 // Teto da espera pelo quadro real depois de o player dar a fonte por aberta:
 // fonte so de audio, ou host que nao anda a posicao, nao ficam na arte.
 #define ABRECINE_SEGURA_MS 4000u
+// KALIDORA (lista 3, A25): o logo acaba de acender, e so entao a dissolucao.
+#define ABRECINE_LOGO_MS     220u
+#define ABRECINE_DISSOLVE_MS 450u
 
 typedef struct {
   int viva;        // o quadro anterior estava abrindo
@@ -21,6 +24,7 @@ typedef struct {
   Uint32 fim;      // quando o player deu a fonte por aberta
   float veu;       // 1 = a tela cinema cobre; cai a 0 (crossfade) so com imagem real
   float foco;      // 0 = a arte nitida do detalhe, 1 = recuada (desfocada e escura)
+  Uint32 dissolve; // KALIDORA (10/12): quando a dissolucao comecou (0 = ainda nao)
   int calado;      // 1 = sem OSD desde a abertura ate a primeira tecla (inclusive DV pausado)
 } AbreCine;
 

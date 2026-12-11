@@ -285,6 +285,13 @@ static const char *uxSinonimos(int op) {
     case AJ_HERO_PASTA_DETALHES: return "pasta colecao detalhes destaque hero folder collection details title";
     case AJ_TRADUZ_CRITICAS: return "traduzir traducao criticas comentarios trakt pausa ingles portugues mymemory deepl";
     case AJ_DEEPL_CHAVE: return "deepl chave traducao traduzir criticas api key";
+    case AJ_FONTE_SRV_PRIMEIRO: return "servidor pessoal jellyfin emby plex media server primeiro prioridade fonte addon ordem";
+    case AJ_NV_ENTRAR: case AJ_NV_SAIR: return "nuvio oficial conta vincular desvincular login sync sincronizar leitura";
+    case AJ_NV_PERFIL: return "nuvio oficial perfil conta";
+    case AJ_NV_SEGUIR: return "nuvio oficial manter igual seguir automatico sincronizar addons plugins espelhar";
+    case AJ_NV_PLUGINS: return "nuvio oficial plugins repositorio scrapers importar trazer somar";
+    case AJ_NV_ADD_SOMAR: case AJ_NV_ADD_TROCAR: case AJ_NV_ADD_RESTAURAR: return "nuvio oficial addons add-ons importar trazer somar substituir restaurar copia";
+    case AJ_LEG_ASS_APP: return "legenda ass ssa estilo estilizada cor posicao fonte letreiros anime libass embutida subtitle styled";
     case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE:
       return "traduzir traducao legenda legendas ia inteligencia artificial gemini groq chave api key portugues ingles automatico subtitle translate ai";
     case AJ_HERO_EXPANDIDO: return "destaque expandido banner grande hero expandir seta cima continuar assistindo animacao";
@@ -338,7 +345,9 @@ static const char *uxCaminhoAntigo(int op) {
     case AJ_PERFIL_ATIVO: case AJ_SYNC: case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_SAIR:
     case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_SALVOS_DEST: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_ENQUETES:
     case AJ_HIST_CONTA: case AJ_SOCIAL:
+    case AJ_NV_ENTRAR: case AJ_NV_PERFIL: case AJ_NV_ADD_SOMAR: case AJ_NV_ADD_TROCAR: case AJ_NV_ADD_RESTAURAR: case AJ_NV_SAIR: case AJ_NV_PLUGINS: case AJ_NV_SEGUIR:
       return "Contas e serviços";
+    case AJ_FONTE_SRV_PRIMEIRO:
     case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_PRIORIDADE: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
     case AJ_FONTE_GRUPO: case AJ_FONTE_GRUPO_SESSOES:
     case AJ_LINK_REUSAR: case AJ_LINK_PRAZO:

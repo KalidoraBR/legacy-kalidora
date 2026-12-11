@@ -949,6 +949,38 @@ static int acimaDoTetoAuto(const Stream *s) { return !ordemDoAddon() && !cabeNoT
 static int ehPlugin(const Stream *s) {
   return !strncmp(s->bingeGroup, "nuvio-plugin|", 13);
 }
+// KALIDORA (10/12): "Servidor pessoal primeiro". As fontes do Jellyfin/Emby
+// (bingeGroup "jellyfin|"/"emby|") e do Plex ("plex|") vao para a frente
+// da fila automatica: entram primeiro na ordem e ganham um bonus de pontos
+// grande o bastante para vencer qualquer fonte de add-on no modo Melhor.
+// Sem o ajuste, nada muda.
+static int ehServidorPessoal(const Stream *s) {
+  return !strncmp(s->bingeGroup, "jellyfin|", 9) || !strncmp(s->bingeGroup, "emby|", 5) ||
+         !strncmp(s->bingeGroup, "plex|", 5);
+}
+#define SRV_BONUS 100000000L
+static void srvNaFrenteIdx(int *idx, int total, const Stream *base) {
+  int k = 0;
+  if (!ajustes_fonte_srv_primeiro() || !idx || !base) return;
+  for (int i = 0; i < total; i++)
+    if (ehServidorPessoal(&base[idx[i]])) {
+      int v = idx[i];
+      memmove(&idx[k + 1], &idx[k], sizeof *idx * (size_t)(i - k));
+      idx[k++] = v;
+    }
+}
+// Depois da fila montada: as do servidor que entraram nela passam a frente,
+// na ordem em que ja estavam. `marca[q]` diz se a posicao q e do servidor.
+static void srvNaFrenteFila(int *fila, int nf, const unsigned char *marca) {
+  int k = 0;
+  if (!ajustes_fonte_srv_primeiro() || !fila || !marca) return;
+  for (int i = 0; i < nf; i++)
+    if (marca[fila[i]]) {
+      int v = fila[i];
+      memmove(&fila[k + 1], &fila[k], sizeof *fila * (size_t)(i - k));
+      fila[k++] = v;
+    }
+}
 
 // StreamFit no automatico (R9): so uma fonte MEDIDA como pesada demais para a
 // conexao desce. Exige o mesmo que a folha exige — bytes exatos, duracao real
@@ -2155,12 +2187,14 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   c = calloc((size_t)total, sizeof *c);
   if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || !copia || !c) goto fim;
   memcpy(copia, lista, sizeof *copia * (size_t)total);
+  for (int q = 0; q < total; q++) ordem[q] = ORD(q);
+  srvNaFrenteIdx(ordem, total, lista);
   for (int q = 0; q < total; q++) {
-    int i = ORD(q);
+    int i = ordem[q];
     const Stream *s = &lista[i];
-    ordem[q] = i;
     if (!ordemDoAddon() && i == preferida && fonteregra_no_escopo(&escopo, ehPlugin(s))) pref = q;
     pts[q] = pontos(s); acima[q] = (unsigned char)acimaDoTetoAuto(s);
+    if (ajustes_fonte_srv_primeiro() && ehServidorPessoal(s)) pts[q] += SRV_BONUS;
     // A marca historica nao sabe qual debrid falhou. Aplicar a mesma marca a
     // outro servico esconderia justamente a alternativa que a pessoa pediu.
     // O addon pode estar dizendo "fora de cache no TB"; isso nao responde
@@ -2182,6 +2216,11 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   nf = fonteauto_fila_o(ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR,
                        total, pref, pts, acima, excl, grp, rk,
                        ajustes_fonte_ordem_uso(), total, fila);
+  if (ajustes_fonte_srv_primeiro()) {
+    unsigned char *m1 = calloc((size_t)total, 1);
+    if (m1) { for (int q = 0; q < total; q++) m1[q] = (unsigned char)ehServidorPessoal(&copia[ordem[q]]);
+              srvNaFrenteFila(fila, nf, m1); free(m1); }
+  }
   regraBloqueou = !nf && livres > 0;
   for (int q = 0; q < nf; q++) {
     int i = ordem[fila[q]];
@@ -2487,9 +2526,11 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
     while (q > 0 && fontes[ordem[q-1]].addonOrdem > fontes[i].addonOrdem) { ordem[q] = ordem[q-1]; q--; }
     ordem[q] = i;
   }
+  srvNaFrenteIdx(ordem, total, fontes);
   for (int q = 0; q < total; q++) {
     int i = ordem[q]; const Stream *s = &fontes[i];
     pts[q] = pontosDoAlvo(s, alvo ? alvo : ""); acima[q] = acimaDoTetoAuto(s);
+    if (ajustes_fonte_srv_primeiro() && ehServidorPessoal(s)) pts[q] += SRV_BONUS;
     excl[q] = !fontefiltro_permite(&p->filtro, &s->filtro) ||
               s->urlP2P || (s->foraCache && !s->infoHash[0]) || ehInformativa(s) || excedeDecoder(s) ||
               (!s->infoHash[0] && fontesmortas_idade(s) >= 0);
@@ -2514,6 +2555,11 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
       nc = fonteauto_fila_o(ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR,
               total, pref, pts, acima, excl, grupo, rank, ajustes_fonte_ordem_uso(), total, fila);
     }
+  }
+  if (ajustes_fonte_srv_primeiro()) {
+    unsigned char *m2 = calloc((size_t)total, 1);
+    if (m2) { for (int q = 0; q < total; q++) m2[q] = (unsigned char)ehServidorPessoal(&fontes[ordem[q]]);
+              srvNaFrenteFila(fila, nc, m2); free(m2); }
   }
   for (int q = 0; q < nc; q++) {
     int i = ordem[fila[q]]; const Stream *s = &fontes[i];
@@ -2679,14 +2725,18 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       free(pts); free(acima); free(excl); free(grp); free(rk);
       return -1;
     }
+    unsigned char *m3 = calloc((size_t)total, 1);
+    for (q = 0; q < total; q++) ordem[q] = ORD(q);
+    srvNaFrenteIdx(ordem, total, lista);
     for (q = 0; q < total; q++) {
-      int i = ORD(q);
-      ordem[q] = i;
+      int i = ordem[q];
+      if (m3) m3[q] = (unsigned char)ehServidorPessoal(&lista[i]);
       // A lembrada entra na frente da fila, mas nunca fora do escopo: plugin
       // escolhido a mao num dia nao toca sozinho com "so add-ons" (bloqueador
       // 2.0.3).
       if (!ordemDoAddon() && i == pref && fonteregra_no_escopo(&cfgEscopo, ehPlugin(&lista[i]))) posPref = q;
       pts[q] = pontos(&lista[i]);
+      if (m3 && m3[q] && ajustes_fonte_srv_primeiro()) pts[q] += SRV_BONUS;
       acima[q] = (unsigned char)acimaDoTetoAuto(&lista[i]);
       int mot = motivoForaDoAuto(i, &c.filtro);
       excl[q] = (unsigned char)(mot != MOT_FICA);
@@ -2699,6 +2749,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     if (lgMp4Primeiro()) mp4PrimeiroNaFaixa(ordem, pts, grp, excl, total);
     pthread_mutex_unlock(&verTrava);
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
+    srvNaFrenteFila(fila, nf, m3); free(m3);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
   free(pts); free(acima); free(excl); free(grp); free(rk);
@@ -5734,12 +5785,20 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
   // NV_FOLHA_MARGEM das tres bordas, raio NV_FOLHA_RAIO, sombra curta e uma
   // luz larga no canto de cima — o mesmo material da ilha do relogio. O ajuste
   // de vidro escolhe o miolo: translucido (gfx_vidro_folha) ou solido.
+  // KALIDORA (11/12): medicao do tranco ao abrir/fechar a folha (log da TV:
+  // quadros de 50-87 ms no detalhe). So registra quadro lento.
+  { Uint64 t0 = SDL_GetPerformanceCounter(), t1, t2; double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
   { const int vid = ajustes_vidro();
     GfxRect corpo={x,FOLHA_MARGEM,FOLHA_W,NV_TELA_H-2*FOLHA_MARGEM};
     gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,0,0,(vid?.30f:.42f)*anim);
     if (vid) gfx_vidro_folha(corpo,FOLHA_RAIO_IL/corpo.h,anim);
     else plrui_material_s(corpo,FOLHA_RAIO_IL,0,anim,1); }
+  t1 = SDL_GetPerformanceCounter();
   corpoFolha(x, FOLHA_W, anim, agora, 0);
+  t2 = SDL_GetPerformanceCounter();
+  if ((double)(t2 - t0) * f > 20.0)
+    printf("[folha] quadro lento: fundo %.1f ms, corpo %.1f ms (anim %.2f, %d fontes)\n",
+           (double)(t1 - t0) * f, (double)(t2 - t1) * f, anim, n); }
 }
 // `anim` aqui e o alfa do corpo (sombra a variavel da mola de proposito: na
 // ilha quem manda na opacidade e a forma, nao a mola da folha).

@@ -52,6 +52,7 @@ int  ctxhold_evento(CtxHold *h, const SDL_Event *e, int celulaAceita);
 int  ctxhold_passo(CtxHold *h, Uint32 agora, int feedback);
 void ctxhold_cancelar(CtxHold *h);
 // 0..1, para teste e para quem desenha a propria barra.
+void  ctxhold_aura(const CtxHold *h, GfxRect r, Uint32 agora);   // KALIDORA (A24)
 float ctxhold_progresso(const CtxHold *h, Uint32 agora);
 
 // Indice no catalogo global do titulo pelo IMDb (com ou sem ":temp:ep") ou

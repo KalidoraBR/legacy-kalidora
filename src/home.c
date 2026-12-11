@@ -357,6 +357,16 @@ static GfxRect ancoraFoco; static int temAncoraFoco = 0;
 static uint64_t itemFocoSessao;
 static unsigned itemFocoCatalogo;
 static void publicarItemFoco(void) {
+  // KALIDORA (lista 3, B12): a ARTE vira copia propria. `itemFoco.arte` vinha
+  // apontando para um buffer reaproveitado (arte_card_retomada ->
+  // posterprov/still): quando os cards SEGUINTES da fileira eram desenhados no
+  // mesmo quadro, ele passava a ter a foto do ULTIMO card (o Digimon depois do
+  // Bleach), e era essa que o menu do segurar-OK usava na animacao.
+  static char arteFixa[NV_TEX_URL_MAX];
+  if (itemFoco.arte && itemFoco.arte != arteFixa) {
+    snprintf(arteFixa, sizeof arteFixa, "%s", itemFoco.arte);
+    itemFoco.arte = arteFixa;
+  }
   itemFocoSessao = perfis_sessao_geracao();
   itemFocoCatalogo = cat_revisao();
   temItemFoco = 1;
@@ -7782,6 +7792,9 @@ static void auraPassada(GfxRect c, float rp, float f, float t, float cr, float c
 }
 static void desenhaAura(GfxRect c, float raioFrac, float f) {
   float rp = raioFrac * c.h, px, py;
+  // KALIDORA (dono, 10/12): segurar OK SEM animacao. A aura nao aparece mais
+  // (nem a barrinha antiga): segura e o painel abre.
+  if (1) return;
   if (f <= 0.003f) return;
   if (f > 1.0f) f = 1.0f;
   // contorno de fundo bem fraco (o caminho que falta)
@@ -7792,6 +7805,13 @@ static void desenhaAura(GfxRect c, float raioFrac, float f) {
     gfx_cor((GfxRect){ px - 16.0f, py - 16.0f, 32.0f, 32.0f }, 0.5f, 0.72f, 0.68f, 1.0f, 0.35f);
     gfx_cor((GfxRect){ px - 6.0f, py - 6.0f, 12.0f, 12.0f }, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f);
   }
+}
+
+// KALIDORA (lista 3, A24): a mesma aura nas outras telas (Biblioteca, Busca,
+// catalogos). `raioPx` = o raio do cartao em pixels.
+void aura_desenhar(GfxRect c, float raioPx, float f) {
+  if (c.h <= 1.0f) return;
+  desenhaAura(c, raioPx / c.h, f);
 }
 
 static void pintarCartao(const CartaoFoco *k, float raio) {

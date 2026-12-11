@@ -117,6 +117,9 @@ char *assrender_marcar_tailandes(const char *txt) {
 #include <ass/ass.h>
 #include "gfx.h"
 #include "bidi.h"
+#ifdef NV_ANDROID
+#include "ajustes.h"
+#endif
 
 #define ASS_TEX_INICIAL 64
 
@@ -263,6 +266,7 @@ typedef struct { char nome[96]; size_t tam; unsigned long long amostra; } AssFon
 #define ASS_FONTES_TETO_BYTES (96u * 1024u * 1024u)
 static AssFonteVista assFontesVistas[ASS_FONTES_MAX];
 static int assNFontesVistas;
+static int assFontesNovas;   // fonte anexada nova desde o ultimo documento (ver ass_carregar)
 static size_t assBytesFontesVistas;
 static char assFallbackFont[768], assFonteLocal[768];
 static int assFonteRegistrada;
@@ -378,8 +382,16 @@ static void ass_carregar_pasta_locked(void) {
 
 static void ass_aplicar_fontes_locked(void) {
   if (!assRenderer) return;
+#ifdef NV_ANDROID
+  /* Como o Nuvio oficial no Android (libass + fontes do sistema): familia que
+   * o arquivo pede e nao veio no MKV (Trebuchet MS da Crunchyroll, Arial) cai
+   * na Roboto, com o Bold de verdade (as duas estao em fonts/ do app). */
+  ass_set_fonts(assRenderer, assFallbackFont[0] ? assFallbackFont : NULL, "Roboto",
+                ASS_FONTPROVIDER_AUTODETECT, NULL, 1);
+#else
   ass_set_fonts(assRenderer, assFallbackFont[0] ? assFallbackFont : NULL, "Arial",
                 ASS_FONTPROVIDER_AUTODETECT, NULL, 1);
+#endif
 }
 
 // Explicit selection changes only. Routine packet delivery keeps the original
@@ -453,7 +465,9 @@ static void ass_iniciar_locked(int sistema) {
         snprintf(r, sizeof r, "%s/../fonts", env);
         if (access(r, R_OK) == 0) {
           snprintf(fontDir, sizeof fontDir, "%s", r);
-          snprintf(fallbackFont, sizeof fallbackFont, "%s/InterDisplay-Regular.ttf", r);
+          snprintf(fallbackFont, sizeof fallbackFont, "%s/Roboto-Regular.ttf", r);
+          if (access(fallbackFont, R_OK) != 0)
+            snprintf(fallbackFont, sizeof fallbackFont, "%s/InterDisplay-Regular.ttf", r);
         }
       }
     }
@@ -581,7 +595,19 @@ static void ass_trilha_tailandes(ASS_Track *t) {
 
 static void ass_plain_style_locked(const PlainAssStyle *p) {
   ASS_Style *s;
+#ifdef NV_ANDROID
+  PlainAssStyle semEstilo;
+#endif
   if (!assTrack || !assTrack->n_styles) return;
+#ifdef NV_ANDROID
+  /* Android, "Legenda ASS com estilo" ligada (dono, 10/12): a ASS do arquivo
+   * fica com as cores, fonte, caixa e posicao do autor; o estilo pessoal da
+   * Legenda principal vale so para texto simples. Antes do memcmp, para o
+   * estilo guardado bater e nao reaplicar a cada quadro. */
+  if (!assTextoSimples && p->overrides && ajustes_legenda_ass_app()) {
+    semEstilo = *p; semEstilo.overrides = 0; p = &semEstilo;
+  }
+#endif
   if (plainAplValido && !memcmp(p, &plainApl, sizeof *p)) return;
   if (!assTextoSimples) {
     if (!authoredStyles) {
@@ -893,6 +919,12 @@ static int ass_carregar(const char *corpo, size_t tamanho, unsigned geracao, int
   ass_authored_styles_free();
   if (assTrack) ass_free_track(assTrack);
   assTrack = track;
+  /* Fontes anexadas que chegaram DEPOIS do primeiro quadro (anexo grande,
+   * lido por arquivo: Rayearth, 10/12): o libass ja tinha resolvido
+   * "Trebuchet MS" para a reserva e guarda isso no cache. O ass_set_fonts
+   * refaz o fontselect e esvazia os caches, e a familia do autor passa a
+   * valer. So quando entrou fonte nova, nao a cada recarga. */
+  if (assFontesNovas) { assFontesNovas = 0; ass_aplicar_fontes_locked(); }
   ass_trilha_tailandes(track);
   plainTimingValid = 0;
   /* Authored ASS retains its own margins after a converted plain track. */
@@ -1172,6 +1204,7 @@ int assrender_adicionar_fonte(const char *nome, const void *dados, size_t tamanh
         assNFontesVistas = 0; assBytesFontesVistas = 0;
       }
       ass_add_font(assLib, nome, (const char *)dados, (int)tamanho);
+      assFontesNovas = 1;
       { AssFonteVista *v = &assFontesVistas[assNFontesVistas++];
         snprintf(v->nome, sizeof v->nome, "%s", nome);
         v->tam = tamanho; v->amostra = am; }

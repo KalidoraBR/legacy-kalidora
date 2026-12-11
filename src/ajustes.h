@@ -482,7 +482,8 @@ static inline const char *ajustes_fonte_selo(int fonte) {
   return fonte == AJ_SALVOS_TRAKT ? "TRAKT" : fonte == AJ_SALVOS_SIMKL ? "SIMKL" : "LOCAL";
 }
 int   ajustes_fonte_biblioteca(void);
-enum { AJ_CWF_AMBAS = 0, AJ_CWF_CONTA = 1, AJ_CWF_TRAKT = 2, AJ_CWF_SIMKL = 3 };
+enum { AJ_CWF_AMBAS = 0, AJ_CWF_CONTA = 1, AJ_CWF_TRAKT = 2, AJ_CWF_SIMKL = 3,
+       AJ_CWF_NUVIO = 4 };   // KALIDORA: conta oficial do Nuvio (so leitura)
 // Envio automatico do registro (Sobre). 1 = ligado.
 int   ajustes_envio_auto(void);
 // Forca da vinheta do fundo do titulo, 0..1 (1 = a medida do web).
@@ -698,6 +699,8 @@ int   ajustes_meta_externo(void);            // preferExternalMetaAddonDetail
 int   ajustes_busca_nuvio(void);      // 0 = Primeiro (padrao), 1 = Por ultimo, 2 = Desligado (#311)
 int   ajustes_busca_origem(void);     // 0 = sem "de <fonte>" nos grupos da busca (#311)
 int   ajustes_busca_cinemeta(void);
+int   ajustes_fonte_srv_primeiro(void); // KALIDORA: 1 = Jellyfin/Emby/Plex antes dos add-ons no automatico
+int   ajustes_legenda_ass_app(void); // KALIDORA: 1 = ASS embutida desenhada pelo app (libass, Android)
 int   ajustes_ia_auto(void);      // KALIDORA (R2): traduzir legenda automaticamente
 int   ajustes_ia_servico(void);   // KALIDORA (R2): 0 Gemini, 1 Groq   // 0 = Cinemeta fora da busca (#231)
 int   ajustes_meta_so_cinemeta(void);

@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "nuviosync.h"
 #include "traduz.h"
 #include "legia.h"   // KALIDORA (R2)
 #include "legfontes.h"
@@ -752,6 +753,18 @@ typedef enum {
   // KALIDORA (R2): traducao de legenda por IA. LOCAL; a chave fica em arquivo
   // proprio (legia.c), nunca no ajustes.txt.
   AJ_IA_AUTO, AJ_IA_SERVICO, AJ_IA_CHAVE,
+  // KALIDORA (10/12): legenda ASS/SSA embutida desenhada pelo app (libass),
+  // com cor, posicao e letreiros. Desligado = o player do Android desenha
+  // texto simples, como antes. LOCAL, so Android, padrao Ligado.
+  AJ_LEG_ASS_APP,
+  // KALIDORA (10/12): fontes do servidor pessoal (Jellyfin/Emby/Plex) tocam
+  // antes das dos add-ons na escolha automatica. LOCAL, padrao Desligado.
+  AJ_FONTE_SRV_PRIMEIRO,
+  // KALIDORA (11/12): conta OFICIAL do Nuvio, so leitura (nuviosync.c). Acoes;
+  // os tokens moram em nuviooficial-p<N>.txt (0600), nunca no ajustes.txt.
+  AJ_NV_ENTRAR, AJ_NV_PERFIL, AJ_NV_ADD_SOMAR, AJ_NV_ADD_TROCAR, AJ_NV_ADD_RESTAURAR, AJ_NV_SAIR,
+  AJ_NV_PLUGINS,
+  AJ_NV_SEGUIR,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1078,7 +1091,7 @@ static const char *V_CW[]        = { "Card", "Largo", "P\xc3\xb4ster" };
 // tests/simkl_cw.sh confere rotulo por indice. O rotulo era "Ambas"
 // (ambas o que? #312); agora "Todas as fontes": o Simkl so entra com vinculo
 // feito, e a ajuda da linha diz a regra inteira. O valor gravado nao mudou.
-static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Nuvio", "Trakt", "Simkl" };
+static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Nuvio", "Trakt", "Simkl", "Nuvio oficial" };
 // `continueWatchingSortMode`, normalizado em normalizeContinueWatchingSortMode.
 static const char *V_CW_ORDEM[]  = { "Padrão", "Estilo streaming", "Separar futuros" };
 // Itens por fileira da Home (#163). O INDICE e o que fica gravado; o numero de
@@ -1453,7 +1466,7 @@ static const Opcao OPCOES[AJ_N] = {
 
   ESC("Mostrar \"Continuar assistindo\"", V_LIGA, 2), // continueWatchingEnabled
   ESC("OK no card",                     V_CW_OK, 2),  // local, ver V_CW_OK
-  ESC("Fonte do \"Continuar assistindo\"", V_CW_FONTE, 4),   // local, ver V_CW_FONTE
+  ESC("Fonte do \"Continuar assistindo\"", V_CW_FONTE, 5),   // local, ver V_CW_FONTE
   ESC("Estilo do \"Continuar assistindo\"", V_CW, 3), // continueWatchingCardStyle
   ESC("Miniatura do episódio",      V_LIGA, 2),   // useEpisodeThumbnailsInCw
   ESC("Desfocar próximo episódio",  V_LIGA, 2),   // blurContinueWatchingNextUp
@@ -1913,6 +1926,16 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Traduzir legenda automaticamente (IA)", V_LIGA, 2),  // local: iaAutoLocal
   ESC("Serviço da tradução por IA", V_IA_SERVICO, 2),       // local: iaServicoLocal
   ACAO("Chave da IA (tradução de legenda)"),
+  ESC("Legenda ASS com estilo", V_LIGA, 2),   // local: legAssAppLocal
+  ESC("Servidor pessoal primeiro", V_LIGA, 2), // local: fonteSrvPrimeiroLocal
+  ACAO("Vincular conta Nuvio"),
+  ACAO("Perfil do Nuvio"),
+  ACAO("Trazer add-ons: somar"),
+  ACAO("Trazer add-ons: substituir"),
+  ACAO("Restaurar add-ons anteriores"),
+  ACAO("Desvincular conta Nuvio"),
+  ACAO("Trazer plugins do Nuvio"),
+  ACAO("Manter igual ao Nuvio"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2256,6 +2279,11 @@ static const char *CHAVE[] = {
   "logoTamTituloLocal", "logoTamPlayerLocal",
   "srvFileirasLocal",
   "iaAutoLocal", "iaServicoLocal", "-iaChave",
+  "legAssAppLocal",
+  "fonteSrvPrimeiroLocal",
+  "-nvEntrar", "-nvPerfil", "-nvAddSomar", "-nvAddTrocar", "-nvAddRestaurar", "-nvSair",
+  "-nvPlugins",
+  "-nvSeguir",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2730,7 +2758,9 @@ int ajustes_foco_no_indice(void) { return focoIndice; }
 static int sairArmado;
 static int pedeConfirmacao(int op) {
   return op == AJ_SAIR || op == AJ_IPTV_REMOVER || op == AJ_STALKER_LIMPAR || op == AJ_XTREAM_LIMPAR || op == AJ_M3U_LIMPAR || op == AJ_JF_SAIR ||
-         op == AJ_EM_SAIR || op == AJ_PX_SAIR;
+         op == AJ_EM_SAIR || op == AJ_PX_SAIR ||
+         op == AJ_NV_ADD_SOMAR || op == AJ_NV_ADD_TROCAR || op == AJ_NV_ADD_RESTAURAR || op == AJ_NV_SAIR ||
+         op == AJ_NV_PLUGINS || (op == AJ_NV_SEGUIR && !nuviosync_seguir());
 }
 
 // --- folha "Ordenar e ativar fileiras" --------------------------------------
@@ -3669,6 +3699,8 @@ int ajustes_selos_streaming(void) { return lig(AJ_SELOS_STREAMING); }
 int ajustes_hero_expandido(void) { return lig(AJ_HERO_EXPANDIDO); }
 int ajustes_ep_destaque(void) { return valor[AJ_EP_ESTILO] != 1; }
 int ajustes_traduz_criticas(void) { return lig(AJ_TRADUZ_CRITICAS); }
+int ajustes_legenda_ass_app(void) { return lig(AJ_LEG_ASS_APP); }   // KALIDORA, padrao Ligado
+int ajustes_fonte_srv_primeiro(void) { return lig(AJ_FONTE_SRV_PRIMEIRO); }   // KALIDORA, padrao Desligado
 int ajustes_ia_auto(void) { return lig(AJ_IA_AUTO); }                   // KALIDORA (R2)
 int ajustes_ia_servico(void) { return valor[AJ_IA_SERVICO] == 1 ? 1 : 0; }
 int ajustes_hero_pasta_detalhes(void) { return lig(AJ_HERO_PASTA_DETALHES); }
@@ -6084,6 +6116,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_FONTE_UI:
     case AJ_FONTE_MANUAL:
     case AJ_FONTE_AUTO:
+    case AJ_FONTE_SRV_PRIMEIRO:
     case AJ_FONTE_PRIORIDADE: case AJ_FONTE_HDR:   /* o que esta TV mostra e o que a rede dela aguenta */
     case AJ_FONTE_REPOR:
     case AJ_FONTE_TOCAR_CONFERINDO:
@@ -6226,6 +6259,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_PAUSA_ELENCO: /* nem o elenco */
     case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE: /* KALIDORA: desta TV */
     case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE: /* KALIDORA (R2): desta TV */
+    case AJ_LEG_ASS_APP:    /* KALIDORA: o libass e deste aparelho */
     case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_CONTAGEM: /* idem: local desta TV */
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: /* o web nao tem a fileira de formato */
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE: /* o web nao tem o Seekr */
@@ -6254,7 +6288,7 @@ static int soNaTv(int op) {
     case AJ_FIL_LIMITE: case AJ_FIL_ORDEM:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_PROPORCAO_PADRAO: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE: case AJ_SIN_DESCANSO_TAM:
-    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO:
+    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_ASS_APP:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY:
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
@@ -6844,7 +6878,7 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_DV7) return 1;
 #endif
 #ifndef NV_ANDROID
-  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_TUNNELING) return 1;
+  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_TUNNELING || op == AJ_LEG_ASS_APP) return 1;
 #endif
 #if defined(NV_ANDROID) && !defined(NV_P2P_MOTOR)
   if (op == AJ_P2P_LIMITE || op == AJ_P2P_DESTINO) return 1;
@@ -7123,6 +7157,88 @@ static void jfAtivar(int op) {
   teclado_abrir_com("Usuário do Jellyfin", "", 64, XT_ALFA_CONTA, NULL);
 }
 
+// KALIDORA: CONTA OFICIAL DO NUVIO, SO LEITURA (nuviosync.h).
+static char nvEmail[160];   // entre o teclado do e-mail e o da senha
+static const char *nvTexto(int op) {
+  static char buf[440];
+  int e = nuviosync_estado();
+  int ligado = nuviosync_ativo();
+  if (op == AJ_NV_ENTRAR) {
+    if (e == NVS_ENTRANDO) return i18n("Entrando…");
+    if (e == NVS_ERRO || e == NVS_EXPIROU) return nuviosync_erro();
+    if (ligado) { snprintf(buf, sizeof buf, i18n("Vinculada: %s"), nuviosync_email()); return buf; }
+    return i18n("conectar");
+  }
+  if (!ligado && op != AJ_NV_ADD_RESTAURAR) return i18n("Vincule a conta Nuvio primeiro");
+  if (op == AJ_NV_PERFIL) {
+    if (nuviosync_perfis_carregando()) return i18n("lendo perfis…");
+    snprintf(buf, sizeof buf, "%s (%d)", nuviosync_perfil_nome()[0] ? nuviosync_perfil_nome() : i18n("Perfil"),
+             nuviosync_perfil_indice());
+    return buf;
+  }
+  if (op == AJ_NV_ADD_SOMAR || op == AJ_NV_ADD_TROCAR) {
+    int st = nuviosync_addons_estado(), modo = nuviosync_addons_modo();
+    int meu = (op == AJ_NV_ADD_TROCAR) == (modo == 1);
+    if (meu && (sairArmado == op || st == NVA_APLICANDO || st == NVA_FEITO || st == NVA_ERRO))
+      return nuviosync_addons_resumo();
+    return "";
+  }
+  if (op == AJ_NV_ADD_RESTAURAR) {
+    if (sairArmado == op) return i18n("OK de novo: volta a lista guardada");
+    if (nuviosync_addons_estado() == NVA_APLICANDO || nuviosync_addons_estado() == NVA_FEITO) {
+      if (nuviosync_addons_modo() == 2) return nuviosync_addons_resumo();
+    }
+    return nuviosync_addons_copia_resumo();
+  }
+  if (op == AJ_NV_SAIR) return sairArmado == op ? i18n("OK de novo para desvincular") : "";
+  if (op == AJ_NV_SEGUIR) {
+    if (sairArmado == op) return i18n("OK de novo: sua lista passa a seguir a do Nuvio");
+    if (!nuviosync_seguir()) return i18n("Desligado");
+    if (nuviosync_seguir_ocupado()) return i18n("Ligado · conferindo…");
+    snprintf(buf, sizeof buf, "%s%s%s", i18n("Ligado"), nuviosync_seguir_resumo()[0] ? " · " : "", nuviosync_seguir_resumo());
+    return buf;
+  }
+  if (op == AJ_NV_PLUGINS) {
+    int st = nuviosync_plugins_estado();
+    if (sairArmado == op || st == NVA_FEITO || st == NVA_ERRO || st == NVA_LENDO) return nuviosync_plugins_resumo();
+    return "";
+  }
+  return "";
+}
+static void nvAtivar(int op) {
+  if (op == AJ_NV_ENTRAR) {
+    if (nuviosync_estado() == NVS_ENTRANDO) return;
+    if (nuviosync_ativo() && nuviosync_estado() == NVS_LIGADO) { nuviosync_perfis_recarregar(); return; }
+    stCampo = AJ_NV_ENTRAR;
+    nvEmail[0] = 0;
+    teclado_abrir_com("E-mail da conta Nuvio", "Conta oficial do Nuvio. Só leitura: nada é enviado para lá.",
+                      150, XT_ALFA_CONTA, NULL);
+    teclado_tipo(TECLADO_TIPO_EMAIL);
+    return;
+  }
+  if (!nuviosync_ativo() && op != AJ_NV_ADD_RESTAURAR) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+  if (op == AJ_NV_PERFIL) {
+    if (nuviosync_perfis_n() < 1) { nuviosync_perfis_recarregar(); return; }
+    nuviosync_perfil_proximo();
+    if (ajustes_cw_fonte() == AJ_CWF_NUVIO || ajustes_cw_fonte() == AJ_CWF_AMBAS) desc_refazer_continuar();
+    return;
+  }
+  if (op == AJ_NV_ADD_SOMAR || op == AJ_NV_ADD_TROCAR) {
+    // Segundo OK: so aplica o que foi lido e mostrado na linha.
+    if (nuviosync_addons_estado() == NVA_PRONTO && nuviosync_addons_modo() == (op == AJ_NV_ADD_TROCAR))
+      nuviosync_addons_aplicar();
+    return;
+  }
+  if (op == AJ_NV_ADD_RESTAURAR) { nuviosync_addons_restaurar(); return; }
+  if (op == AJ_NV_PLUGINS) { nuviosync_plugins_aplicar(); return; }
+  if (op == AJ_NV_SEGUIR) { nuviosync_seguir_alternar(); return; }
+  if (op == AJ_NV_SAIR) {
+    nuviosync_desvincular();
+    if (ajustes_cw_fonte() == AJ_CWF_NUVIO || ajustes_cw_fonte() == AJ_CWF_AMBAS) desc_refazer_continuar();
+    return;
+  }
+}
+
 // EMBY: o mesmo desenho do Jellyfin, sem Quick Connect (so usuario e senha).
 static const char *emTexto(int op) {
   static char buf[192];
@@ -7313,6 +7429,7 @@ static const char *textoLeitura(int op) {
                              : p2pmotor_disponivel() ? i18n("Nesta TV") : i18n("Não configurado");
   if (op >= AJ_JF_SERVIDOR && op <= AJ_JF_SAIR) return jfTexto(op);
   if (op >= AJ_EM_SERVIDOR && op <= AJ_EM_SAIR) return emTexto(op);
+  if (op >= AJ_NV_ENTRAR && op <= AJ_NV_SEGUIR) return nvTexto(op);
   if (op >= AJ_PX_ENTRAR && op <= AJ_PX_SAIR) return pxTexto(op);
   if (op == AJ_P2P_URL) return p2pEndereco[0] ? p2pEndereco : i18n("Não configurado");
   if (op == AJ_CURADORIA_URL) return curadoria_url()[0] ? curadoria_url() : i18n("Não configurado");
@@ -7831,6 +7948,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
     case AJ_TRADUZ_CRITICAS: return "Traduz para o idioma do app as críticas do Trakt que aparecem ao pausar. O original aparece primeiro e a tradução entra no lugar. Grátis pelo MyMemory (cerca de 5 mil letras por dia); com a chave da DeepL, usa a DeepL. Cada crítica é traduzida uma vez só e fica guardada nesta TV.";
+    case AJ_LEG_ASS_APP: return "Legendas ASS embutidas no vídeo (comuns em animes) aparecem com as cores, posições, fontes e letreiros do arquivo, desenhadas pelo app. Desligado: o player do Android mostra só o texto, sem estilo, como antes. Vale a partir do próximo vídeo.";
     case AJ_IA_AUTO: return "Quando o vídeo não tem legenda em português (nem nos addons nem embutida), traduz para o português uma legenda de outro idioma enquanto você assiste, começando do ponto em que está. Ordem da origem: embutida no vídeo, do servidor de mídia (Jellyfin) e em inglês de addon. Desligado: só traduz quando você escolher no menu de legendas.";
     case AJ_IA_SERVICO: return "Qual IA faz a tradução. Gemini (Google) tem chave gratuita e traduz melhor. Groq também é gratuito, mas a tradução costuma ser mais fraca.";
     case AJ_IA_CHAVE: return "Sua chave de API do serviço escolhido acima (Gemini: aistudio.google.com; Groq: console.groq.com). Fica só nesta TV e aparece mascarada. Vazio apaga.";
@@ -7869,6 +7987,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_GUIA_CATEGORIAS: return "Oculto no guia";
     case AJ_EPG_MEMORIA: return "Pouca memória: programa atual e próximas 24 horas. Grade completa: programação disponível. Automático adapta ao aparelho. Não altera canais nem cache no disco.";
     case AJ_EPG_PAIS: return "De que país vem a programação dos canais no Guia. Automático escolhe pelo idioma e pelos nomes dos canais (RO:, |RO|…). A grade do próprio provedor Xtream entra sempre que existir.";
+    case AJ_FONTE_SRV_PRIMEIRO: return "Na escolha automática, as fontes do seu servidor (Jellyfin, Emby ou Plex) tentam primeiro. Se o título não estiver lá ou não abrir, segue para os add-ons, na ordem deles. Vale só nesta TV.";
     case AJ_FONTE_MANUAL: return "Ao mandar reproduzir, abre a lista de fontes em vez de escolher sozinho. Canal ao vivo não pergunta.";
     case AJ_FONTE_AUTO: return "Melhor fonte: prefere 4K, Dolby Vision e MP4 e confere uma fonte por vez. Primeira da lista: toca a primeira que o addon mandou e não confere nenhuma outra — para quem já filtra e ordena no AIOStreams.";
     case AJ_FONTE_PRIORIDADE:
@@ -8091,6 +8210,14 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_EM_SERVIDOR: return "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://";
     case AJ_EM_ENTRAR: return "Pede usuário e senha do Emby. A senha só vai ao servidor e nunca é guardada; fica só um token nesta TV e neste perfil.";
     case AJ_EM_SAIR: return "Pede o OK duas vezes. Encerra a sessão no servidor e apaga o token desta TV.";
+    case AJ_NV_ENTRAR: return "Vincula a sua conta oficial do Nuvio a este perfil, só para LER: Continuar assistindo e add-ons. Nada é enviado ao Nuvio. A senha só vai no login e não é guardada; fica um token nesta TV.";
+    case AJ_NV_PERFIL: return "OK passa para o próximo perfil da sua conta Nuvio. É dele que vêm o Continuar assistindo e os add-ons.";
+    case AJ_NV_ADD_SOMAR: return "O primeiro OK lê os add-ons do Nuvio e mostra os que você ainda não tem. O segundo OK adiciona só esses, na ordem do Nuvio.";
+    case AJ_NV_ADD_TROCAR: return "O primeiro OK mostra o que vai mudar. O segundo troca TODOS os seus add-ons pelos do Nuvio, na ordem de lá (sem duplicados). Antes, guarda uma cópia da sua lista.";
+    case AJ_NV_ADD_RESTAURAR: return "Volta a lista de add-ons que você tinha antes do último \"substituir\". Pede o OK duas vezes.";
+    case AJ_NV_SAIR: return "Pede o OK duas vezes. Apaga o vínculo e o token desta TV. Nada muda na sua conta Nuvio.";
+    case AJ_NV_SEGUIR: return "Ligado, o app confere o Nuvio ao abrir e a cada 15 minutos. Seus add-ons e plugins ficam iguais aos do Nuvio, na mesma ordem: o que entrar ou sair lá, entra ou sai aqui. Antes de mudar os add-ons, guarda uma cópia (use Restaurar). Nada é enviado ao Nuvio.";
+    case AJ_NV_PLUGINS: return "O primeiro OK lê os repositórios de plugins do Nuvio e mostra os que faltam aqui. O segundo OK os soma (sem duplicados). Os do tipo DEX são só do app Android oficial e não rodam aqui.";
     case AJ_PX_ENTRAR: return "Mostra um código de 4 letras: digite em plex.tv/link no celular. Nada é digitado nesta TV; só um token fica aqui.";
     case AJ_PX_SERVIDOR: return "OK passa para o próximo servidor da sua conta Plex.";
     case AJ_PX_SAIR: return "Pede o OK duas vezes. Apaga os tokens desta TV; o aparelho continua listado em plex.tv/devices até você remover.";
@@ -8344,6 +8471,8 @@ static const char *efeitoOpcao(int op) {
       // sem explicacao. Mesma frase de simkl.h, que as outras telas usam.
       if (valor[op] == AJ_CWF_SIMKL && !simklauth_token()[0])
         return "Vincule o Simkl em Ajustes: sem o vínculo, a fileira fica vazia.";
+      if (valor[op] == AJ_CWF_NUVIO && !nuviosync_ativo())
+        return "Vincule a conta Nuvio em Ajustes: sem o vínculo, a fileira fica vazia.";
       return "Vale para este perfil. Ao mudar, a fileira é remontada na hora.";
     case AJ_IDIOMA:
       return "Ao mudar, as fileiras são remontadas para os títulos saírem no idioma novo.";
@@ -10001,7 +10130,24 @@ static void eventoTela(const SDL_Event *e) {
       return;
     }
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
-    if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
+    if (pedeConfirmacao(focoOp) && sairArmado != focoOp) {
+      // KALIDORA: o primeiro OK do "Trazer add-ons" ja le as duas listas; a
+      // linha armada mostra o que vai entrar antes do segundo OK.
+      if (focoOp == AJ_NV_ADD_SOMAR || focoOp == AJ_NV_ADD_TROCAR) {
+        if (!nuviosync_ativo()) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+        nuviosync_addons_preparar(focoOp == AJ_NV_ADD_TROCAR);
+      }
+      if (focoOp == AJ_NV_ADD_RESTAURAR && !nuviosync_addons_tem_copia()) {
+        uxNotificar("Não há cópia de add-ons para restaurar."); return;
+      }
+      if (focoOp == AJ_NV_SAIR && !nuviosync_ativo()) return;
+      if (focoOp == AJ_NV_SEGUIR && !nuviosync_ativo()) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+      if (focoOp == AJ_NV_PLUGINS) {
+        if (!nuviosync_ativo()) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+        nuviosync_plugins_preparar();
+      }
+      sairArmado = focoOp; return;
+    }
     sairArmado = 0;
     if(focoOp==AJ_IPTV_REMOVER) {
       IptvConta c;
@@ -10109,6 +10255,7 @@ static void eventoTela(const SDL_Event *e) {
     }
     if (focoOp >= AJ_JF_SERVIDOR && focoOp <= AJ_JF_SAIR) { jfAtivar(focoOp); return; }
     if (focoOp >= AJ_EM_SERVIDOR && focoOp <= AJ_EM_SAIR) { emAtivar(focoOp); return; }
+    if (focoOp >= AJ_NV_ENTRAR && focoOp <= AJ_NV_SEGUIR) { nvAtivar(focoOp); return; }
     if (focoOp >= AJ_PX_ENTRAR && focoOp <= AJ_PX_SAIR) { pxAtivar(focoOp); return; }
     if (focoOp == AJ_PERFIL_EDITAR) { pessoas_abrir_perfil(); return; }
     if (focoOp == AJ_P2P_TESTAR) { p2pTesteIniciar(); return; }
@@ -10239,6 +10386,27 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         protegerLocais();
         uxNotificar(e < 0 ? "Regex inválida: ignorada" : "Ajuste salvo nesta TV.");
       }
+      else if (stCampo == AJ_NV_ENTRAR) {
+        // KALIDORA: e-mail, depois a senha (mascarada). A senha vai direto
+        // para nuviosync_entrar, que a apaga; nada dela fica no disco.
+        if (!nvEmail[0]) {
+          if (teclado_texto()[0]) {
+            snprintf(nvEmail, sizeof nvEmail, "%s", teclado_texto());
+            teclado_esquecer();
+            teclado_abrir_com("Senha da conta Nuvio", "", 128, JF_ALFA_SENHA, NULL);
+            teclado_tipo(TECLADO_TIPO_SENHA);
+            teclado_mascarar(1);
+            r = TECLADO_NADA;
+          }
+        } else {
+          char senha[200];
+          snprintf(senha, sizeof senha, "%s", teclado_texto());
+          teclado_esquecer();
+          nuviosync_entrar(nvEmail, senha);   // apaga a senha
+          memset(senha, 0, sizeof senha);
+          memset(nvEmail, 0, sizeof nvEmail);
+        }
+      }
       else if (stCampo == AJ_JF_SERVIDOR)     jellyfin_definir_servidor(teclado_texto());
       else if (stCampo == AJ_EM_SERVIDOR)     emby_definir_servidor(teclado_texto());
       else if ((stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) && !jfUsuario[0] && teclado_texto()[0]) {
@@ -10261,7 +10429,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       }
       else if (stCampo >= AJ_POSTER_INST && stCampo <= AJ_POSTER_MODELO) pstDefinir(stCampo, teclado_texto());
       else if (debIdx(stCampo) >= 0)          debDefinir(stCampo, teclado_texto());
-      else if (stCampo != AJ_JF_ENTRAR && stCampo != AJ_EM_ENTRAR) { stalker_definir_portal(teclado_texto()); if (teclado_texto()[0]) registro_aviso_legal(); }
+      else if (stCampo != AJ_JF_ENTRAR && stCampo != AJ_EM_ENTRAR && stCampo != AJ_NV_ENTRAR) { stalker_definir_portal(teclado_texto()); if (teclado_texto()[0]) registro_aviso_legal(); }
       if(!rascunho && (stCampo==AJ_STALKER_PORTAL || stCampo==AJ_STALKER_MAC ||
          stCampo==AJ_XTREAM_SERVIDOR || stCampo==AJ_XTREAM_USUARIO || stCampo==AJ_XTREAM_SENHA))
         guia_recarregar(1);
@@ -10270,6 +10438,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       int tipo=iptvForm.nova && iptvForm.entradaInicial ? iptvForm.tipo : 0;
       if (stCampo == PF_CAMPO) pfPinCancelado();
       if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) { teclado_esquecer(); memset(jfUsuario, 0, sizeof jfUsuario); }
+      if (stCampo == AJ_NV_ENTRAR) { teclado_esquecer(); memset(nvEmail, 0, sizeof nvEmail); }
       stCampo = 0;
       if(tipo) { teclado_esquecer();ajIptvListaAbrir(tipo); }
     } }
@@ -10880,7 +11049,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_DV_MKV:
     case AJ_LEG_FORCADA:
     case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE:
-    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE:
+    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE: case AJ_LEG_ASS_APP:
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_SIN_PAUSA_TAM:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
@@ -10944,6 +11113,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL:
+    case AJ_NV_ENTRAR: case AJ_NV_PERFIL: case AJ_NV_ADD_SOMAR: case AJ_NV_ADD_TROCAR: case AJ_NV_ADD_RESTAURAR: case AJ_NV_SAIR: case AJ_NV_PLUGINS: case AJ_NV_SEGUIR:
       return AJPV_RASTREIO;
     case AJ_VERSAO_I: case AJ_ATUALIZAR: case AJ_ENVIAR_LOG: case AJ_GUIA: case AJ_NOVIDADES20: case AJ_DICASCONTROLE: case AJ_APOIAR:
     case AJ_ENVIO_AUTO: case AJ_VER_REGISTRO: case AJ_LOG_REDE:

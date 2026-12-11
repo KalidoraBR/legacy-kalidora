@@ -89,4 +89,11 @@ float ctxinfo_compacto(const CatItem *ci, const CtxInfoEstado *st, float x, floa
 // retangulo do cartao; ctxinfo_sobre_altura e a altura que isso pede.
 float ctxinfo_sobre_altura(const CatItem *ci, const CtxInfoEstado *st, float w);
 void  ctxinfo_sobre_arte(const CatItem *ci, const CtxInfoEstado *st, GfxRect r, float raioPx, float ca);
+// KALIDORA (lista 3, B13): a abertura do segurar-OK desenha a foto do banner
+// por fora (a do card viaja ate ela). Com ctxinfo_arte_externa = 1, o painel
+// nao pinta a foto nem o veu do banner, so o logo por cima.
+extern int ctxinfo_arte_externa;
+GfxRect ctxinfo_arte_rect(const CatItem *ci, float x, float y, float w);   // w = 0: sem banner
+const char *ctxinfo_arte_url(const CatItem *ci);
+
 #endif

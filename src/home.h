@@ -157,3 +157,5 @@ const char *home_rastro_foco(void);
 int  home_fileira_titulos(int *out, int max, int *pos);
 // Poe o foco da fileira atual no titulo `indice` (a volta do carrossel).
 void home_focar_titulo(int indice);
+// KALIDORA (lista 3, A24): a aura do segurar-OK, para as outras telas.
+void aura_desenhar(GfxRect c, float raioPx, float f);

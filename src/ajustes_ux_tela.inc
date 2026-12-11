@@ -19,7 +19,7 @@ static const Item TELA[] = {
       OPC(AJ_AUDIO_OFFSET),
 #endif
     ROT("Escolha da fonte"),
-      OPC(AJ_FONTE_MANUAL), OPC(AJ_FONTE_PRIORIDADE), OPC(AJ_FONTE_IDIOMA_AUDIO), OPC(AJ_FONTE_PRAZO),
+      OPC(AJ_FONTE_MANUAL), OPC(AJ_FONTE_PRIORIDADE), OPC(AJ_FONTE_SRV_PRIMEIRO), OPC(AJ_FONTE_IDIOMA_AUDIO), OPC(AJ_FONTE_PRAZO),
       OPC(AJ_FONTE_REPOR), OPC(AJ_TAM_MAX),
       OPC(AJ_FONTE_GRUPO), OPC(AJ_FONTE_GRUPO_SESSOES),
       OPC(AJ_LINK_REUSAR), OPC(AJ_LINK_PRAZO),
@@ -79,6 +79,7 @@ static const Item TELA[] = {
       // na Samsung a linha so diria "indisponivel nesta plataforma" (decisao do
       // dono, 04/10).
       OPC(AJ_LEG_SYNC_AUDIO),
+      OPC(AJ_LEG_ASS_APP),   // KALIDORA: ASS embutida com estilo (libass)
 #endif
     ROT("Legenda principal"),
       OPC(AJ_LEG1_TAMANHO), OPC(AJ_LEG1_FONTE), OPC(AJ_LEG1_COR), OPC(AJ_LEG1_OPACIDADE),
@@ -249,6 +250,8 @@ static const Item TELA[] = {
       OPC(AJ_PERFIL_PESQ), OPC(AJ_PERFIL_EDITAR), OPC(AJ_PERFIL_INFANTIL), OPC(AJ_SAIR),
     ROT("Trakt e Simkl"),
       OPC(AJ_TRAKT), OPC(AJ_SIMKL), OPC(AJ_SALVOS_DEST), OPC(AJ_CW_FONTE), OPC(AJ_CW_PROXIMO), OPC(AJ_HIST_CONTA), OPC(AJ_SOCIAL), OPC(AJ_DISCORD),
+    ROT("Nuvio oficial (só leitura)"),   // KALIDORA: nuviosync.c
+      OPC(AJ_NV_ENTRAR), OPC(AJ_NV_PERFIL), OPC(AJ_NV_ADD_SOMAR), OPC(AJ_NV_ADD_TROCAR), OPC(AJ_NV_ADD_RESTAURAR), OPC(AJ_NV_PLUGINS), OPC(AJ_NV_SEGUIR), OPC(AJ_NV_SAIR),
     ROT("Notificações"), OPC(AJ_ENQUETES),
 
   SEC("Esta TV", "Resolução, imagens, efeitos e diagnóstico", "aj_monitor-cog"),

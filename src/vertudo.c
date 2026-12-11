@@ -2368,7 +2368,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   if (lay != VT_LAY_VITRINE) n = atualizarGrade();
   // SEGUROU OK NUM CARTAO ATE O LIMIAR: o menu do cartaz, com o dedo ainda no
   // botao (ctxlista.h).
-  if (ctxhold_passo(&hold, agora, 1) && menuNoFocado()) ctxhold_cancelar(&hold);
+  if (ctxhold_passo(&hold, agora, 0) && menuNoFocado()) ctxhold_cancelar(&hold);
   if (n > VT_MAX) n = VT_MAX;
   vitTudoAvancar(n);
   // Tela cronologica pede todas as paginas sem esperar o foco descer.
@@ -3786,6 +3786,10 @@ void vertudo_desenhar(Uint32 agora) {
     float h=vtTelefone()&&!timeline?VT_CARD_H:372.0f;
     gfx_cor((GfxRect){x0+i*(w+VT_GAP_X),VT_TOPO,w,h},.06f,.12f,.13f,.15f,a);
   }
+  // KALIDORA (lista 3, A24): a aura no cartao segurado (no lugar da ilha).
+  { CatItem itA; const char *arteA = "";
+    if (n > 0 && foco >= 0 && foco < n && viewItem(foco, &itA))
+      ctxhold_aura(&hold, celulaRect(foco, &itA, &arteA), agora); }
   // O que passa da base apaga no fundo, nao e cortado seco na borda da tela.
   // O painel vem depois e fica por cima.
   if (n > 0 && lay != VT_LAY_FLUXO)

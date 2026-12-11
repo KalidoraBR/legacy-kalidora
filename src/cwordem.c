@@ -17,9 +17,11 @@ int cwo_ordenar(const CwoItem *v, int n, int modo, long long agoraMs, int *perm)
     for (i = 0; i < n; i++) perm[i] = i;
     return n;
   }
-  for (i = 0; i < n; i++) if (!v[i].aSeguir) perm[w++] = i;
-  for (i = 0; i < n; i++)
-    if (v[i].aSeguir && (modo == CWO_PADRAO || !cwo_futuro(&v[i], agoraMs))) perm[w++] = i;
+  // KALIDORA (11/12): como nos streamings, o que ja foi ao ar fica na ordem do
+  // ultimo assistido, MISTURANDO em andamento e "a seguir": quem acabou um
+  // episodio agora ve o proximo em primeiro, e nao atras de uma serie pausada
+  // ha dias. So os futuros (ainda nao foram ao ar) vao para o fim.
+  for (i = 0; i < n; i++) if (!cwo_futuro(&v[i], agoraMs)) perm[w++] = i;
   principal = w;
   if (modo != CWO_PADRAO)
     for (i = 0; i < n; i++) if (cwo_futuro(&v[i], agoraMs)) perm[w++] = i;
@@ -158,6 +160,18 @@ void cwo_conta_definir(const char *const *ids, int n) {
   pthread_mutex_unlock(&contaTrava);
 }
 
+// KALIDORA: "a seguir" da conta oficial do Nuvio (nuviosync.c).
+static char nuvio[CWO_CONTA_MAX][40];
+static int nNuvio;
+void cwo_nuvio_definir(const char *const *ids, int n) {
+  int i;
+  pthread_mutex_lock(&contaTrava);
+  nNuvio = 0;
+  for (i = 0; ids && i < n && nNuvio < CWO_CONTA_MAX; i++)
+    if (ids[i] && ids[i][0]) snprintf(nuvio[nNuvio++], sizeof nuvio[0], "%s", ids[i]);
+  pthread_mutex_unlock(&contaTrava);
+}
+
 // Os "a seguir" que a DESMARCACAO moveu (descoberta.c, ajustarASeguir): o id
 // novo ("tt:2:7") nao esta na lista do Trakt/Simkl/conta, que falam do episodio
 // do remoto. Entram aqui e contam como "a seguir" para todo mundo que pergunta.
@@ -179,6 +193,7 @@ int cwo_conta_a_seguir(const char *id) {
   pthread_mutex_lock(&contaTrava);
   for (i = 0; i < nConta && !sim; i++) sim = !strcmp(conta[i], id);
   for (i = 0; i < nAjust && !sim; i++) sim = !strcmp(ajust[i], id);
+  for (i = 0; i < nNuvio && !sim; i++) sim = !strcmp(nuvio[i], id);
   pthread_mutex_unlock(&contaTrava);
   return sim;
 }
@@ -189,6 +204,8 @@ void cwo_conta_trocar(const char *velho, const char *novo) {
   pthread_mutex_lock(&contaTrava);
   for (i = 0; i < nConta; i++)
     if (!strcmp(conta[i], velho)) { snprintf(conta[i], sizeof conta[0], "%s", novo); break; }
+  for (i = 0; i < nNuvio; i++)
+    if (!strcmp(nuvio[i], velho)) { snprintf(nuvio[i], sizeof nuvio[0], "%s", novo); break; }
   pthread_mutex_unlock(&contaTrava);
 }
 

@@ -63,6 +63,7 @@
 //      ao topo empurra o cabecalho para fora da tela na primeira descida.
 #include "menu.h"
 #include "biblioteca.h"
+#include "home.h"
 #include "posterprov.h"
 #include "contalib.h"
 #include "salvos.h"
@@ -2403,20 +2404,13 @@ static void desenhaResumo(void) {
 // NV_HOLD_MS, o mesmo relogio que abre o menu em biblioteca_atualizar. So no
 // cartao em foco que o OK esta segurando; desarma junto com okDesde.
 static void barraHold(GfxRect r, float a) {
-  float h;
-  if (!okDesde || ctx_aberto()) return;
-  h = anim_clamp((float)(SDL_GetTicks() - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
-  if (h <= 0.0f) return;
-  { float g = r.w > 400.0f ? 28.0f : 16.0f;
-    float bx = r.x + g, bw = r.w - g * 2.0f;
-    GfxRect trilho = { bx, r.y + r.h - 16.0f, bw, 4.0f };
-    if (ajustes_vidro()) gfx_vidro_chip(trilho, 0.5f, 0.92f, a);
-    else gfx_cor(trilho, 0.5f, 0.18f, 0.19f, 0.22f, 0.92f * a);
-    gfx_cor((GfxRect){ bx, trilho.y, bw * h, trilho.h }, 0.5f, 0.92f, 0.93f, 0.96f, a);
-    { TxtLinha dica = txt_linha(TXT_MINI, h >= 1.0f ? "Solte para abrir opções"
-                                                     : "Segure para opções",
-                                225, 228, 235, 255);
-      txt_desenhar_alpha(dica, bx, trilho.y - 8.0f - (float)dica.h, 0.92f * a); } }
+  // KALIDORA (lista 3, A24): a AURA da home (A21), sem a barrinha e sem a dica
+  // "Segure para opcoes". Comeca depois do toque curto (150 ms).
+  Uint32 agora = SDL_GetTicks();
+  (void)a;
+  if (!okDesde || ctx_aberto() || agora - okDesde < 150u) return;
+  aura_desenhar(r, r.w > 400.0f ? 14.0f : 12.0f,
+                anim_clamp((float)(agora - okDesde - 150u) / (float)(NV_HOLD_MS - 150u), 0.0f, 1.0f));
 }
 
 static void biblioteca_desenhar_(Uint32 agora) {

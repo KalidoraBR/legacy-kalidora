@@ -370,3 +370,8 @@
   1, /* KALIDORA (R2): auto AI subtitle translation: Off */
   0, /* KALIDORA (R2): AI service: Gemini */
   0, /* KALIDORA (R2): AI key (action) */
+  0, /* KALIDORA: embedded ASS drawn by the app (libass, Android): On */
+  1, /* KALIDORA: personal server sources first in auto-play: Off */
+  0, 0, 0, 0, 0, 0, /* KALIDORA: official Nuvio account (read-only) actions */
+  0, /* KALIDORA: bring plugins from official Nuvio (action) */
+  0, /* KALIDORA: keep in step with official Nuvio (action) */

@@ -1,5 +1,6 @@
 // Ver ctxlista.h.
 #include "ctxlista.h"
+#include "home.h"
 #include "ctxmenu.h"
 #include "catalogo.h"
 #include "ilha.h"
@@ -42,6 +43,14 @@ int ctxhold_evento(CtxHold *h, const SDL_Event *e, int celulaAceita) {
   ctxhold_cancelar(h);
   if (ponteiro_ok_longo()) return CTXH_LONGO;
   return CTXH_TOQUE;
+}
+
+// KALIDORA (lista 3, A24): a aura no cartao segurado (no lugar da ilha
+// "Segure para opcoes"). Busca e catalogos chamam no fim do desenho.
+void ctxhold_aura(const CtxHold *h, GfxRect r, Uint32 agora) {
+  if (!h || !h->armado || h->longo || ctx_aberto() || agora - h->desde < CTXH_TOQUE_MS) return;
+  aura_desenhar(r, 12.0f, anim_clamp((float)(agora - h->desde - CTXH_TOQUE_MS) /
+                                     (float)(NV_HOLD_MS - CTXH_TOQUE_MS), 0.0f, 1.0f));
 }
 
 float ctxhold_progresso(const CtxHold *h, Uint32 agora) {

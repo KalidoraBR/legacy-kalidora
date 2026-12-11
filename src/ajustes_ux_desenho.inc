@@ -733,7 +733,7 @@ static void ajAjudaLinhaDesenhar(int op, float x, float y, float a) {
 static int uxPaiVisual(int op) {
   if (ajLegendaSecundaria(op)) return AJ_LEG_LINGUA2;
   switch (op) {
-    case AJ_FONTE_PRIORIDADE: case AJ_FONTE_PRAZO: case AJ_FONTE_IDIOMA_AUDIO: return AJ_FONTE_MANUAL;
+    case AJ_FONTE_PRIORIDADE: case AJ_FONTE_PRAZO: case AJ_FONTE_IDIOMA_AUDIO: case AJ_FONTE_SRV_PRIMEIRO: return AJ_FONTE_MANUAL;
     case AJ_FONTE_GRUPO_SESSOES: return AJ_FONTE_GRUPO;
     case AJ_LINK_PRAZO: return AJ_LINK_REUSAR;
     case AJ_FONTE_REGEX_PADRAO: case AJ_FONTE_REGEX_MODELO: return AJ_FONTE_REGEX;
@@ -823,7 +823,7 @@ static const char *ajSelo(int op) {
 #if !defined(NV_TPK) && !defined(NV_ANDROID)
   if (op == AJ_DV_MKV) return "Só LG";
 #endif
-  if (op == AJ_LEG_SYNC_AUDIO) return "Android";
+  if (op == AJ_LEG_SYNC_AUDIO || op == AJ_LEG_ASS_APP) return "Android";
   if (uxAvancada(op)) return "Avançado";
   if (!uxTemPadrao(op)) return NULL;
   return escopoDe(op) == ESC_TV ? "Esta TV" : "Este perfil";

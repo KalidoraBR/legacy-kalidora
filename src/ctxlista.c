@@ -64,7 +64,8 @@ int ctxhold_passo(CtxHold *h, Uint32 agora, int feedback) {
   if (ctx_aberto()) { ctxhold_cancelar(h); return 0; }
   p = ctxhold_progresso(h, agora);
   if (p >= 1.0f && segurar_venceu(agora, h->desde ? h->desde : 1, "lista")) { h->longo = 1; return 1; }
-  if (feedback && agora - h->desde >= CTXH_TOQUE_MS)
+  // KALIDORA (12/12): segurar sem animacao em todas as telas.
+  if (0 && feedback && agora - h->desde >= CTXH_TOQUE_MS)
     ilha_atividade(i18n("Segure para opções"), p);
   return 0;
 }

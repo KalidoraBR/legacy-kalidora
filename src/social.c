@@ -114,7 +114,7 @@ static void *carregar(void *arg) {
   // AMIGO DO NUVIO (nosso servico, nao o Trakt): o id vem em socialSlug com o
   // prefixo "nuvio:" (recomenda.c, lerFeedCorpo). O que ele compartilhou ja veio
   // no feed da fileira, entao esta tela responde SEM rede — e sem Trakt, que e
-  // justamente o caso de quem so tem conta Nuvio. Nao ha bio nem cidade: o
+  // justamente o caso de quem so tem conta Kalidora. Nao ha bio nem cidade: o
   // amigo nao publicou isso para amigos, so a atividade.
   if(!strncmp(d->pessoa.socialSlug,"nuvio:",6)) {
     RecAtivAmigo *rec=calloc(20,sizeof *rec); int q,nr=rec?recomenda_amigo_atividades(d->pessoa.socialSlug,rec,20):0;

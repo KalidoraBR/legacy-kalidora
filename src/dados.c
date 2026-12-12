@@ -532,11 +532,118 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 // pelo caminho de 700 ms. Andar pela home virava uma descarga a cada movimento.
 // Posicao de cursor e re-obtivel — perde-la ao fechar o app custa uma rolagem,
 // contra 30-52 ms de quadro travado a cada passo.
+// KALIDORA (12/12): GRAVACAO DURAVEL EM SEGUNDO PLANO. O progresso.txt e
+// gravado com fsync (sobrevive a queda de energia), e o fsync rodava no laco
+// principal: ao pausar, avancar ou a cada 30 s de video a tela congelava ate
+// 1,6 s enquanto o cache do player tambem escrevia no disco (travadas.txt da
+// TV, 11/12). Agora o laco so entrega uma COPIA ao fio, que grava e faz o
+// fsync; gravacoes seguidas viram uma so (vale a ultima). Enquanto a copia nao
+// chega ao disco, dados_ler devolve a copia, e dados_apagar cancela a que
+// estiver no caminho. Ao ir para o fundo/fechar, dados_esperar_duraveis
+// espera o disco (ai nao ha quadro para travar).
+#if !defined(__EMSCRIPTEN__) && !defined(NV_DADOS_TEST) && !defined(NV_DADOS_TRAVA_TESTE)
+#define NV_DURAVEL_FIO 1
+#define DUR_NOME "progresso.txt"
+static pthread_mutex_t durMtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t durCond = PTHREAD_COND_INITIALIZER;
+static char *durPend, *durVoo;     // esperando / sendo gravada agora
+static unsigned durGer, durVooGer; // dados_apagar avanca durGer
+static int durFioVivo;
+
+static void durGravarAgora(const char *conteudo, unsigned ger) {
+  char caminho[600], tmp[600];
+  FILE *f;
+  size_t n = strlen(conteudo);
+  int ok;
+  if (!dados_caminho(caminho, sizeof caminho, DUR_NOME)) return;
+  snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
+  f = fopen(tmp, "w");
+  if (!f) { printf("[dados] progresso: nao abriu o temporario\n"); fflush(stdout); return; }
+  ok = (!n || fwrite(conteudo, 1, n, f) == n) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+  if (fclose(f) != 0) ok = 0;
+  if (!ok) { remove(tmp); printf("[dados] progresso: falha ao gravar\n"); fflush(stdout); return; }
+  pthread_mutex_lock(&durMtx);
+  if (ger != durGer) { pthread_mutex_unlock(&durMtx); remove(tmp); return; }   // apagado no meio
+  ok = rename(tmp, caminho) == 0;
+  pthread_mutex_unlock(&durMtx);
+  if (!ok) { remove(tmp); return; }
+  { int fd = open(dir, O_RDONLY | O_DIRECTORY);
+    if (fd >= 0) { (void)fsync(fd); close(fd); } }
+}
+
+static void *durFio(void *x) {
+  (void)x;
+  pthread_mutex_lock(&durMtx);
+  for (;;) {
+    while (!durPend) pthread_cond_wait(&durCond, &durMtx);
+    durVoo = durPend; durPend = NULL; durVooGer = durGer;
+    { unsigned ger = durVooGer; const char *c = durVoo;
+      pthread_mutex_unlock(&durMtx);
+      durGravarAgora(c, ger);
+      pthread_mutex_lock(&durMtx); }
+    free(durVoo); durVoo = NULL;
+    pthread_cond_broadcast(&durCond);
+  }
+  return NULL;
+}
+
+// 1 = entregue ao fio; 0 = nao deu (o chamador grava do jeito antigo).
+static int durEntregar(const char *conteudo) {
+  char *copia = strdup(conteudo ? conteudo : "");
+  if (!copia) return 0;
+  pthread_mutex_lock(&durMtx);
+  if (!durFioVivo) {
+    pthread_t t;
+    if (pthread_create(&t, NULL, durFio, NULL) != 0) { pthread_mutex_unlock(&durMtx); free(copia); return 0; }
+    pthread_detach(t); durFioVivo = 1;
+  }
+  free(durPend); durPend = copia;
+  pthread_cond_broadcast(&durCond);
+  pthread_mutex_unlock(&durMtx);
+  return 1;
+}
+
+// Copia ainda nao gravada (NULL = o disco esta em dia). Livre com free().
+static char *durCopia(const char *nome) {
+  char *r = NULL;
+  if (strcmp(nome, DUR_NOME)) return NULL;
+  pthread_mutex_lock(&durMtx);
+  if (durPend) r = strdup(durPend);
+  else if (durVoo && durVooGer == durGer) r = strdup(durVoo);
+  pthread_mutex_unlock(&durMtx);
+  return r;
+}
+
+static void durCancelar(const char *nome) {
+  if (strcmp(nome, DUR_NOME)) return;
+  pthread_mutex_lock(&durMtx);
+  durGer++; free(durPend); durPend = NULL;
+  pthread_mutex_unlock(&durMtx);
+}
+
+void dados_esperar_duraveis(unsigned ms) {
+  struct timespec ate;
+  clock_gettime(CLOCK_REALTIME, &ate);
+  ate.tv_sec += ms / 1000u; ate.tv_nsec += (long)(ms % 1000u) * 1000000L;
+  if (ate.tv_nsec >= 1000000000L) { ate.tv_sec++; ate.tv_nsec -= 1000000000L; }
+  pthread_mutex_lock(&durMtx);
+  while (durPend || durVoo)
+    if (pthread_cond_timedwait(&durCond, &durMtx, &ate) != 0) break;
+  pthread_mutex_unlock(&durMtx);
+}
+#else
+void dados_esperar_duraveis(unsigned ms) { (void)ms; }
+#endif
+
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   char caminho[600], tmp[600];
   FILE *f;
   size_t n;
   if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
+#ifdef NV_DURAVEL_FIO
+  (void)leve;
+  if (!strcmp(nome, DUR_NOME) && durEntregar(conteudo)) return 1;
+#endif
   snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
   NV_FS_TRAVAR();
   f = fopen(tmp, "w");
@@ -587,6 +694,9 @@ char *dados_ler(const char *nome) {
   long n;
   char *buf;
   if (!dados_caminho(caminho, sizeof caminho, nome)) return NULL;
+#ifdef NV_DURAVEL_FIO
+  if ((buf = durCopia(nome)) != NULL) return buf;
+#endif
   NV_FS_TRAVAR();
   f = fopen(caminho, "rb");
   if (!f) { NV_FS_LIBERAR(); return NULL; }
@@ -609,6 +719,9 @@ char *dados_ler(const char *nome) {
 int dados_apagar(const char *nome) {
   char caminho[600];
   if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
+#ifdef NV_DURAVEL_FIO
+  durCancelar(nome);
+#endif
   NV_FS_TRAVAR();
   if (remove(caminho) != 0) { NV_FS_LIBERAR(); return 0; }
   NV_FS_LIBERAR();

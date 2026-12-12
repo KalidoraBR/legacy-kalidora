@@ -238,9 +238,9 @@ static char *loginRpc(const char *funcao, const char *body, const char *bearer, 
 
 static void erroServidor(int st) {
   if (st) snprintf(erro, sizeof erro,
-                   i18n("O servidor da conta Nuvio não respondeu (HTTP %d). Tente de novo em alguns minutos."), st);
+                   i18n("O servidor da conta Kalidora não respondeu (HTTP %d). Tente de novo em alguns minutos."), st);
   else    snprintf(erro, sizeof erro, "%s",
-                   i18n("O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."));
+                   i18n("O servidor da conta Kalidora não respondeu. Tente de novo em alguns minutos."));
   anexarTransporte(erro, sizeof erro, st);
 }
 
@@ -599,7 +599,7 @@ static void *fioPedir(void *u) {
     if (falhaServidor(st)) erroServidor(st);
     else if (st >= 200 && st < 300) snprintf(erro, sizeof erro, "HTTP %d [response]", st);
     else snprintf(erro, sizeof erro,
-                  i18n("O servidor da conta Nuvio recusou o pedido do código (HTTP %d). Tente de novo em alguns minutos."), st);
+                  i18n("O servidor da conta Kalidora recusou o pedido do código (HTTP %d). Tente de novo em alguns minutos."), st);
     if (!emailPedido && estado != SES_EMAIL) estado = SES_ERRO;
   } else {
     if (!urlLogin[0])
@@ -695,8 +695,8 @@ void sessao_email_erro_de(int st, const char *corpo, char *dst, unsigned tam) {
     if (!desc[0]) js_texto(corpo, fim, "message", desc, sizeof desc);
   }
   if (st == 0 || st >= 500) {
-    if (st) snprintf(dst, tam, i18n("O servidor da conta Nuvio não respondeu (HTTP %d). Tente de novo em alguns minutos."), st);
-    else    snprintf(dst, tam, "%s", i18n("O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."));
+    if (st) snprintf(dst, tam, i18n("O servidor da conta Kalidora não respondeu (HTTP %d). Tente de novo em alguns minutos."), st);
+    else    snprintf(dst, tam, "%s", i18n("O servidor da conta Kalidora não respondeu. Tente de novo em alguns minutos."));
   } else if (st == 429 || !strcmp(cod, "over_request_rate_limit") ||
              !strcmp(cod, "over_email_send_rate_limit")) {
     snprintf(dst, tam, "%s", i18n("Muitas tentativas. Espere um minuto e tente de novo."));
@@ -706,7 +706,7 @@ void sessao_email_erro_de(int st, const char *corpo, char *dst, unsigned tam) {
              strstr(desc, "Invalid login credentials") || st == 400) {
     snprintf(dst, tam, "%s", i18n("E-mail ou senha incorretos."));
   } else {
-    snprintf(dst, tam, i18n("O servidor da conta Nuvio recusou o login (HTTP %d)."), st);
+    snprintf(dst, tam, i18n("O servidor da conta Kalidora recusou o login (HTTP %d)."), st);
   }
 }
 
@@ -738,7 +738,7 @@ static void *fioEmail(void *u) {
     sessao_email_erro_de(st == 200 ? 0 : st, resp, erroEmail, sizeof erroEmail);
     anexarTransporte(erroEmail, sizeof erroEmail, st);
     if (st >= 200 && st < 300)
-      snprintf(erroEmail, sizeof erroEmail, "%s [response]", i18n("O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."));
+      snprintf(erroEmail, sizeof erroEmail, "%s [response]", i18n("O servidor da conta Kalidora não respondeu. Tente de novo em alguns minutos."));
     estado = SES_DESLOGADO;
   }
   if (resp) { apagar(resp, strlen(resp)); free(resp); }
@@ -901,7 +901,7 @@ void sessao_passo(unsigned agoraMs) {
     soltar(fioEmail);
     if (!fioVivo) {
       apagar(emailPend, sizeof emailPend); apagar(senhaPend, sizeof senhaPend);
-      snprintf(erroEmail, sizeof erroEmail, "%s", i18n("O servidor da conta Nuvio não respondeu. Tente de novo em alguns minutos."));
+      snprintf(erroEmail, sizeof erroEmail, "%s", i18n("O servidor da conta Kalidora não respondeu. Tente de novo em alguns minutos."));
       estado = SES_DESLOGADO;
     }
     return;

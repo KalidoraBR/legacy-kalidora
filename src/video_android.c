@@ -57,6 +57,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
+#include <strings.h>
 #include <math.h>
 #include <limits.h>
 #include <stdint.h>
@@ -414,6 +416,17 @@ static volatile int reconFaixasPend;
 static int reconBuscarMs = -1;
 static int reconPausado;
 static int recarregarPausa = -1, recarregarPosMs;
+// KALIDORA (12/12): RECARREGAR DEPOIS DE PAUSA LONGA. Fonte em pedacos
+// (HLS/DASH: Plex via Plexio, varios add-ons) e uma sessao preparada no
+// servidor; parada alguns minutos, o servidor a encerra e os pedacos seguintes
+// viram 404. O player tocava o que tinha guardado (~50 s) e so entao caia em
+// "Conexao caiu, reconectando" (TV, 12/12: 12 min pausado, 404 50 s depois do
+// play). Agora, no play depois de mais de RECARGA_PAUSA_MS pausado, recarrega
+// no mesmo ponto pelo video_recarregar (sem aviso). Ajuste "Recarregar a fonte
+// apos pausa longa" (padrao Ligado). Arquivo direto (debrid/MKV/MP4) e canal
+// ao vivo nao entram.
+#define RECARGA_PAUSA_MS 120000u
+static Uint32 pausadoDesde;   // 0 = nao esta pausado
 static char erroTxt[64];
 
 // Media3 I/O failures, including HTTP rejection and premature EOF. Recovery
@@ -923,6 +936,13 @@ static int abrirSessao(int inicioMs, int fracao) {
   return 1;
 }
 
+// A mesma escolha do player.c (escolherLegendaPrebusca): a legenda que a
+// escolha automatica ligaria, para o mkvass_iniciar_ordinal adotar o fio.
+static int escolherLegendaPrebusca(const char *const *idiomas, int n) {
+  int r = ling_legenda_auto(ling_legenda(), idiomas, n, 1, NULL, 0, 1);
+  return r >= 0 && r < n ? r : -1;
+}
+
 int video_tocar_retomada(const char *u, double segundos, double pct) {
   static int limitedEnviado;
   int limited = xtream_url_limitada(u);
@@ -946,6 +966,16 @@ int video_tocar_retomada(const char *u, double segundos, double pct) {
       fflush(stdout);
     }
     mkvZerar(!limited && http && ajustes_legenda_ass_app());
+    // PRE-BUSCA DA LEGENDA ASS (12/12): cabecalho, fontes anexadas e a janela
+    // das primeiras falas, lidos ENQUANTO o Media3 abre (~15 s nesta TV). A do
+    // player.c so sai quando a URL "parece MKV", o que a do Plex nao parece;
+    // sem ela, a ASS aparecia crua e as fontes do autor ~20 s depois. Nao
+    // passa por cima de uma pre-busca/preparo ja em curso (fase != 0).
+    if (http && !limited && ajustes_legenda_ass_app() && mkvass_prebusca_fase() == 0) {
+      const char *pref = ling_legenda();
+      if (pref && *pref && strcasecmp(pref, "none"))
+        mkvass_prebuscar(urlAtual, escolherLegendaPrebusca, fracao > 0 ? fracao / 10000.0 : 0.0);
+    }
   }
   nv_recon_zerar(&recon);
   reconPermitida = reconProxima; reconProxima = 0;
@@ -1191,14 +1221,38 @@ void video_parar(void) {
     else { preparoAdotar = 0; kSemArg(mParar); }
   }
   ativo = prontoLoad = primeiroQuadro = tocando = 0; superficieEstavel = 0;
-  pausaPedida = pausaVista = 0;
+  pausaPedida = pausaVista = 0; pausadoDesde = 0;
   tex_pressao_reproducao(0);
 }
+static int urlEmPedacos(const char *u) {
+  char b[NV_MEDIA_URL_MAX];
+  size_t i;
+  for (i = 0; u[i] && i < sizeof b - 1; i++) b[i] = (char)tolower((unsigned char)u[i]);
+  b[i] = 0;
+  return strstr(b, ".m3u8") || strstr(b, "m3u8?") || strstr(b, ".mpd");
+}
 void video_pausar(int p) {
+  int voltou = !p && pausaPedida && pausadoDesde;
+  Uint32 parado = voltou ? SDL_GetTicks() - pausadoDesde : 0;
+  int live;
+  if (p && !pausaPedida) pausadoDesde = SDL_GetTicks() | 1u;
+  else if (!p) pausadoDesde = 0;
   pausaVista = 0; pausaPedida = p ? 1 : 0;
   if (nv_recon_ativa(&recon)) reconPausado = pausaPedida;
   if (recarregarPausa >= 0) recarregarPausa = pausaPedida;
   kInt(mPausar, pausaPedida);
+  if (!voltou || parado < RECARGA_PAUSA_MS) return;
+  pthread_mutex_lock(&travaRetomada); live = liveProgressoValido; pthread_mutex_unlock(&travaRetomada);
+  if (live || !urlAtual[0] || !urlEmPedacos(urlAtual)) return;
+  if (!ajustes_recarrega_pausa()) {
+    printf("[video] play apos %us pausado: recarga desligada nos ajustes\n", parado / 1000u);
+    fflush(stdout); return;
+  }
+  if (video_recarregar())
+    printf("[video] play apos %us pausado: fonte em pedacos recarregada no mesmo ponto\n", parado / 1000u);
+  else
+    printf("[video] play apos %us pausado: recarga recusada (player ocupado)\n", parado / 1000u);
+  fflush(stdout);
 }
 int video_pausa_confirmada(void) {
   return pausaPedida && pausaVista && !tocando && ativo && prontoLoad && primeiroQuadro &&

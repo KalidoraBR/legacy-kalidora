@@ -471,7 +471,7 @@ static inline int ajustes_fonte_oferecida(int escolha, int trakt, int simkl) {
   return escolha == AJ_SALVOS_TRAKT ? trakt : escolha == AJ_SALVOS_SIMKL ? simkl : 1;
 }
 // A Biblioteca mostra a lista do servico so quando ele e a fonte efetiva;
-// a conta Nuvio (contalib) so quando a fonte e a lista do Nuvio.
+// a conta Kalidora (contalib) so quando a fonte e a lista do Nuvio.
 static inline int ajustes_fonte_traz_trakt(int fonte)    { return fonte == AJ_SALVOS_TRAKT; }
 static inline int ajustes_fonte_traz_conta(int fonte)    { return fonte == AJ_SALVOS_LOCAL; }
 // So LOCAL traz os salvos locais desta TV: eles sao o feed Nuvio, nao um
@@ -667,7 +667,7 @@ int   ajustes_cw_ok_toca(void);         // OK no card: 1 = toca direto (cwOkLoca
 int   ajustes_cw_estilo(void);          // 0 card, 1 largo (wide), 2 poster
 int   ajustes_cw_thumb_episodio(void);  // useEpisodeThumbnailsInCw
 // AJ_CWF_*: 0 = todas (conta primeiro, Trakt e — com vinculo — Simkl
-// completando), 1 = so a conta Nuvio, 2 = so o Trakt, 3 = so o Simkl. Local: o
+// completando), 1 = so a conta Kalidora, 2 = so o Trakt, 3 = so o Simkl. Local: o
 // app oficial nao tem esta escolha.
 int   ajustes_cw_fonte(void);
 int   ajustes_cw_desfocar_proximo(void);// blurContinueWatchingNextUp
@@ -699,6 +699,7 @@ int   ajustes_meta_externo(void);            // preferExternalMetaAddonDetail
 int   ajustes_busca_nuvio(void);      // 0 = Primeiro (padrao), 1 = Por ultimo, 2 = Desligado (#311)
 int   ajustes_busca_origem(void);     // 0 = sem "de <fonte>" nos grupos da busca (#311)
 int   ajustes_busca_cinemeta(void);
+int   ajustes_recarrega_pausa(void);   // KALIDORA: 1 = recarregar fonte HLS/DASH ao voltar de pausa longa
 int   ajustes_fonte_srv_primeiro(void); // KALIDORA: 1 = Jellyfin/Emby/Plex antes dos add-ons no automatico
 int   ajustes_legenda_ass_app(void); // KALIDORA: 1 = ASS embutida desenhada pelo app (libass, Android)
 int   ajustes_ia_auto(void);      // KALIDORA (R2): traduzir legenda automaticamente

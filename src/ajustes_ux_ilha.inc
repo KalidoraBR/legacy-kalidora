@@ -1629,7 +1629,7 @@ static float ajSubInspetor(int op, const char *kick, const char *titulo, const c
   return y;
 }
 static const char *ajSyncAddonsApoio(void) {
-  if (!sessao_logada()) return "Entre na conta Nuvio para sincronizar os addons.";
+  if (!sessao_logada()) return "Entre na conta Kalidora para sincronizar os addons.";
   if (sync_manual_addons_rodando()) return "Sincronizando…";
   return "Busca agora os addons da sua conta, sem esperar a volta automática.";
 }
@@ -1719,7 +1719,7 @@ static void ajDesenharAddons(int foco) {
       snprintf(host, sizeof host, "%.*s", (int)strcspn(p, "/"), p);
     }
     snprintf(forn, sizeof forn, "%s", ajAddonFornece(foco));
-    y = ajSubInspetor(AJ_ADDONS, k, addons_nome(foco), i18n("Os addons vêm da sua conta Nuvio. Ligar e desligar aqui vale só nesta TV, até a próxima sincronização."));
+    y = ajSubInspetor(AJ_ADDONS, k, addons_nome(foco), i18n("Os addons vêm da sua conta Kalidora. Ligar e desligar aqui vale só nesta TV, até a próxima sincronização."));
     if (y + 3 * 57.0f <= ir.y + ir.h) {
       y += aj2Meta(i18n("Fornece"), forn, ir.x, y, ir.w, 1);
       y += aj2Meta(i18n("Nesta TV"), i18n(addons_ativo(foco) ? "Ligado" : "Desligado"), ir.x, y, ir.w, 1);

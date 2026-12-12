@@ -11,7 +11,7 @@
 // morrer junto com a tela que o mostra.
 //
 // DUAS FONTES, e as duas escrevem aqui:
-//   - a conta Nuvio, por sync_pull_watched_items, que ja devolve `season` e
+//   - a conta Kalidora, por sync_pull_watched_items, que ja devolve `season` e
 //     `episode` em cada linha (PLANO-CONTA-SYNC.md secao 1.5) e cujo episodio
 //     era lido e jogado fora;
 //   - o Trakt, por /sync/watched/shows, que devolve o mapa COMPLETO de
@@ -52,7 +52,7 @@ int  vistoep_ler_progresso(const char *imdb, const char *json);
 // Um episodio, para os lotes dos gestos da tela.
 typedef struct { short temporada, episodio; } VistoPar;
 
-// ---- o que as FONTES dizem (Trakt, conta Nuvio, jornal da conta) ------------
+// ---- o que as FONTES dizem (Trakt, conta Kalidora, jornal da conta) ------------
 //
 // LEITOR DE REDE NAO CHAMA vistoep_definir: chama vistoep_fonte, que CONTA o
 // que a fonte fez. O relato do Silo (tt14688458, 08/10/2026) era "desmarco e

@@ -1229,6 +1229,13 @@ void assrender_definir_layout(float x, float y, float w, float h,
   if (lw < 16 || lh < 16) return;
   if (videoW < 2 || videoH < 2) { videoW = lw; videoH = lh; }
   if (!(escalaFonte > 0.1 && escalaFonte < 4.0)) escalaFonte = 1.0;
+#ifdef NV_ANDROID
+  /* Android, "Legenda ASS com estilo" ligada: o tamanho e o do AUTOR (o
+   * Fontsize do arquivo sobre o PlayResY dele), como no PC e no NuvioTV. O
+   * tamanho da folha do usuario (player.c, pct/120) so vale para texto simples. */
+  if (!__atomic_load_n(&assTextoSimples, __ATOMIC_ACQUIRE) && ajustes_legenda_ass_app())
+    escalaFonte = 1.0;
+#endif
   k = layPxUnid;
   pthread_mutex_lock(&assFilaTrava);
   if (lw != layPedW || lh != layPedH || videoW != layPedVW || videoH != layPedVH ||

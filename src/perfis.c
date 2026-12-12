@@ -25,6 +25,7 @@ int ajustes_addons_do_principal(void);
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <time.h>
 #include <stdatomic.h>
 
 static _Atomic uint64_t sessaoGeracao = 1;
@@ -42,14 +43,48 @@ uint64_t perfis_sessao_geracao(void) {
   return atomic_load_explicit(&sessaoGeracao, memory_order_acquire);
 }
 int perfis_sessao_atual(uint64_t geracao) { return geracao == perfis_sessao_geracao(); }
-int perfis_sessao_travar(uint64_t geracao) {
+// KALIDORA (12/12): DIAGNOSTICO. A TV registrou a pagina do titulo parada
+// ~1 s esperando esta trava. Quem a segura ou espera por 150 ms ou mais sai no
+// log com o chamador (offset relativo a perfis_sessao_travar, para o
+// addr2line). Custa duas leituras de relogio por uso.
+static unsigned travaProf;           // profundidade (a trava e recursiva)
+static long long travaDesde;         // ms em que o dono atual pegou
+static const void *travaQuem;        // chamador que pegou
+static long long travaMs(void) {
+  struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+  return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static long travaOff(const void *a) { return (long)((const char *)a - (const char *)(void *)perfis_sessao_travar); }
+static int travaPegar(uint64_t geracao, const void *quem) {
+  long long t0;
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
+  t0 = travaMs();
   pthread_mutex_lock(&sessaoTrava);
+  if (!travaProf++) {
+    long long agora = travaMs();
+    if (agora - t0 >= 150) {
+      printf("[perfil-trava] esperou %lld ms (chamador %+ld)\n", agora - t0, travaOff(quem));
+      fflush(stdout);
+    }
+    travaDesde = agora; travaQuem = quem;
+  }
   if (perfis_sessao_atual(geracao)) return 1;
-  pthread_mutex_unlock(&sessaoTrava);
+  perfis_sessao_destravar();
   return 0;
 }
-void perfis_sessao_destravar(void) { pthread_mutex_unlock(&sessaoTrava); }
+int perfis_sessao_travar(uint64_t geracao) {
+  return travaPegar(geracao, __builtin_return_address(0));
+}
+void perfis_sessao_destravar(void) {
+  if (travaProf && !--travaProf) {
+    long long seg = travaMs() - travaDesde;
+    if (seg >= 150) {
+      printf("[perfil-trava] segurou %lld ms (chamador %+ld)\n", seg, travaOff(travaQuem));
+      fflush(stdout);
+    }
+  }
+  pthread_mutex_unlock(&sessaoTrava);
+}
 void perfis_ao_abrir_sessao(void (*antes)(void)) { sessaoAntes = antes; }
 static void sessaoAvancar(void) {
   uint64_t g = atomic_fetch_add_explicit(&sessaoGeracao, 1, memory_order_acq_rel) + 1;

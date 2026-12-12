@@ -92,7 +92,7 @@ static long criadoEm, expiraSeg;   // do token: o web exige os dois na conta
 static int  pushGeracaoAtual, pushGeracao; // geracao do token (a cada vinculo) e a do push no ar
 static int  pushPendente;          // a conta ainda nao tem este token (push falhou ou nunca saiu)
 
-// Os arquivos por perfil pertencem a conta Nuvio que iniciou o fluxo. Uma
+// Os arquivos por perfil pertencem a conta Kalidora que iniciou o fluxo. Uma
 // resposta pode sobreviver a troca de perfil, mas nunca ao logout/login.
 // A copia local nao renova o JWT nem faz rede no fio principal.
 extern int sessao_identidade_local_copiar(char *, size_t, char *, size_t) NV_PERFIL_OPCIONAL;

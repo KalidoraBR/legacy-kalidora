@@ -5,7 +5,7 @@
 // rede, e o gesto de desmarcar so vivia em dois lugares frageis:
 //   - no proprio mapa, que e memoria: a leitura seguinte do Trakt
 //     (/shows/<id>/progress/watched) escreve `completed` por cima;
-//   - no jornal da conta (contapend.c), que so existe com conta Nuvio logada,
+//   - no jornal da conta (contapend.c), que so existe com conta Kalidora logada,
 //     so e consultado pelo pull da CONTA, e e podado assim que ela confirma o
 //     delete (contapend_podar) — dali em diante nada lembrava do gesto.
 // Bastava UMA fonte continuar dizendo "visto" (remove recusado ou perdido sem
@@ -31,7 +31,7 @@
 //
 // O ARQUIVO e por usuario da conta (vistonao-<sub>.txt; "anon" sem conta) com
 // o perfil em cada linha, como o jornal: so ids, episodio e horario, nenhum
-// token. Existe SEM conta Nuvio — quem so tem Trakt tambem desmarca.
+// token. Existe SEM conta Kalidora — quem so tem Trakt tambem desmarca.
 //
 // vistoep.c NAO depende deste modulo: app.c liga os dois por
 // vistoep_lapides(vistonao_barra, vistonao_gesto), e os testes que linkam so

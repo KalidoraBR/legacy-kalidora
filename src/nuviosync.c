@@ -906,7 +906,7 @@ void nuviosync_addons_preparar(int modo) {
   int e = atomic_load(&addEstado);
   if (e == NVA_LENDO || e == NVA_APLICANDO || atomic_load(&seguindo) || !listas()) return;
   if (!nuviosync_ativo()) {
-    snprintf(addResumo, sizeof addResumo, "%s", "Vincule a conta Nuvio primeiro.");
+    snprintf(addResumo, sizeof addResumo, "%s", "Vincule o Nuvio oficial primeiro.");
     atomic_store(&addEstado, NVA_ERRO);
     return;
   }
@@ -1035,7 +1035,7 @@ void nuviosync_plugins_preparar(void) {
   int e = atomic_load(&plugEstado);
   if (e == NVA_LENDO) return;
   if (!nuviosync_ativo()) {
-    snprintf(plugResumo, sizeof plugResumo, "%s", "Vincule a conta Nuvio primeiro.");
+    snprintf(plugResumo, sizeof plugResumo, "%s", "Vincule o Nuvio oficial primeiro.");
     atomic_store(&plugEstado, NVA_ERRO);
     return;
   }

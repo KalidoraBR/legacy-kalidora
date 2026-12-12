@@ -34,6 +34,8 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome);
 // metade e exatamente o tipo de defeito que so aparece no aparelho de outra
 // pessoa.
 int dados_gravar(const char *nome, const char *conteudo);
+// Espera (ate ms) o progresso entregue ao fio de gravacao chegar ao disco.
+void dados_esperar_duraveis(unsigned ms);
 // Mesma gravacao, mas a descarga para o IndexedDB pode esperar: e o relogio de
 // 15 s em vez do de 700 ms. So para conteudo RE-OBTIVEL — posicao de cursor,
 // cache de imagem. Dado do usuario continua em dados_gravar.

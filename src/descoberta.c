@@ -3137,7 +3137,7 @@ static int continuarLocal(CatItem *saida, int max) {
 //
 // POR QUE A UNIAO E A RESPOSTA CERTA, e nao escolher uma fonte: as duas
 // respondem a mesma pergunta sobre universos DIFERENTES. O Trakt sabe o que a
-// pessoa assistiu em qualquer cliente Trakt; a conta Nuvio sabe o que ela
+// pessoa assistiu em qualquer cliente Trakt; a conta Kalidora sabe o que ela
 // assistiu nos aparelhos Nuvio dela. Escolher uma joga fora metade do
 // historico, e foi isso que aconteceu — em qualquer das duas direcoes o dono
 // perde. Deduplicar por imdb e ordenar pelo instante mais recente da o que ele
@@ -3520,8 +3520,8 @@ static int montarContinuar(CatItem *saida, int max) {
   int nN = 0;
   int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
 
-  // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Nuvio,
-  // 2 = so o Trakt, 3 = so o Simkl. Existe porque quem usa a conta Nuvio e
+  // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Kalidora,
+  // 2 = so o Trakt, 3 = so o Simkl. Existe porque quem usa a conta Kalidora e
   // tambem tem Trakt ligado via um outro cliente via o "Continuar" do outro
   // aparelho aparecer aqui sem ter pedido.
   //
@@ -10268,6 +10268,9 @@ int desc_episodios_carregando(int indiceItem) {
   pthread_mutex_unlock(&epPedidoTrava);
   return carregando;
 }
+
+// KALIDORA (12/12): ha busca de episodios no ar ou guardada na vez.
+int desc_episodios_ocupado(void) { return fioEpVivo || pendItem >= 0; }
 
 // Chamada por quadro por quem desenha, para o pedido guardado sair assim que o
 // fio anterior desocupar.

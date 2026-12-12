@@ -375,3 +375,4 @@
   0, 0, 0, 0, 0, 0, /* KALIDORA: official Nuvio account (read-only) actions */
   0, /* KALIDORA: bring plugins from official Nuvio (action) */
   0, /* KALIDORA: keep in step with official Nuvio (action) */
+  0, /* KALIDORA (12/12): reload HLS/DASH source on play after a long pause (Android): On */

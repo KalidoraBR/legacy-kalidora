@@ -587,6 +587,7 @@ static int    epAncora = 0;
 static int    epEscolhido;
 static int episodioPadrao(int *temp, int *epis, int *origem);
 static void sincronizarEpisodioPadrao(void);
+static int semTemp;   /* KALIDORA (12/12): temporada que o seed pos (ver abaixo) */
 static RevelaVarre epVarre = {.alvo=-1};
 static float epSheen;
 // Comentarios: 0 = da SERIE, 1 = do EPISODIO. E o seletor que a referencia poe
@@ -1844,6 +1845,7 @@ static void abrirInterno(const HomeItem *it) {
   faixaFixa = 0;
   epAncora = 0;
   epEscolhido = 0;
+  semTemp = -1;
   comentEp = 0;  // Every title opens on show comments, never a previous episode.
   comEpT = comEpE = 0;
   comPicando = 0;
@@ -2271,11 +2273,23 @@ static int episodioAlvo(int *temp, int *epis, int *origem) {
 }
 
 // Seed again when history or episodes arrive, until the user browses the rows.
+// KALIDORA (12/12): descer antes de a lista de episodios ou o historico chegar
+// travava a pagina na temporada 1 (epEscolhido = 1 na primeira seta). Agora so
+// trava quando a pessoa MEXE: troca de temporada, anda na fileira de episodios
+// ou de temporadas. So ter descido nao conta; ai o foco segue o episodio certo
+// quando ele chega.
+static int semTemp = -1;
 static void sincronizarEpisodioPadrao(void) {
   const CatItem *ci = cat_item(idx);
   int t, e, k, c;
   if (epEscolhido || !ehSerie() || !ci) return;
-  if (nivel > 0) { epEscolhido = 1; return; }
+  if (nivel > 0) {
+    int mexeu = (semTemp >= 0 && temporada != semTemp) ||
+                (foco.fileira == SEC_EPISODIOS && foco.coluna != epAncora) ||
+                (foco.fileira == SEC_TEMPORADAS && foco.coluna != colTemp(temporada)) ||
+                (foco.fileira != SEC_EPISODIOS && foco.fileira != SEC_TEMPORADAS);
+    if (mexeu) { epEscolhido = 1; return; }
+  }
   if (!episodioPadrao(&t, &e, NULL)) return;
   for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == t) break;
   if (k >= ci->nTemporadas) return;
@@ -2289,6 +2303,14 @@ static void sincronizarEpisodioPadrao(void) {
       foco.colunaLembrada[SEC_EPISODIOS] = c;
       break;
     }
+  }
+  semTemp = temporada;
+  // Ja desceu e nao mexeu: o foco vai junto para o episodio certo.
+  if (nivel > 0) {
+    if (foco.fileira == SEC_EPISODIOS && epVisiveis() > 0) {
+      foco.nColunas[SEC_EPISODIOS] = epVisiveis();
+      foco.coluna = epAncora < epVisiveis() ? epAncora : 0;
+    } else if (foco.fileira == SEC_TEMPORADAS) foco.coluna = colTemp(k);
   }
 }
 
@@ -3597,8 +3619,7 @@ static void detail_evento_(const SDL_Event *e) {
     // CARROSSEL: a primeira seta para baixo so estica o cartao (ver carCheia).
     if (k == SDLK_DOWN && carro && !carCheia) { carCheia = 1; return; }
     if (k == SDLK_DOWN) {
-      sincronizarEpisodioPadrao();
-      epEscolhido = 1;
+      sincronizarEpisodioPadrao();   // KALIDORA (12/12): sem travar aqui
       // Descer do hero cai na primeira fileira FOCAVEL. Num filme nao ha
       // temporadas nem episodios, e parar numa fileira vazia deixava o D-pad
       // sem resposta. Tem de ser secaoColunas e nao secaoN: os trailers sao
@@ -4336,7 +4357,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
                                    (foco.fileira == SEC_TEMPORADAS && !ehShuffle(foco.coluna)))) ||
                    (nivel >= 1 && foco.fileira == SEC_COMENTARIOS && ehSerie() && foco.coluna == 1) ||
                    (nivel == 0 && !focoAmigos && !focoSinopse && acaoEm(botao) == ACAO_PRIMARIO);
-    if (alvoHold && dur >= 150u) {
+    if (0 && alvoHold && dur >= 150u) {   // KALIDORA (12/12): sem animacao
       float p = (float)(dur - 150u) / (float)(NV_HOLD_MS - 150);
       if (p > 1.0f) p = 1.0f;
       ilha_atividade(i18n(p >= 1.0f ? "Solte para abrir opções" : "Segure para opções"), p);

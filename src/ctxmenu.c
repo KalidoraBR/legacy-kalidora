@@ -1095,7 +1095,7 @@ static void aplicar(void) {
       // AS TRES FONTES, e nao so a local — issue #22.
       //
       // A fileira de retomada e a fusao do registro local, do /sync/playback
-      // do Trakt (e do Simkl, #110) e do progresso da conta Nuvio. Apagar so a
+      // do Trakt (e do Simkl, #110) e do progresso da conta Kalidora. Apagar so a
       // local fazia a entrada voltar no ciclo seguinte, vinda de qualquer uma
       // das outras: "seleciono remover, o prompt some e nada e removido".
       //
@@ -1699,7 +1699,7 @@ static void desenhaConfirmar(const CatItem *ci, float a) {
 //
 // Segurar OK num cartao de lista (Biblioteca > Listas) abre uma ilha mais larga
 // que a do cartaz, porque ela carrega um RESUMO: a arte da pasta quando a fonte
-// tem (so a conta Nuvio; ver col_capa — Trakt e Simkl nao dao imagem de lista),
+// tem (so a conta Kalidora; ver col_capa — Trakt e Simkl nao dao imagem de lista),
 // o nome, o que ha nela (a mistura "12 filmes · 4 séries" quando os itens
 // baixados trazem os dois tipos; o Trakt devolve UM tipo por pedido, entao uma
 // lista dele diz so o tipo que esta aberto), quem fez e quantas curtidas, e as
@@ -2006,7 +2006,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   infoDesenhada = 0;
   // So no painel de Salvos (dicaCx): na home o cartao pressionado ja tem a
   // propria barra (home.c), e esta, no meio da tela, era a sobra duplicada.
-  if (!aberto && holdAtivo && dicaCx >= 0.0f) {
+  if (0 && !aberto && holdAtivo && dicaCx >= 0.0f) {   // KALIDORA (12/12): sem animacao
     float p = (float)(SDL_GetTicks() - holdDesde) / (float)NV_HOLD_MS;
     TxtLinha t;
     // O centro e o da tela, ou o do painel de Salvos quando e nele que o dedo

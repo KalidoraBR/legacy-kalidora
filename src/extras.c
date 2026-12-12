@@ -832,13 +832,13 @@ static void *buscar(void *arg) {
       printf("[vistoep] %s: %d episodios no mapa (%d vistos)\n",
              id, vistoep_total(id), vistoep_contar(id));
       // E A LINHA POR FONTE: quantos o TRAKT marcou nesta leitura, quantos ele
-      // tentou marcar e a desmarcacao da pessoa barrou (e quais). A conta Nuvio
+      // tentou marcar e a desmarcacao da pessoa barrou (e quais). A conta Kalidora
       // nao escreve no mapa com o Trakt ativo (sync.c), mas o que ela TEM para
       // este titulo sai na linha seguinte — e o que responde, lendo o log da
       // TV, "quem ainda acha que o episodio foi visto?".
       vistoep_fonte_log(id, "trakt", &fonte);
       { int discordam = 0, daConta = contalib_vistos_do_titulo(id, &discordam);
-        printf("[vistoep] %s: conta Nuvio tem %d episodios (%d deles desmarcados aqui); "
+        printf("[vistoep] %s: conta Kalidora tem %d episodios (%d deles desmarcados aqui); "
                "nao aplicada ao mapa com Trakt ativo\n", id, daConta, discordam); }
       // O TOPO DO TRAKT conta o que a pessoa desmarcou: sem descontar, a serie
       // voltava a "100% assistida" e ao selo de vista com episodios desmarcados.

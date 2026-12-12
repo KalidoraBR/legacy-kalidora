@@ -245,6 +245,7 @@ static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
 static double scrubInicio;
 static double saltoDelta;   /* KALIDORA: quanto o ultimo avanco andou */
 static Uint32 saltoAte;
+static double saltoTotal(void);
 static Uint32 scrubUltimo;
 static SaltoEst scrubSalto;   // rajada do teclado (salto.h)
 #ifdef NV_TPK
@@ -4396,7 +4397,7 @@ static void terminarSalto(void) {
     buscarUsuario(posSeg);
     if (scrubTocava) { video_pausar(0); tocando = 1; }
   }
-  saltoDelta = posSeg - scrubInicio; saltoAte = SDL_GetTicks() + 1400u;
+  saltoDelta = saltoTotal(); saltoAte = SDL_GetTicks() + 1400u;
   scrubToque = 0; scrubInicio = 0.0;
 }
 
@@ -6574,13 +6575,21 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
       if (xq > r.x && !(!cine.viva && qb >= 1.1f)) {
         // KALIDORA (10/12): a borda da luz e ESFUMADA em 8 faixas (era um
         // degrau seco de 24 px), e o aceso cresce sem pular.
+        // KALIDORA (12/12, video do dono): "no finalzinho da uma falhazinha".
+        // Dois defeitos: (1) as 8 camadas de 0,65/8 empilhadas davam so ~0,67
+        // no aceso (1-(1-a)^8), entao o logo nunca ficava solido e no fim
+        // SALTAVA para 100%; agora cada camada vale 1-(1-0,98)^(1/8) e o
+        // aceso chega a ~0,99. (2) na volta da varredura (1,3 -> -0,2) o aceso
+        // sumia de uma vez para a base de 35%; agora apaga suave de 1,1 a 1,3.
         const int N = 8; const float pena = 72.0f;
+        const float camada = 1.0f - powf(0.02f, 1.0f / (float)N);
+        float apaga = cine.viva && qb > 1.1f ? 1.0f - suave01((qb - 1.1f) / 0.2f) : 1.0f;
         int i;
-        for (i = 0; i < N; i++) {
+        for (i = 0; i < N && apaga > 0.0f; i++) {
           float ate = xq - pena * (float)i / (float)N;
           if (ate <= r.x) break;
           gfx_recorte(r.x, r.y - 2.0f, ate - r.x, r.h + 4.0f);
-          gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, (0.65f / (float)N) * v * entra);
+          gfx_rect(r, lg, sh, 0, 0, 0, 0, .96f, .96f, .97f, camada * apaga * v * entra);
           gfx_sem_recorte();
         }
       }
@@ -6723,35 +6732,55 @@ static void player_desenhar_(Uint32 agora);
 // KALIDORA (dono, 10/12): FECHAR O VIDEO SEM CORTE SECO. Saindo, o video
 // escurece ate o preto (o plano de video nao tem alpha: e um veu preto por
 // cima de tudo); fechado, a tela de baixo sai do preto em PLR_FECHA_MS.
-// KALIDORA (11/12): quanto o avanco andou ("+10 s", "-1 min 30 s"), numa
-// pilula pequena e discreta embaixo, no centro. Aparece enquanto se avanca e
-// some 1,4 s depois de soltar. So desenha: nao mexe no avanco nem no video.
+// KALIDORA (Lista 4, A29): quanto o avanco andou, so o sinal e o numero
+// ("+10", "+30", "-10", "-1:30"), sem caixa, com sombra leve. "-" no lado
+// esquerdo e "+" no direito, na altura do meio, longe da legenda. Fica na
+// camada ampliada do OSD (escala.h): segue o "Tamanho da interface".
+// Toques seguidos somam no mesmo numero, inclusive logo depois de soltar.
+// B14: o sinal e o hifen ASCII; o U+2212 tinha sido gravado com a
+// codificacao errada e aparecia como "a" e dois quadrados.
+static double saltoBase;
+static int saltoRodando;
 static void saltoRotulo(double d, char *b, size_t n) {
-  const char *sinal = d < 0 ? "â" : "+";   /* U+2212 */
+  const char *sinal = d < 0 ? "-" : "+";
   long t = lround(fabs(d)), h = t / 3600, m = (t % 3600) / 60, sg = t % 60;
-  if (h) snprintf(b, n, "%s%ld h %ld min", sinal, h, m);
-  else if (m && sg) snprintf(b, n, "%s%ld min %ld s", sinal, m, sg);
-  else if (m) snprintf(b, n, "%s%ld min", sinal, m);
-  else snprintf(b, n, "%s%ld s", sinal, sg);
+  if (h) snprintf(b, n, "%s%ld:%02ld:%02ld", sinal, h, m, sg);
+  else if (m) snprintf(b, n, "%s%ld:%02ld", sinal, m, sg);
+  else snprintf(b, n, "%s%ld", sinal, sg);
+}
+static double saltoTotal(void) {
+  double cur = posSeg - scrubInicio;
+  if (saltoBase != 0.0 && cur != 0.0 && (saltoBase < 0) != (cur < 0)) saltoBase = 0.0;
+  return saltoBase + cur;
 }
 static void saltoDesenhar(Uint32 agora) {
   double d; float a = 1.0f;
-  if (ehCanal() || saindo) { saltoAte = 0; return; }
-  if (scrubbing) d = posSeg - scrubInicio;
-  else if (saltoAte && (Sint32)(saltoAte - agora) > 0) {
-    Uint32 resta = saltoAte - agora;
-    d = saltoDelta;
-    if (resta < 300u) a = suave01((float)resta / 300.0f);
-  } else { saltoAte = 0; return; }
+  if (ehCanal() || saindo) { saltoAte = 0; saltoRodando = 0; return; }
+  if (scrubbing) {
+    if (!saltoRodando) {   // novo avanco: soma ao numero ainda na tela
+      saltoRodando = 1;
+      saltoBase = (saltoAte && (Sint32)(saltoAte - agora) > 0) ? saltoDelta : 0.0;
+    }
+    d = saltoTotal();
+  } else {
+    saltoRodando = 0;
+    if (saltoAte && (Sint32)(saltoAte - agora) > 0) {
+      Uint32 resta = saltoAte - agora;
+      d = saltoDelta;
+      if (resta < 300u) a = suave01((float)resta / 300.0f);
+    } else { saltoAte = 0; return; }
+  }
   if (fabs(d) < 0.5) return;
-  { char rot[40]; TxtLinha l; float w, h = 40.0f, x, y;
+  { char rot[24]; TxtLinha l, s; float x, y;
+    ESCALA_INI();
     saltoRotulo(d, rot, sizeof rot);
-    l = txt_linha(TXT_G18M, rot, 255, 255, 255, 255);
-    w = (float)l.w + 32.0f;
-    x = (NV_TELA_W - w) * 0.5f;
-    y = NV_TELA_H * 0.70f;
-    gfx_cor((GfxRect){ x, y, w, h }, 0.5f, 0.0f, 0.0f, 0.0f, 0.55f * a);
-    txt_desenhar_alpha(l, x + 16.0f, y + (h - (float)l.h) * 0.5f, 0.92f * a); }
+    l = txt_linha(TXT_G52B, rot, 255, 255, 255, 255);
+    s = txt_linha(TXT_G52B, rot, 0, 0, 0, 255);
+    x = d < 0 ? NV_VTELA_W * 0.10f : NV_VTELA_W * 0.90f - (float)l.w;
+    y = NV_VTELA_H * 0.5f - (float)l.h * 0.5f;
+    txt_desenhar_alpha(s, x + 2.0f, y + 3.0f, 0.45f * a);
+    txt_desenhar_alpha(l, x, y, 0.95f * a);
+    ESCALA_FIM(); }
 }
 #define PLR_FECHA_MS 380u
 // KALIDORA (11/12): ao fechar, a tela de tras (detalhe/home) refaz textos e

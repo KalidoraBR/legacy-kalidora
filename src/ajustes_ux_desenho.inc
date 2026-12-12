@@ -823,7 +823,7 @@ static const char *ajSelo(int op) {
 #if !defined(NV_TPK) && !defined(NV_ANDROID)
   if (op == AJ_DV_MKV) return "Só LG";
 #endif
-  if (op == AJ_LEG_SYNC_AUDIO || op == AJ_LEG_ASS_APP) return "Android";
+  if (op == AJ_LEG_SYNC_AUDIO || op == AJ_LEG_ASS_APP || op == AJ_RECARREGA_PAUSA) return "Android";
   if (uxAvancada(op)) return "Avançado";
   if (!uxTemPadrao(op)) return NULL;
   return escopoDe(op) == ESC_TV ? "Esta TV" : "Este perfil";

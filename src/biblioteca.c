@@ -28,7 +28,7 @@
 //
 //   1. UM TERCEIRO MODO, "Listas". Salvos e Coleção continuam mostrando
 //      TITULOS; Listas mostra CONJUNTOS — as listas do Trakt, os cinco estados
-//      do Simkl, as pastas de colecao da conta Nuvio, as listas publicas do
+//      do Simkl, as pastas de colecao da conta Kalidora, as listas publicas do
 //      Trakt e o que ja foi fixado aqui. Abrir uma delas troca a grade pelos
 //      itens dela, na MESMA tela: empurrar isso para uma tela nova custaria uma
 //      entrada em app.c e nao ganharia nada que um breadcrumb nao resolva.

@@ -1616,7 +1616,7 @@ static int registrar(const char **cab) {
   char nome[64] = "", exib[40] = "", corpoEu[800];
   char slugLigado[64] = "", lbLigado[40] = "";
   int recurso = 0, simklLigado = 0;
-  // O NOME E A FOTO DO PERFIL ATIVO vao junto: o token da conta Nuvio nao diz
+  // O NOME E A FOTO DO PERFIL ATIVO vao junto: o token da conta Kalidora nao diz
   // nome nenhum (user_metadata vazio), e era por isso que um amigo por codigo
   // aparecia como UUID. Sem perfil na lista, corpo vazio (o servidor mantem).
   { if (!recTravarFio()) return 0;
@@ -1673,7 +1673,7 @@ static int registrar(const char **cab) {
   }
   // OUTRA PESSOA DESDE O ULTIMO ARRANQUE (#202). O ciclo so percebe a troca de
   // identidade NO MEIO da sessao; ligar a TV ja em outro perfil da casa, ou com
-  // o Trakt no lugar da conta Nuvio, chegava aqui com o "Meu perfil" da pessoa
+  // o Trakt no lugar da conta Kalidora, chegava aqui com o "Meu perfil" da pessoa
   // anterior no disco — e conciliarPerfil o republicava na identidade nova: o
   // mesmo apelido duas vezes na busca dos outros. O id gravado em REC_ARQ_EU e
   // de quem era; se o servidor diz outro, tudo o que esta aqui e dela. Mesma
@@ -1837,7 +1837,7 @@ static void lerContatos(const char **cab) {
     rec_contato_ids(p, f, &novos[n]);
     semTab(novos[n].nome); semTab(novos[n].apelido);
     // Contato sem nome nao e contato quebrado: no Trakt vira o slug, e o slug
-    // e o que o dono reconhece; na conta Nuvio vira "Amigo #n" — o resto do id
+    // e o que o dono reconhece; na conta Kalidora vira "Amigo #n" — o resto do id
     // e um UUID, e foi assim que um amigo por codigo aparecia na tela.
     // "Amigo #n" do servidor tambem nao e nome: com apelido escolhido, ele e o
     // que a linha mostra (o amigo escolheu ser chamado assim).
@@ -2248,7 +2248,7 @@ static void tratarContatos(const char **cab) {
     int achados = 0, estado;
     if (!trakt_ativo()) {
       // SEM TRAKT NAO HA O QUE PROCURAR, e isto nao e falha: quem entrou so com
-      // conta Nuvio nao tem lista de seguidos em lugar nenhum. A tela diz isso
+      // conta Kalidora nao tem lista de seguidos em lugar nenhum. A tela diz isso
       // em vez de girar para sempre.
       estado = REC_TRAKT_SEM_CONTA;
     } else {
@@ -2761,7 +2761,7 @@ static void tratarIdentidade(const char **cab) {
   }
   if (op == 1) {
     if (!strcmp(fioVia, "X-Nuvio-Auth: trakt")) {
-      // Pelo Trakt: a prova e a conta Nuvio, com o PERFIL ativo (o servidor
+      // Pelo Trakt: a prova e a conta Kalidora, com o PERFIL ativo (o servidor
       // confere no Supabase que o indice e desta conta).
       const ContaPerfil *pf = perfis_item_ativo();
       int indice = (pf && !pf->primario && pf->indice >= 1) ? pf->indice : 0;
@@ -2773,7 +2773,7 @@ static void tratarIdentidade(const char **cab) {
       }
       memset(st0, 0, sizeof st0);
     } else {
-      // Pela conta Nuvio: a prova e o token do Trakt.
+      // Pela conta Kalidora: a prova e o token do Trakt.
       const char *tcab[4];
       char aut[3200], chave[160];
       if (trakt_ativo() && trakt_cabecalhos(tcab, aut, sizeof aut, chave, sizeof chave) &&
@@ -4408,7 +4408,7 @@ static void recomenda_desenharCorpo_(Uint32 agora) {
     txt_desenhar_alpha(t, x, y, a * 0.92f); y += t.h + 14.0f; }
   // A CARA DE QUEM MANDOU AO LADO DO NOME. Era so o nome, e um nome sozinho num
   // cartao que aparece no arranque nao diz de quem e ate a pessoa LER — a foto
-  // diz antes. Sem foto (conta Nuvio) o disco leva a inicial, exatamente como
+  // diz antes. Sem foto (conta Kalidora) o disco leva a inicial, exatamente como
   // perfilsel.c faz com perfil sem foto.
   { GfxRect av = { x, y + 2.0f, RC_AVATAR, RC_AVATAR };
     float tx2 = x + RC_AVATAR + RC_AVATAR_GAP;

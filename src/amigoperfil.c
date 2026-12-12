@@ -220,7 +220,7 @@ static void vazioFila(float x, float y, const char *t, float a) {
 }
 
 // SO O QUE A FONTE DA PESSOA DA: o servidor do Nuvio nao a conhece (404 em
-// /v1/amigo — "trakt:kevin" nao e uma `pessoa` da conta Nuvio), entao so ha o
+// /v1/amigo — "trakt:kevin" nao e uma `pessoa` da conta Kalidora), entao so ha o
 // que o feed trouxe daquela fonte. E um estado CORRETO, nao uma falha.
 static int soFonte(void) {
   return perf.estado == SV_PERFIL_NAO_ACHOU && perf.porOnde != SV_FONTE_NUVIO;

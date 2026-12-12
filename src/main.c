@@ -1980,6 +1980,11 @@ int main(int argc, char **argv) {
         fflush(stdout);
       }
       player_ciclo_evento(e.type);
+      // KALIDORA (12/12): o progresso agora vai ao disco num fio; indo para o
+      // fundo ou fechando, espera ele chegar (nao ha quadro para travar).
+      if (e.type == SDL_APP_WILLENTERBACKGROUND || e.type == SDL_APP_DIDENTERBACKGROUND ||
+          e.type == SDL_APP_TERMINATING || e.type == SDL_QUIT)
+        dados_esperar_duraveis(3000);
       if (e.type == SDL_APP_DIDENTERFOREGROUND) { atualizacao_retomou(); quadroc_suspendeu(&quadroRel); }
       // PONTEIRO (Magic Remote, issue #99): mouse, rodinha e os avisos 484/485
       // de cursor do webOS ficam la; o que ele traduz em tecla chega a

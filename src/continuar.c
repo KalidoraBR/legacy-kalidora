@@ -36,9 +36,15 @@ static void pedirEpisodios(int idx, const char *imdb) {
   int i, vaga = 0;
   desc_episodios_pendente();
   if (desc_episodios_carregando(idx)) return;
+  // KALIDORA (12/12): espera a vez em vez de cancelar o pedido no ar (ver
+  // cwRestamPedir).
+  if (desc_episodios_ocupado()) return;
   for (i = 0; i < CW_PEDIDOS; i++) {
     if (!strcmp(ped[i].imdb, imdb)) {
-      if (agora - ped[i].quando < 30) return;
+      // KALIDORA (12/12): 5 min entre repeticoes (era 30 s). A cada video
+      // fechado as mesmas ~5 series pediam a lista de novo; a primeira vez
+      // continua imediata.
+      if (agora - ped[i].quando < 300) return;
       vaga = i;
       break;
     }
@@ -134,10 +140,13 @@ int continuar_proximo(const CatItem *ci, CatItem *saida) {
     if (cat_n_episodios(idx) <= 0) {
       char chave[48];
       int i;
-      pedirEpisodios(idx, ci->imdb);
       // Sem a lista ainda: o proximo que ja foi calculado antes (KALIDORA).
+      // KALIDORA (12/12): com ele guardado nao precisa pedir a lista de novo
+      // (o seguinte de um episodio terminado nao muda); so pede quem ainda
+      // nao tem o proximo conhecido.
       cwProxChave(chave, sizeof chave, ci);
-      if ((i = cwProxAchar(chave)) >= 0) {
+      if ((i = cwProxAchar(chave)) < 0) pedirEpisodios(idx, ci->imdb);
+      if (i >= 0) {
         *saida = *ci;
         saida->temporada = cwProx[i].t;
         saida->episodio  = cwProx[i].e;
@@ -171,8 +180,106 @@ static void txtComSombra(TxtLinha l, float x, float y) {
   txt_desenhar_alpha(l, x, y, 1);
 }
 
+// KALIDORA (Lista 4, R5): episodios que faltam para terminar a serie.
+// Conta so temporada > 0 (sem especiais) e so o que ja foi ao ar (sem data
+// conta como exibido, como em cwordem). O episodio do card entra quando ainda
+// nao foi comecado ("A seguir"); comecado e parado no meio, nao entra.
+// A conta fica guardada por titulo: a lista de episodios nem sempre esta na
+// memoria quando o card e desenhado. Sem lista e sem conta guardada, pede a
+// lista (no maximo uma vez a cada 10 min por titulo) e nao mostra nada.
+#define CW_RESTAM_N 48
+static struct { char imdb[64]; int t, e, seguir, n; long long lanc; } cwRestam[CW_RESTAM_N];
+static int cwRestamProx;
+static struct { char imdb[64]; time_t quando; } cwRestamPed[CW_RESTAM_N];
+static int cwRestamPedProx;
+// KALIDORA (12/12): UM DE CADA VEZ. desc_episodios busca uma serie por vez e
+// cada pedido novo CANCELA o anterior. Com a fileira na tela todos os cards
+// pediam no mesmo quadro: so o ultimo chegava, e os outros ficavam 10 min sem
+// tentar (a contagem faltava em varios cards). Agora pede pelo
+// desc_episodios_precarregar, que recusa (-1) enquanto outro pedido esta no
+// ar; o relogio de 10 min so conta quando o pedido SAIU. De quebra o card nao
+// cancela mais a lista da serie que a pessoa abriu.
+static void cwRestamPedir(int idx, const char *imdb) {
+  time_t agora = time(NULL);
+  int i, achou = -1;
+  if (idx < 0 || desc_episodios_carregando(idx)) return;
+  for (i = 0; i < CW_RESTAM_N; i++)
+    if (!strcmp(cwRestamPed[i].imdb, imdb)) {
+      if (agora - cwRestamPed[i].quando < 600) return;
+      achou = i;
+      break;
+    }
+  if (desc_episodios_precarregar(idx) < 0) return;   // outro na vez: tenta no proximo quadro
+  if (achou < 0) {
+    achou = cwRestamPedProx; cwRestamPedProx = (cwRestamPedProx + 1) % CW_RESTAM_N;
+    snprintf(cwRestamPed[achou].imdb, sizeof cwRestamPed[achou].imdb, "%s", imdb);
+  }
+  cwRestamPed[achou].quando = agora;
+}
+// Devolve quantos faltam (-1 = ainda nao se sabe) e, em *lanc, a estreia do
+// episodio do card (PROX_SEM_DATA se nao se sabe).
+static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
+  int idx, n, i, total = 0, k;
+  long long agora = (long long)time(NULL) * 1000LL;
+  *lanc = PROX_SEM_DATA;
+  if (!ci || strcmp(ci->tipo, "series") || ci->temporada <= 0 || ci->episodio <= 0) return -1;
+  idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
+  n = idx >= 0 ? cat_n_episodios(idx) : 0;
+  if (n > 0) {
+    for (i = 0; i < n; i++) {
+      const CatEp *ep = cat_episodio(idx, i);
+      long long d;
+      if (!ep || ep->temporada <= 0) continue;
+      d = prox_episodio_data_ms(ep);
+      if (ep->temporada == ci->temporada && ep->episodio == ci->episodio) {
+        *lanc = d;
+        if (seguir) total++;
+        continue;
+      }
+      if (d != PROX_SEM_DATA && d > agora) continue;   // ainda nao foi ao ar
+      if (ep->temporada > ci->temporada ||
+          (ep->temporada == ci->temporada && ep->episodio > ci->episodio)) total++;
+    }
+    for (k = 0; k < CW_RESTAM_N; k++)
+      if (!strcmp(cwRestam[k].imdb, ci->imdb)) break;
+    if (k == CW_RESTAM_N) { k = cwRestamProx; cwRestamProx = (cwRestamProx + 1) % CW_RESTAM_N; }
+    snprintf(cwRestam[k].imdb, sizeof cwRestam[k].imdb, "%s", ci->imdb);
+    cwRestam[k].t = ci->temporada; cwRestam[k].e = ci->episodio;
+    cwRestam[k].seguir = seguir; cwRestam[k].n = total; cwRestam[k].lanc = *lanc;
+    return total;
+  }
+  for (k = 0; k < CW_RESTAM_N; k++)
+    if (!strcmp(cwRestam[k].imdb, ci->imdb) && cwRestam[k].t == ci->temporada &&
+        cwRestam[k].e == ci->episodio && cwRestam[k].seguir == seguir) {
+      *lanc = cwRestam[k].lanc;
+      return cwRestam[k].n;
+    }
+  cwRestamPedir(idx, ci->imdb);
+  return -1;
+}
+// Quadradinho (R5) e etiqueta roxa (R6): mesma altura e letra do selo.
+static float cwQuadro(float x, float y, const char *texto, float r, float g, float b, float fa) {
+  TxtLinha l = txt_linha(TXT_CAPTION2, texto, 245, 245, 248, 255);
+  float w = (float)l.w + 16.0f;
+  if (w < BADGE_H) w = BADGE_H;
+  gfx_cor((GfxRect){ x, y, w, BADGE_H }, 0.25f, r, g, b, fa);
+  txt_desenhar_alpha(l, x + (w - (float)l.w) * 0.5f, y + (BADGE_H - (float)l.h) * 0.5f, 1.0f);
+  return w;
+}
+static float cwQuadroLargura(const char *texto) {
+  TxtLinha l = txt_linha(TXT_CAPTION2, texto, 245, 245, 248, 255);
+  float w = (float)l.w + 16.0f;
+  return w < BADGE_H ? BADGE_H : w;
+}
+// KALIDORA (Lista 4, R6): o roxo da nota do A19 (detail.c).
+#define CW_ROXO_R 0.42f
+#define CW_ROXO_G 0.36f
+#define CW_ROXO_B 0.93f
+#define CW_NOVO_MS (7LL * 24 * 3600 * 1000)
+
 void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   CatItem copia;
+  int convertido = 0;
   if (!ci) return;
   // Episodio ja terminado (ajuste Percentual assistido): o card passa a
   // anunciar o PROXIMO (prox_seguinte, proximo.h). A decisao mora aqui, e nao
@@ -181,7 +288,7 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   //
   // A copia COM episodios, quando ha (cat_indice_titulo): a do card costuma
   // nao ter lista, e a do detalhe aberto antes tem.
-  if (continuar_proximo(ci, &copia)) ci = &copia;
+  if (continuar_proximo(ci, &copia)) { ci = &copia; convertido = 1; }
 
   {
   float esc = r.w / NV_DESTAQUE_W;
@@ -203,6 +310,23 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     if (luz >= 105) gfx_veu_base(r, raio, 0.60f, luz >= 150 ? 0.60f : 0.45f);   // segunda camada so atras do texto
   }
 
+  // KALIDORA (Lista 4, R5/R6): quantos faltam e se o "A seguir" e lancamento.
+  int seguir = ci->progresso == 0 && (convertido || trakt_e_a_seguir(ci->imdb) ||
+               simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb));
+  long long lanc = PROX_SEM_DATA, agoraMs = (long long)time(NULL) * 1000LL;
+  int restam = cwRestantes(ci, seguir, &lanc);
+  float seloX = r.x + r.w - pad;   // onde comeca o selo da direita (R5 nao invade)
+  if (lanc == PROX_SEM_DATA && seguir) lanc = cwo_estreia(ci->imdb) == CWO_SEM_DATA ? PROX_SEM_DATA : cwo_estreia(ci->imdb);
+  if (seguir && lanc != PROX_SEM_DATA && lanc <= agoraMs && agoraMs - lanc <= CW_NOVO_MS) {
+    // "Novo episodio"/"Nova temporada" no lugar do "A seguir": a serie estava
+    // em dia (o proximo e o recem-lancado) e some ao assistir ou em 7 dias.
+    const char *rot = ci->episodio == 1 ? i18n("Nova temporada") : i18n("Novo epis\xc3\xb3" "dio");
+    float bw = cwQuadroLargura(rot);
+    if (bw <= largura) {
+      seloX = r.x + r.w - pad - bw;
+      cwQuadro(seloX, r.y + pad, rot, CW_ROXO_R, CW_ROXO_G, CW_ROXO_B, 0.95f);
+    }
+  } else
   // Um retangulo compacto, nao uma pilula. Nunca inventar status de estreia.
   if (ci->restanteMin > 0 || (ci->progresso == 0 && (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb)))) {
     char selo[48];
@@ -225,9 +349,16 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);
     else snprintf(selo, sizeof selo, i18n("%dmin Restantes"), m);
     float bw = badge_largura(selo);
-    if (bw <= largura)
-      badge_desenhar(r.x + r.w - pad - bw, r.y + pad, selo,
-                     BADGE_NEUTRO, 1.0f);
+    if (bw <= largura) {
+      seloX = r.x + r.w - pad - bw;
+      badge_desenhar(seloX, r.y + pad, selo, BADGE_NEUTRO, 1.0f);
+    }
+  }
+  if (restam > 0) {
+    char num[16];
+    snprintf(num, sizeof num, "%d", restam);
+    if (r.x + pad + cwQuadroLargura(num) + BADGE_GAP <= seloX)
+      cwQuadro(r.x + pad, r.y + pad, num, 0.10f, 0.11f, 0.13f, 0.85f);
   }
 
   // O selo do IMDb, no CANTO INFERIOR DIREITO (issue #87): o card ja tinha a

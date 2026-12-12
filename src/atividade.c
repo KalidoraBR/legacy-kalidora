@@ -201,7 +201,7 @@ static int fioEnviar(void *u) {
     destravar();
     r = rede_postar_st(fioUrl, ATIV_TEMPO_REDE, cab, corpo, &st);
     free(r);
-    // 401 com a conta Nuvio: o token venceu ou foi recusado. Renova UMA vez; o
+    // 401 com a conta Kalidora: o token venceu ou foi recusado. Renova UMA vez; o
     // evento fica na fila e sai com o token novo, em vez de repetir o mesmo
     // token a cada minuto.
     if (st == 401 && !strcmp(fioVia, "X-Nuvio-Auth: nuvio")) sessao_token_recusado(fioAut + 22);

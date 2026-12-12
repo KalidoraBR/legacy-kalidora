@@ -2,7 +2,7 @@
 //
 // O QUE E UMA LISTA AQUI. Nao e um titulo nem um catalogo de addon: e um
 // CONJUNTO NOMEADO que alguem montou — uma lista do Trakt, uma pasta de colecao
-// da conta Nuvio, um dos cinco estados do Simkl. A Biblioteca ja sabia mostrar
+// da conta Kalidora, um dos cinco estados do Simkl. A Biblioteca ja sabia mostrar
 // TITULOS; o que faltava era mostrar as listas em si, entrar numa e decidir se
 // ela fica fixada aqui ou vira fileira na Home.
 //

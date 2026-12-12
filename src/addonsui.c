@@ -88,7 +88,7 @@ int addonsui_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; retur
 static void sincronizar(void) {
   if (!sessao_logada()) {
     ilha_avisar("sync-addons", ILHA_INFO, "aj_rotate-cw",
-                i18n("Entre na conta Nuvio para sincronizar os addons."), 4000u, 0);
+                i18n("Entre na conta Kalidora para sincronizar os addons."), 4000u, 0);
     return;
   }
   if (sync_manual_addons_rodando()) return;   // ja no ar: o botao nao empilha
@@ -116,7 +116,7 @@ static void alternarAoVivo(int i) {
 static void abrirAdicionar(void) {
   if (!sessao_logada()) {
     ilha_avisar("addon-add", ILHA_INFO, "aj_puzzle",
-                i18n("Entre na conta Nuvio para adicionar addons."), 4000u, 0);
+                i18n("Entre na conta Kalidora para adicionar addons."), 4000u, 0);
     return;
   }
   if (addonconta_rodando()) return;
@@ -259,7 +259,7 @@ void addonsui_atualizar(float dt, Uint32 agora) {
       ilha_avisar("addon-add", ILHA_ERRO, "aj_puzzle", i18n("Esse endereço não respondeu como um addon. Confira o link."), 5000u, 0);
       break;
     case ADDONCONTA_SEM_CONTA:
-      ilha_avisar("addon-add", ILHA_INFO, "aj_puzzle", i18n("Entre na conta Nuvio para adicionar addons."), 4000u, 0);
+      ilha_avisar("addon-add", ILHA_INFO, "aj_puzzle", i18n("Entre na conta Kalidora para adicionar addons."), 4000u, 0);
       break;
     case ADDONCONTA_FALHA_SERVIDOR:
       ilha_avisar("addon-add", ILHA_ERRO, "aj_puzzle", i18n("A conta não aceitou o addon agora. Tente de novo."), 5000u, 0);

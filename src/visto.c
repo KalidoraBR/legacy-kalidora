@@ -28,7 +28,7 @@ extern int simkl_titulo_marcar_destino(const SimklDestino *, const char *, const
 int visto_destinos(void) {
   return (trakt_ativo() ? VISTO_TRAKT : 0) |
          (simkl_ativo() ? VISTO_SIMKL : 0) |
-         // "Enviar histórico para a conta Nuvio" (por perfil): desligado, o visto
+         // "Enviar histórico para a conta Kalidora" (por perfil): desligado, o visto
          // deste perfil so vai para o Trakt e o Simkl que ele tiver vinculados.
          (sessao_logada() && ajustes_hist_conta() ? VISTO_CONTA : 0);
 }

@@ -8732,7 +8732,9 @@ static void home_desenhar_(Uint32 agora) {
               auraF > 0.0f && r == auraR && c == auraC && focus_indice(&foco, r, c)) {
             desenhaAura((GfxRect){ px, py, w, h }, raio, auraF);
           } else
-          if (!focoHero && okPressionando && okHold > 0.0f &&
+          // KALIDORA (12/12): sem barra nem "Segure para opcoes" nos outros
+          // cards, igual ao Continuar assistindo: segura e o painel abre.
+          if (0 && !focoHero && okPressionando && okHold > 0.0f &&
               foco_pode_pressao_longa() && focus_indice(&foco, r, c)) {
             float bx = px + NV_HOME_TEXT_GUTTER;
             float bw = w - NV_HOME_TEXT_GUTTER * 2.0f;

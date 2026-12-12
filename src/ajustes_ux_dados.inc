@@ -210,7 +210,7 @@ static const char *uxSinonimos(int op) {
     case AJ_PS_CONTINUAR: return "continuar escolha perfil cartao card tela abertura inicial assistindo retomar remover esconder desligar quem esta assistindo continue watching profile picker";
     case AJ_DV_MKV: return "dolby vision dv dovi mkv matroska perfil 8 5 hdr hdr10 experimental imagem cores";
     case AJ_CW_RETIDO_TAMBEM: return "continuar assistindo tambem ilha retomar agora fileira duplicar repetir aparecer dois lugares titulo continue watching also island resume";
-    case AJ_HIST_CONTA: return "historico historico vistos progresso conta nuvio enviar scrobble simkl trakt perfil sincronizar sync history watched";
+    case AJ_HIST_CONTA: return "historico historico vistos progresso conta kalidora nuvio enviar scrobble simkl trakt perfil sincronizar sync history watched";
     case AJ_SOCIAL: return "social amigos amigo atividade recomendar recomendacoes friends activity recommend presenca desligar remover";
     case AJ_ABAS_ESTILO: return "abas estilo colecao streaming chips menu suspenso dropdown barra central paginas carrossel tabs style collection pages carousel";
     case AJ_LEG_CONTORNO_COR: return "legenda contorno sombra borda cor preto branco cinza outline edge shadow subtitle color";
@@ -291,6 +291,7 @@ static const char *uxSinonimos(int op) {
     case AJ_NV_SEGUIR: return "nuvio oficial manter igual seguir automatico sincronizar addons plugins espelhar";
     case AJ_NV_PLUGINS: return "nuvio oficial plugins repositorio scrapers importar trazer somar";
     case AJ_NV_ADD_SOMAR: case AJ_NV_ADD_TROCAR: case AJ_NV_ADD_RESTAURAR: return "nuvio oficial addons add-ons importar trazer somar substituir restaurar copia";
+    case AJ_RECARREGA_PAUSA: return "recarregar fonte pausa longa conexao caiu reconectando plex hls pedacos voltar play";
     case AJ_LEG_ASS_APP: return "legenda ass ssa estilo estilizada cor posicao fonte letreiros anime libass embutida subtitle styled";
     case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE:
       return "traduzir traducao legenda legendas ia inteligencia artificial gemini groq chave api key portugues ingles automatico subtitle translate ai";

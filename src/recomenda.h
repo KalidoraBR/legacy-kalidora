@@ -686,7 +686,7 @@ int  recomenda_amigo_estado(void);        // REC_SOC_* (NADA/INDO/OK/FALHA/NAO_A
 // nao oferece nada.
 enum { REC_IDENT_INDISPONIVEL = 0,  // servidor antigo, ou /v1/eu ainda nao respondeu
        REC_IDENT_SEM_TRAKT,         // nao ha as duas contas no aparelho: nada a unir
-       REC_IDENT_PODE_UNIR,         // Trakt e conta Nuvio aqui; Trakt ainda nao ligado
+       REC_IDENT_PODE_UNIR,         // Trakt e conta Kalidora aqui; Trakt ainda nao ligado
        REC_IDENT_UNIDA };           // o Trakt esta ligado a este perfil
 enum { REC_IDENT_OP_NADA = 0, REC_IDENT_OP_INDO, REC_IDENT_OP_OK,
        REC_IDENT_OP_CONFLITO,       // essa conta ja e de outro perfil (409)

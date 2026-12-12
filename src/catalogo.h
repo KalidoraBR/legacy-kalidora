@@ -139,7 +139,7 @@ typedef struct {
   // QUANDO isto foi visto pela ultima vez, em ms desde a epoca. 0 = nao se sabe.
   //
   // Existe para ordenar a fileira "Continuar assistindo", que agora une DUAS
-  // fontes (o /sync/playback do Trakt e o progresso da conta Nuvio, que e o que
+  // fontes (o /sync/playback do Trakt e o progresso da conta Kalidora, que e o que
   // chega do celular). Sem um instante que viaje COM o item nao ha como decidir
   // qual das duas versoes da mesma obra e a atual, e a fileira sairia na ordem
   // de quem respondeu primeiro.

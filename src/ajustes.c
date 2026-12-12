@@ -531,7 +531,7 @@ typedef enum {
   AJ_DV_MKV,
   // 2.0.2 (pedido de quem tem 2 perfis): por PERFIL desta TV, nao da conta.
   // AJ_HIST_CONTA: Ligado (padrao) = o que se assiste neste perfil sobe para a
-  // conta Nuvio (progresso e vistos); Desligado = so vai para Trakt/Simkl.
+  // conta Kalidora (progresso e vistos); Desligado = so vai para Trakt/Simkl.
   // AJ_SOCIAL: Ligado (padrao) = amigos, atividade e recomendacoes; Desligado
   // tira tudo isso do app e para as chamadas de rede do social. No fim:
   // valor[]/CHAVE[] posicionais.
@@ -765,6 +765,9 @@ typedef enum {
   AJ_NV_ENTRAR, AJ_NV_PERFIL, AJ_NV_ADD_SOMAR, AJ_NV_ADD_TROCAR, AJ_NV_ADD_RESTAURAR, AJ_NV_SAIR,
   AJ_NV_PLUGINS,
   AJ_NV_SEGUIR,
+  // KALIDORA (12/12): ao dar play depois de uma pausa longa, recarrega a fonte
+  // em pedacos (HLS/DASH) no mesmo ponto. LOCAL, so Android, padrao Ligado.
+  AJ_RECARREGA_PAUSA,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1082,7 +1085,7 @@ static const char *V_CW[]        = { "Card", "Largo", "P\xc3\xb4ster" };
 // FONTE do "Continuar assistindo". As duas ja existem e ja sao fundidas em
 // montarContinuar (descoberta.c); isto so escolhe quais entram.
 //   Todas  = conta primeiro, Trakt e Simkl preenchendo o que falta
-//   Conta  = so o progresso da conta Nuvio (syncprog.c)
+//   Conta  = so o progresso da conta Kalidora (syncprog.c)
 //   Trakt  = so o /sync/playback do Trakt
 //   Simkl  = so o /sync/playback e o "watching" do Simkl (simkl.c, #110)
 // O INDICE E O QUE ESTA GRAVADO em ajustes.txt ("cwFonteLocal N"), entao a
@@ -1091,7 +1094,7 @@ static const char *V_CW[]        = { "Card", "Largo", "P\xc3\xb4ster" };
 // tests/simkl_cw.sh confere rotulo por indice. O rotulo era "Ambas"
 // (ambas o que? #312); agora "Todas as fontes": o Simkl so entra com vinculo
 // feito, e a ajuda da linha diz a regra inteira. O valor gravado nao mudou.
-static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Nuvio", "Trakt", "Simkl", "Nuvio oficial" };
+static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Kalidora", "Trakt", "Simkl", "Nuvio oficial" };
 // `continueWatchingSortMode`, normalizado em normalizeContinueWatchingSortMode.
 static const char *V_CW_ORDEM[]  = { "Padrão", "Estilo streaming", "Separar futuros" };
 // Itens por fileira da Home (#163). O INDICE e o que fica gravado; o numero de
@@ -1746,7 +1749,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Continuar na escolha de perfil",  V_LIGA, 2),             // local: psContinuarLocal
   ESC("DTS convertido em",               V_DTS_SAIDA, N_DTS_SAIDA), // local: dtsSaidaLocal (.tpk: dtsTpkLocal)
   ESC("Dolby Vision em MKV (experimental)", V_LIGA, 2),          // local: dvMkvLocal
-  ESC("Enviar histórico para a conta Nuvio", V_LIGA, 2),          // por perfil: histContaLocal
+  ESC("Enviar histórico para a conta Kalidora", V_LIGA, 2),          // por perfil: histContaLocal
   ESC("Recursos sociais",                V_LIGA, 2),             // por perfil: socialLocal
   ACAO("Ordem dos add-ons"),                                   // fonteregra.c (local)
   ESC("Usar a ordem",                    V_FONTE_ORDEM_USO, 3), // por perfil: fonteOrdemUsoLocal
@@ -1928,14 +1931,15 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Chave da IA (tradução de legenda)"),
   ESC("Legenda ASS com estilo", V_LIGA, 2),   // local: legAssAppLocal
   ESC("Servidor pessoal primeiro", V_LIGA, 2), // local: fonteSrvPrimeiroLocal
-  ACAO("Vincular conta Nuvio"),
+  ACAO("Vincular Nuvio oficial"),
   ACAO("Perfil do Nuvio"),
   ACAO("Trazer add-ons: somar"),
   ACAO("Trazer add-ons: substituir"),
   ACAO("Restaurar add-ons anteriores"),
-  ACAO("Desvincular conta Nuvio"),
+  ACAO("Desvincular Nuvio oficial"),
   ACAO("Trazer plugins do Nuvio"),
   ACAO("Manter igual ao Nuvio"),
+  ESC("Recarregar a fonte após pausa longa", V_LIGA, 2), // local: recarregaPausaLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2284,6 +2288,7 @@ static const char *CHAVE[] = {
   "-nvEntrar", "-nvPerfil", "-nvAddSomar", "-nvAddTrocar", "-nvAddRestaurar", "-nvSair",
   "-nvPlugins",
   "-nvSeguir",
+  "recarregaPausaLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3699,7 +3704,8 @@ int ajustes_selos_streaming(void) { return lig(AJ_SELOS_STREAMING); }
 int ajustes_hero_expandido(void) { return lig(AJ_HERO_EXPANDIDO); }
 int ajustes_ep_destaque(void) { return valor[AJ_EP_ESTILO] != 1; }
 int ajustes_traduz_criticas(void) { return lig(AJ_TRADUZ_CRITICAS); }
-int ajustes_legenda_ass_app(void) { return lig(AJ_LEG_ASS_APP); }   // KALIDORA, padrao Ligado
+int ajustes_legenda_ass_app(void) { return lig(AJ_LEG_ASS_APP); }
+int ajustes_recarrega_pausa(void) { return lig(AJ_RECARREGA_PAUSA); }   // KALIDORA, padrao Ligado   // KALIDORA, padrao Ligado
 int ajustes_fonte_srv_primeiro(void) { return lig(AJ_FONTE_SRV_PRIMEIRO); }   // KALIDORA, padrao Desligado
 int ajustes_ia_auto(void) { return lig(AJ_IA_AUTO); }                   // KALIDORA (R2)
 int ajustes_ia_servico(void) { return valor[AJ_IA_SERVICO] == 1 ? 1 : 0; }
@@ -6260,6 +6266,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE: /* KALIDORA: desta TV */
     case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE: /* KALIDORA (R2): desta TV */
     case AJ_LEG_ASS_APP:    /* KALIDORA: o libass e deste aparelho */
+    case AJ_RECARREGA_PAUSA: /* KALIDORA: o player e desta TV */
     case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_CONTAGEM: /* idem: local desta TV */
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: /* o web nao tem a fileira de formato */
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE: /* o web nao tem o Seekr */
@@ -6288,7 +6295,7 @@ static int soNaTv(int op) {
     case AJ_FIL_LIMITE: case AJ_FIL_ORDEM:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_PROPORCAO_PADRAO: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE: case AJ_SIN_DESCANSO_TAM:
-    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_ASS_APP:
+    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_ASS_APP: case AJ_RECARREGA_PAUSA:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY:
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
@@ -6878,7 +6885,8 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_DV7) return 1;
 #endif
 #ifndef NV_ANDROID
-  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_TUNNELING || op == AJ_LEG_ASS_APP) return 1;
+  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_TUNNELING || op == AJ_LEG_ASS_APP ||
+      op == AJ_RECARREGA_PAUSA) return 1;
 #endif
 #if defined(NV_ANDROID) && !defined(NV_P2P_MOTOR)
   if (op == AJ_P2P_LIMITE || op == AJ_P2P_DESTINO) return 1;
@@ -7169,7 +7177,7 @@ static const char *nvTexto(int op) {
     if (ligado) { snprintf(buf, sizeof buf, i18n("Vinculada: %s"), nuviosync_email()); return buf; }
     return i18n("conectar");
   }
-  if (!ligado && op != AJ_NV_ADD_RESTAURAR) return i18n("Vincule a conta Nuvio primeiro");
+  if (!ligado && op != AJ_NV_ADD_RESTAURAR) return i18n("Vincule o Nuvio oficial primeiro");
   if (op == AJ_NV_PERFIL) {
     if (nuviosync_perfis_carregando()) return i18n("lendo perfis…");
     snprintf(buf, sizeof buf, "%s (%d)", nuviosync_perfil_nome()[0] ? nuviosync_perfil_nome() : i18n("Perfil"),
@@ -7211,12 +7219,12 @@ static void nvAtivar(int op) {
     if (nuviosync_ativo() && nuviosync_estado() == NVS_LIGADO) { nuviosync_perfis_recarregar(); return; }
     stCampo = AJ_NV_ENTRAR;
     nvEmail[0] = 0;
-    teclado_abrir_com("E-mail da conta Nuvio", "Conta oficial do Nuvio. Só leitura: nada é enviado para lá.",
+    teclado_abrir_com("E-mail do Nuvio oficial", "Conta oficial do Nuvio. Só leitura: nada é enviado para lá.",
                       150, XT_ALFA_CONTA, NULL);
     teclado_tipo(TECLADO_TIPO_EMAIL);
     return;
   }
-  if (!nuviosync_ativo() && op != AJ_NV_ADD_RESTAURAR) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+  if (!nuviosync_ativo() && op != AJ_NV_ADD_RESTAURAR) { uxNotificar("Vincule o Nuvio oficial primeiro."); return; }
   if (op == AJ_NV_PERFIL) {
     if (nuviosync_perfis_n() < 1) { nuviosync_perfis_recarregar(); return; }
     nuviosync_perfil_proximo();
@@ -7890,7 +7898,7 @@ static const char *ajudaOpcaoBase(int op) {
     if (op >= AJ_NT_IMDB && op <= AJ_NT_SCORE)
       return extras_mdblist_tem_chave()
         ? "Ative MDBList para mostrar esta nota."
-        : "Esta nota vem do MDBList e precisa da chave dele na sua conta Nuvio.";
+        : "Esta nota vem do MDBList e precisa da chave dele na sua conta Kalidora.";
     if (op == AJ_ADDON_POSTER)
       return "Sem Pôsteres personalizados ligado o pôster já é o que o addon manda. Escolha um serviço para decidir quem vence.";
     if (op == AJ_ADDON_LOGO)
@@ -7948,6 +7956,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
     case AJ_TRADUZ_CRITICAS: return "Traduz para o idioma do app as críticas do Trakt que aparecem ao pausar. O original aparece primeiro e a tradução entra no lugar. Grátis pelo MyMemory (cerca de 5 mil letras por dia); com a chave da DeepL, usa a DeepL. Cada crítica é traduzida uma vez só e fica guardada nesta TV.";
+    case AJ_RECARREGA_PAUSA: return "Ligado (padrão): ao dar play depois de mais de 2 minutos pausado, as fontes que chegam em pedaços (como Plex e algumas de add-ons) recarregam no mesmo ponto, sem aviso. Evita o \"Conexão caiu\" alguns segundos depois do play. Desligado: volta a tocar como antes.";
     case AJ_LEG_ASS_APP: return "Legendas ASS embutidas no vídeo (comuns em animes) aparecem com as cores, posições, fontes e letreiros do arquivo, desenhadas pelo app. Desligado: o player do Android mostra só o texto, sem estilo, como antes. Vale a partir do próximo vídeo.";
     case AJ_IA_AUTO: return "Quando o vídeo não tem legenda em português (nem nos addons nem embutida), traduz para o português uma legenda de outro idioma enquanto você assiste, começando do ponto em que está. Ordem da origem: embutida no vídeo, do servidor de mídia (Jellyfin) e em inglês de addon. Desligado: só traduz quando você escolher no menu de legendas.";
     case AJ_IA_SERVICO: return "Qual IA faz a tradução. Gemini (Google) tem chave gratuita e traduz melhor. Groq também é gratuito, mas a tradução costuma ser mais fraca.";
@@ -8092,7 +8101,7 @@ static const char *ajudaOpcaoBase(int op) {
     // --- Continuar assistindo
     case AJ_CW_LIGADO: return "A fileira de retomada, com o que você deixou pela metade e o próximo episódio das séries que acompanha.";
     case AJ_CW_OK: return "O que o OK faz no card da retomada: toca de onde parou, ou abre a página do título. Segurar OK abre o menu nos dois casos.";
-    case AJ_CW_FONTE: return "De onde vem a fileira de retomada. \"Todas as fontes\" usa a conta Nuvio e completa com o Trakt e, se estiver vinculado, com o Simkl.";
+    case AJ_CW_FONTE: return "De onde vem a fileira de retomada. \"Todas as fontes\" usa a conta Kalidora e completa com o Trakt e, se estiverem vinculados, com o Simkl e o Nuvio oficial.";
     case AJ_CW_ESTILO: return "A forma do card da retomada: quadrado com a arte, deitado largo, ou o cartaz em pé.";
     case AJ_CW_THUMB: return "Usa a imagem do próprio episódio no card, em vez da arte da série.";
     case AJ_CW_BLUR_PROX: case AJ_DET_BLUR_NAO_VISTOS: return "Oculta detalhes da miniatura para evitar spoilers de episódios ainda não assistidos.";
@@ -8206,16 +8215,16 @@ static const char *ajudaOpcaoBase(int op) {
       if (p2pmotor_disponivel())
         return "Opcional. Vazio, a TV baixa sozinha. Com o IP e a porta de um servidor de streaming do Stremio na sua rede (por exemplo 192.168.1.5:11470), quem baixa é ele e a TV só toca.";
       return "IP e porta do servidor de streaming do Stremio na sua rede, por exemplo 192.168.1.5:11470. Em Docker: docker run -p 11470:11470 stremio/server.";
-    case AJ_JF_LIGADO: return "Experimental. Mostra na Home os filmes e séries do seu servidor Jellyfin/Emby/Plex e toca por ele. A conexão fica salva na sua conta Nuvio e vale nos seus outros aparelhos; a senha nunca é guardada.";
+    case AJ_JF_LIGADO: return "Experimental. Mostra na Home os filmes e séries do seu servidor Jellyfin/Emby/Plex e toca por ele. A conexão fica salva na sua conta Kalidora e vale nos seus outros aparelhos; a senha nunca é guardada.";
     case AJ_EM_SERVIDOR: return "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://";
     case AJ_EM_ENTRAR: return "Pede usuário e senha do Emby. A senha só vai ao servidor e nunca é guardada; fica só um token nesta TV e neste perfil.";
     case AJ_EM_SAIR: return "Pede o OK duas vezes. Encerra a sessão no servidor e apaga o token desta TV.";
     case AJ_NV_ENTRAR: return "Vincula a sua conta oficial do Nuvio a este perfil, só para LER: Continuar assistindo e add-ons. Nada é enviado ao Nuvio. A senha só vai no login e não é guardada; fica um token nesta TV.";
-    case AJ_NV_PERFIL: return "OK passa para o próximo perfil da sua conta Nuvio. É dele que vêm o Continuar assistindo e os add-ons.";
+    case AJ_NV_PERFIL: return "OK passa para o próximo perfil da sua conta no Nuvio oficial. É dele que vêm o Continuar assistindo e os add-ons.";
     case AJ_NV_ADD_SOMAR: return "O primeiro OK lê os add-ons do Nuvio e mostra os que você ainda não tem. O segundo OK adiciona só esses, na ordem do Nuvio.";
     case AJ_NV_ADD_TROCAR: return "O primeiro OK mostra o que vai mudar. O segundo troca TODOS os seus add-ons pelos do Nuvio, na ordem de lá (sem duplicados). Antes, guarda uma cópia da sua lista.";
     case AJ_NV_ADD_RESTAURAR: return "Volta a lista de add-ons que você tinha antes do último \"substituir\". Pede o OK duas vezes.";
-    case AJ_NV_SAIR: return "Pede o OK duas vezes. Apaga o vínculo e o token desta TV. Nada muda na sua conta Nuvio.";
+    case AJ_NV_SAIR: return "Pede o OK duas vezes. Apaga o vínculo e o token desta TV. Nada muda no Nuvio oficial.";
     case AJ_NV_SEGUIR: return "Ligado, o app confere o Nuvio ao abrir e a cada 15 minutos. Seus add-ons e plugins ficam iguais aos do Nuvio, na mesma ordem: o que entrar ou sair lá, entra ou sai aqui. Antes de mudar os add-ons, guarda uma cópia (use Restaurar). Nada é enviado ao Nuvio.";
     case AJ_NV_PLUGINS: return "O primeiro OK lê os repositórios de plugins do Nuvio e mostra os que faltam aqui. O segundo OK os soma (sem duplicados). Os do tipo DEX são só do app Android oficial e não rodam aqui.";
     case AJ_PX_ENTRAR: return "Mostra um código de 4 letras: digite em plex.tv/link no celular. Nada é digitado nesta TV; só um token fica aqui.";
@@ -8224,13 +8233,13 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_JF_SERVIDOR: return "IP e porta do servidor, como 192.168.1.5:8096, ou o endereço com https://";
     case AJ_JF_ENTRAR: return "Usa o Quick Connect se o servidor permitir: aprove o código em outro app do Jellyfin. Senão, pede usuário e senha.";
     case AJ_JF_SAIR: return "Pede o OK duas vezes. Encerra a sessão no servidor e apaga o token desta TV.";
-    case AJ_DEBRID_AD: return "Sua chave de API do AllDebrid (alldebrid.com/apikeys). Com ela os torrents das fontes tocam pelo AllDebrid, que precisa de conta premium. Fica só nesta TV, aparece mascarada e vale no lugar da que vier da conta Nuvio.";
+    case AJ_DEBRID_AD: return "Sua chave de API do AllDebrid (alldebrid.com/apikeys). Com ela os torrents das fontes tocam pelo AllDebrid, que precisa de conta premium. Fica só nesta TV, aparece mascarada e vale no lugar da que vier da conta Kalidora.";
     case AJ_DEBRID_RD_TESTAR: case AJ_DEBRID_TB_TESTAR: case AJ_DEBRID_PM_TESTAR:
       return "Consulta se a chave vale e se a conta é premium. O resultado fica em cache por cinco minutos.";
     case AJ_DEBRID_AD_TESTAR: return "Pergunta ao AllDebrid se a chave vale e até quando a conta é premium. Não mostra seu usuário nem e-mail.";
-    case AJ_DEBRID_RD: return "Chave de API do Real-Debrid (real-debrid.com/apitoken). Só precisa se a sua conta Nuvio não a traz. Fica só nesta TV e aparece mascarada.";
-    case AJ_DEBRID_TB: return "Chave de API do TorBox. Só precisa se a sua conta Nuvio não a traz. Fica só nesta TV e aparece mascarada.";
-    case AJ_DEBRID_PM: return "Chave de API do Premiumize. Só precisa se a sua conta Nuvio não a traz. Fica só nesta TV e aparece mascarada.";
+    case AJ_DEBRID_RD: return "Chave de API do Real-Debrid (real-debrid.com/apitoken). Só precisa se a sua conta Kalidora não a traz. Fica só nesta TV e aparece mascarada.";
+    case AJ_DEBRID_TB: return "Chave de API do TorBox. Só precisa se a sua conta Kalidora não a traz. Fica só nesta TV e aparece mascarada.";
+    case AJ_DEBRID_PM: return "Chave de API do Premiumize. Só precisa se a sua conta Kalidora não a traz. Fica só nesta TV e aparece mascarada.";
     case AJ_PERFIL_INFANTIL: return "Marca o perfil em uso como infantil. No Assistir Juntos, o servidor só aceita salas com quem a conta já conhece e o chat livre do celular fica desligado. A marca é só deste perfil, nesta TV. Se o perfil tem PIN, pede o PIN para mudar.";
     case AJ_PERFIL_PESQ: return "Desligado por padrão. Ligado, outras pessoas do Nuvio podem te achar pelo apelido e ver o que você escolher mostrar: bio, gêneros favoritos, foto e o que assistiu recentemente. Nunca aparecem e-mail, conta, addons nem aparelho. Desligar apaga o perfil do servidor na hora.";
     case AJ_PERFIL_EDITAR: return "Apelido, bio, gêneros e o que mostrar no perfil; a atividade compartilhada só com amigos (desligada por padrão); pedidos de amizade recebidos e a lista de bloqueados.";
@@ -8295,7 +8304,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DTS_AC3: return "Como o áudio DTS é entregue à TV quando o app o converte (só na LG). Estéreo (AAC) é o modo provado e serve qualquer TV. 5.1 (Dolby Digital) mantém o som surround para barra de som e receiver por ARC/eARC; vale a partir do próximo vídeo.";
 #endif
     case AJ_PS_CONTINUAR: return "Ligado, cada perfil mostra na escolha de perfil o cartão com o que ele estava assistindo. Desligado, a tela mostra só os perfis.";
-    case AJ_HIST_CONTA: return "Ligado (padrão): o que você assiste neste perfil sobe para a conta Nuvio, com o progresso e os vistos. Desligado: nada disso é enviado à conta; o Trakt e o Simkl vinculados a este perfil continuam recebendo. Vale só para este perfil.";
+    case AJ_HIST_CONTA: return "Ligado (padrão): o que você assiste neste perfil sobe para a conta Kalidora, com o progresso e os vistos. Desligado: nada disso é enviado à conta; o Trakt e o Simkl vinculados a este perfil continuam recebendo. Vale só para este perfil.";
     case AJ_SOCIAL: return "Ligado (padrão): amigos, atividade deles e recomendações. Desligado: tudo isso some, com a fileira de amigos da Home, e o app para de falar com o serviço social. Salvos e Avisos continuam. Vale só para este perfil.";
     case AJ_DV_MKV: return "Arquivos MKV em Dolby Vision perfil 5 ou 8 tocam com o Dolby Vision ligado, em vez de HDR10. O áudio Dolby Digital e Dolby Digital Plus vai direto para a TV. Se a conexão não acompanhar, o vídeo continua em HDR10. Só em TVs LG com webOS 4 ou mais novo.";
     case AJ_DV7: return "Converte MKV Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
@@ -8376,7 +8385,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_TMDB_COL: return "A aba de coleção/saga (as outras partes da franquia) na página do filme.";
     case AJ_TMDB_CW: return "Usa o TMDB para preencher os cartazes da fileira de retomada.";
     case AJ_MDB_LIGADO: return "O MDBList junta notas de várias fontes na página do título. Desligar esconde a fileira inteira.";
-    case AJ_MDB_CHAVE: return "A chave vem da sua conta Nuvio ou do arquivo do pacote. Não dá para digitar nesta TV.";
+    case AJ_MDB_CHAVE: return "A chave vem da sua conta Kalidora ou do arquivo do pacote. Não dá para digitar nesta TV.";
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_CHAVE: return seekrAjuda(op);
     case AJ_SEEKR_FITA: return "Mostra o quadro anterior e o seguinte ao lado da miniatura, com o tempo de cada um. Deixa claro que há um quadro a cada 10 segundos.";
     case AJ_SEEKR_AJUSTE: return "Use quando a miniatura mostra sempre a cena de alguns segundos antes ou depois. Acontece quando a sua versão do título é diferente da usada pelo Seekr (outro corte, abertura mais longa). Vale para todos os títulos; volte a 0 ao trocar de filme.";
@@ -8472,7 +8481,7 @@ static const char *efeitoOpcao(int op) {
       if (valor[op] == AJ_CWF_SIMKL && !simklauth_token()[0])
         return "Vincule o Simkl em Ajustes: sem o vínculo, a fileira fica vazia.";
       if (valor[op] == AJ_CWF_NUVIO && !nuviosync_ativo())
-        return "Vincule a conta Nuvio em Ajustes: sem o vínculo, a fileira fica vazia.";
+        return "Vincule o Nuvio oficial em Ajustes: sem o vínculo, a fileira fica vazia.";
       return "Vale para este perfil. Ao mudar, a fileira é remontada na hora.";
     case AJ_IDIOMA:
       return "Ao mudar, as fileiras são remontadas para os títulos saírem no idioma novo.";
@@ -8555,7 +8564,7 @@ static const char *beneficioProprio(int op) {
     case AJ_FOCO_TRAILER: return "Com o foco parado num cartaz, o trailer toca no destaque.";
     case AJ_RESOLUCAO: return "Automática começa em 1080p e só usa 4K se a TV aguentar.";
     case AJ_PERFIL_PESQ: return "Deixa amigos acharem você pela busca.";
-    case AJ_HIST_CONTA: return "O que você assiste neste perfil vai para a conta Nuvio.";
+    case AJ_HIST_CONTA: return "O que você assiste neste perfil vai para a conta Kalidora.";
     case AJ_SOCIAL: return "Amigos, a atividade deles e recomendações.";
     case AJ_LIVETV_DIAG: return "Testa a rede, a conta e vários canais de uma vez.";
     case AJ_LIVETV_RES: return "Qual versão do canal entra primeiro: FHD, HD ou SD.";
@@ -10134,16 +10143,16 @@ static void eventoTela(const SDL_Event *e) {
       // KALIDORA: o primeiro OK do "Trazer add-ons" ja le as duas listas; a
       // linha armada mostra o que vai entrar antes do segundo OK.
       if (focoOp == AJ_NV_ADD_SOMAR || focoOp == AJ_NV_ADD_TROCAR) {
-        if (!nuviosync_ativo()) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+        if (!nuviosync_ativo()) { uxNotificar("Vincule o Nuvio oficial primeiro."); return; }
         nuviosync_addons_preparar(focoOp == AJ_NV_ADD_TROCAR);
       }
       if (focoOp == AJ_NV_ADD_RESTAURAR && !nuviosync_addons_tem_copia()) {
         uxNotificar("Não há cópia de add-ons para restaurar."); return;
       }
       if (focoOp == AJ_NV_SAIR && !nuviosync_ativo()) return;
-      if (focoOp == AJ_NV_SEGUIR && !nuviosync_ativo()) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+      if (focoOp == AJ_NV_SEGUIR && !nuviosync_ativo()) { uxNotificar("Vincule o Nuvio oficial primeiro."); return; }
       if (focoOp == AJ_NV_PLUGINS) {
-        if (!nuviosync_ativo()) { uxNotificar("Vincule a conta Nuvio primeiro."); return; }
+        if (!nuviosync_ativo()) { uxNotificar("Vincule o Nuvio oficial primeiro."); return; }
         nuviosync_plugins_preparar();
       }
       sairArmado = focoOp; return;
@@ -10393,7 +10402,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
           if (teclado_texto()[0]) {
             snprintf(nvEmail, sizeof nvEmail, "%s", teclado_texto());
             teclado_esquecer();
-            teclado_abrir_com("Senha da conta Nuvio", "", 128, JF_ALFA_SENHA, NULL);
+            teclado_abrir_com("Senha do Nuvio oficial", "", 128, JF_ALFA_SENHA, NULL);
             teclado_tipo(TECLADO_TIPO_SENHA);
             teclado_mascarar(1);
             r = TECLADO_NADA;
@@ -11049,7 +11058,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_DV_MKV:
     case AJ_LEG_FORCADA:
     case AJ_TRADUZ_CRITICAS: case AJ_DEEPL_CHAVE:
-    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE: case AJ_LEG_ASS_APP:
+    case AJ_IA_AUTO: case AJ_IA_SERVICO: case AJ_IA_CHAVE: case AJ_LEG_ASS_APP: case AJ_RECARREGA_PAUSA:
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_SIN_PAUSA_TAM:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:

@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// KALIDORA: a conexao do Jellyfin/Emby tambem fica na conta Nuvio (tabela
+// KALIDORA: a conexao do Jellyfin/Emby tambem fica na conta Kalidora (tabela
 // provider_credentials, provider "jellyfin"/"emby", {"txt": arquivo}), para
 // valer em todos os aparelhos. O arquivo do aparelho continua mandando: a
 // conta so preenche quem ainda nao tem conexao. Sair do servidor tira da conta.

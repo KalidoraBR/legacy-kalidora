@@ -1,6 +1,6 @@
 // Marca "Perfil infantil", por perfil, nesta TV.
 //
-// A conta Nuvio nao tem coluna de perfil infantil (sync_pull_profiles nao a
+// A conta Kalidora nao tem coluna de perfil infantil (sync_pull_profiles nao a
 // traz), entao a marca e LOCAL: um arquivo na pasta de dados com os
 // profile_index marcados. Sai junto com a conta (perfis_esquecer -> sync.c
 // chama perfil_infantil_esquecer). Quem a consome hoje e o Assistir Juntos,

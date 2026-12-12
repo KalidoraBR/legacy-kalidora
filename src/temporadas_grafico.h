@@ -10,7 +10,7 @@
 //
 // NADA E PEDIDO DAQUI. Tudo ja esta na memoria quando a pagina abre:
 //   - os episodios e as temporadas: a lista do meta (catalogo.h);
-//   - o que voce viu: o mapa do vistoep (Trakt/conta Nuvio), tri-estado;
+//   - o que voce viu: o mapa do vistoep (Trakt/conta Kalidora), tri-estado;
 //   - o que ainda nao foi ao ar: a agenda do TMDB (extras_agenda_*), a mesma
 //     regra de epNaoExibido em detail.c;
 //   - os amigos: amigostitulo.h, que so tem o que cada um publicou dentro do

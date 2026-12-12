@@ -53,7 +53,7 @@ static int perfilFio;
 static char userCodeFio[48];
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
-// O perfil pode mudar enquanto o PIN responde; a conta Nuvio nao pode herdar
+// O perfil pode mudar enquanto o PIN responde; a conta Kalidora nao pode herdar
 // a autorizacao de quem saiu. Captura local, sem renovacao/rede na UI.
 extern int sessao_identidade_local_copiar(char *, size_t, char *, size_t) NV_PERFIL_OPCIONAL;
 extern const char *sessao_usuario(void) NV_PERFIL_OPCIONAL;

@@ -436,7 +436,7 @@ static void montar(void) {
 
 // HOMONIMOS (#202). O servidor ja junta as copias da MESMA pessoa; o que sobra
 // com o mesmo nome na lista sao pessoas diferentes (dois perfis da casa que
-// escolheram o mesmo apelido, ou alguem no Trakt e outra na conta Nuvio). Sem
+// escolheram o mesmo apelido, ou alguem no Trakt e outra na conta Kalidora). Sem
 // pista as duas linhas eram identicas. A pista e o comeco do handle publico:
 // ele ja e o que estranhos recebem, nao diz conta, nome nem e-mail, e e
 // sorteado de novo quando a pessoa despublica. So aparece quando ha colisao.

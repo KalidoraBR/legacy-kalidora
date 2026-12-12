@@ -2092,7 +2092,7 @@ int trakt_continuar(CatItem *saida, int max) {
         p = js_prox(f); continue;
       }
       // QUANDO foi pausado. E o unico dado desta resposta que permite comparar
-      // um item do Trakt com um do progresso da conta Nuvio: sem ele a fileira
+      // um item do Trakt com um do progresso da conta Kalidora: sem ele a fileira
       // "Continuar assistindo" tinha de chutar a ordem entre as duas fontes.
       // Ver retomadoMs em catalogo.h e montarContinuar em descoberta.c.
       { char quando[40];

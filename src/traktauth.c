@@ -725,6 +725,18 @@ void traktauth_passo(unsigned agoraMs) {
   // A guarda nao e `estado == TRA_LIGADO`: um token carregado do pacote deixa
   // o estado em PARADO com trakt_ativo() ligado, e era justamente esse o caso
   // que mostrava "conectado" com tudo falhando.
+  // KALIDORA (13/12, dono: "o Trakt desconectou do nada"): o Trakt passou a
+  // vencer o access token em 24 h. Ate aqui a renovacao so saia no arranque
+  // (token vencido no arquivo) ou DEPOIS de um 401 — com o app aberto por mais
+  // de um dia, o primeiro pedido do dia seguinte falhava antes de renovar.
+  // Agora renova SOZINHO uma hora antes de vencer (e no despertar da TV, que
+  // e quando o relogio pula). A mesma trava de 60 s abaixo segura repeticoes.
+  if (estado == TRA_LIGADO && !renovacaoPend && refresh[0] && criadoEm > 0 && expiraSeg > 0 &&
+      (long)time(NULL) >= criadoEm + expiraSeg - 3600) {
+    renovacaoPend = 1;
+    printf("[trakt] token perto de vencer — renovando antes\n");
+    fflush(stdout);
+  }
   if (((trakt_recusada() && trakt_ativo()) || renovacaoPend) &&
       estado != TRA_PEDINDO && estado != TRA_AGUARDANDO &&
       estado != TRA_INVALIDO) {

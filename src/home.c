@@ -62,6 +62,7 @@ static void heroTempoInicio(int indice) {
 #include "gif.h"
 #include "gifcolecao.h"
 #include "badges.h"
+#include "salvos.h"
 #include "selospacote.h"
 #include "svdesenho.h"
 #include "amigostitulo.h"
@@ -4857,7 +4858,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // um quadro vazio; o cache continua reprocessando para o teto final.
   // KALIDORA: logo ampliado pede textura maior (senao sai borrado).
   GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo,
-      fminf(maxWLogo * 1.3f * logotam_fator(ci ? ci->imdb : NULL, LOGO_TELA_HOME), 1000.0f)) : 0;
+      fminf(maxWLogo * 1.3f * logo_fator_item(ci, LOGO_TELA_HOME), 1000.0f)) : 0;
   if (principal && ci) {
     if (!heroTempo.id[0]) heroTempoInicio(heroAtual);
     if (!strcmp(heroTempo.id, ci->imdb)) {
@@ -4961,7 +4962,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   if (tlogo && !telefoneui_ativo()) {
     float ap0 = tex_aspecto(urlLogo), w0, h0, falta;
     if (ap0 <= 0.0f) ap0 = 4.0f;
-    logo_caixa(ci ? ci->imdb : NULL, LOGO_TELA_HOME, ap0, maxWLogo, fmaxf(logoH, logoHBase), &w0, &h0);
+    logo_caixa_item(ci, LOGO_TELA_HOME, ap0, maxWLogo, fmaxf(logoH, logoHBase), &w0, &h0);
     falta = h0 - (logoY + logoH - 40.0f);
     if (falta > 0.0f) {
       float d = fminf(falta, 44.0f);
@@ -4976,7 +4977,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     // KALIDORA (06/12): a caixa e a do destaque ANTES do encaixe (o encaixe
     // encolhia o logo junto com a sinopse); ele cresce para cima a partir
     // da base e para 40 px abaixo do topo da tela.
-    logo_caixa(ci ? ci->imdb : NULL, LOGO_TELA_HOME, ap, maxWLogo, fmaxf(logoH, logoHBase), &wTit, &hTit);
+    logo_caixa_item(ci, LOGO_TELA_HOME, ap, maxWLogo, fmaxf(logoH, logoHBase), &wTit, &hTit);
     { float teto = logoY + logoH - 40.0f;
       if (teto > 40.0f && hTit > teto) { hTit = teto; wTit = hTit * ap; } }
     // Align the image to the slot base so actions sit directly below even
@@ -7920,6 +7921,10 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
               ajustes_selo_visto() && cat_visto(cItem)) {
             limiteSelo = badges_selo_visto(px, py, w, 1.0f);
           }
+          // KALIDORA (13/12, dono): o selo de "esta na sua biblioteca".
+          if (cItem && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO && cItem->imdb[0] &&
+              salvos_tem(cItem->imdb))
+            limiteSelo = badges_biblioteca_cartao((GfxRect){ px, py, w, w * 1.5f }, limiteSelo, 1.0f);
           if (cItem && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO)
             desenhaChipAmigos(cItem, px, py, w, limiteSelo, aArte);
 

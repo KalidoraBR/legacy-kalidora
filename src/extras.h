@@ -8,6 +8,7 @@
 // resolve "tt1234567" direto, e o TMDB nao.
 #ifndef NV_EXTRAS_H
 #define NV_EXTRAS_H
+#include <stddef.h>
 // Clear published detail/trailer data and invalidate its in-flight requests.
 void extras_abrir_sessao(void);
 
@@ -259,6 +260,8 @@ const char *extras_agenda_data(void);         // "2026-09-18"; "" = nao ha
 const char *extras_agenda_data_ultimo(void);  // ultimo episodio que foi ao ar
 const char *extras_agenda_nome_ep(void);
 int         extras_agenda_temporada(void);
+// KALIDORA (13/12): URL da capa (TMDB w185) da temporada `numero`; 0 sem capa.
+int         extras_temporada_capa(int numero, char *dst, size_t n);
 int         extras_agenda_episodio(void);
 
 // Titulos relacionados, para a aba "Mais como este".

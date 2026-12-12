@@ -238,7 +238,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 // IDs estaveis: a ordem visual e de navegacao vem de transporteAcoes.
 // Na serie, Anterior/Proximo ficam ao lado do Play; o restante conserva a ordem.
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
-       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_CAPITULOS, PLR_NBTNS };
+       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_CAPITULOS, PLR_PULACAP, PLR_VOLTACAP, PLR_NBTNS };
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
 static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
@@ -3548,6 +3548,40 @@ static void capAbrir(void) {
   capFoco = capAtual(c, n);
   capAberto = 1;
 }
+// Pula para o comeco de um capitulo (menu e botao "Proximo capitulo").
+static void capIr(double alvo, int i) {
+  if (!isfinite(alvo) || alvo < 0.0) alvo = 0.0;
+  posplay_busca_usuario();
+  pausao_fechar(); seekr_ocioso();
+  posSeg = posVis = posVisV = (float)alvo; posVisSolto = 0;
+  relogio_zerar(&relLeg); velmed_zerar(&velMed);
+  eofDesde = -1.0;
+  buscarUsuario(alvo);
+  printf("[player] capitulo %d: %.0fs\n", i + 1, alvo);
+}
+// KALIDORA (13/12, dono): botao "Proximo capitulo" no OSD, ao lado do
+// "Proximo episodio", com outro icone (pl_skip-forward). Indice do capitulo
+// seguinte ao que esta tocando, ou -1 (sem capitulos ou ja no ultimo).
+static int capSeguinte(MkvCap *c, int *n) {
+  int atual;
+  *n = capmkv_lista(c, MKV_MAX_CAPS);
+  if (*n < 2) return -1;
+  atual = capAtual(c, *n);
+  return atual + 1 < *n ? atual + 1 : -1;
+}
+// KALIDORA (13/12, dono): "Capitulo anterior", antes do Play. Como num
+// tocador de musica: com mais de 3 s dentro do capitulo volta ao comeco dele;
+// no comecinho vai para o anterior. -1 = nada antes (comeco do primeiro).
+static int capAnterior(MkvCap *c, int *n) {
+  int atual;
+  *n = capmkv_lista(c, MKV_MAX_CAPS);
+  if (*n < 2) return -1;
+  atual = capAtual(c, *n);
+  if (posSeg - c[atual].inicio > 3.0) return atual;
+  return atual > 0 ? atual - 1 : -1;
+}
+// Os dois botoes de capitulo sao SO ICONE: o foco acende o disco, sem nome.
+static int botaoSoIcone(int id) { return id == PLR_PULACAP || id == PLR_VOLTACAP; }
 // 1 = a tecla era do menu.
 static int capTecla(SDL_Keycode k) {
   MkvCap c[MKV_MAX_CAPS];
@@ -3558,16 +3592,8 @@ static int capTecla(SDL_Keycode k) {
   if (k == SDLK_UP) { if (capFoco > 0) capFoco--; return 1; }
   if (k == SDLK_DOWN) { if (capFoco < n - 1) capFoco++; return 1; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-    double alvo = c[capFoco].inicio;
     capAberto = 0;
-    if (!isfinite(alvo) || alvo < 0.0) alvo = 0.0;
-    posplay_busca_usuario();
-    pausao_fechar(); seekr_ocioso();
-    posSeg = posVis = posVisV = (float)alvo; posVisSolto = 0;
-    relogio_zerar(&relLeg); velmed_zerar(&velMed);
-    eofDesde = -1.0;
-    buscarUsuario(alvo);
-    printf("[player] capitulo %d: %.0fs\n", capFoco + 1, alvo);
+    capIr(c[capFoco].inicio, capFoco);
     return 1;
   }
   capAberto = 0;   // Voltar ou qualquer outra tecla fecha
@@ -3579,7 +3605,12 @@ static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
 static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   int n = 0, serie = transporteSerie();
   int pronto = serie && !trocaEpisodio && !pedRecarregar && !player_carregando() && !erroFonte && !saindo;
+  int temCaps = !ehCanal() && capmkv_lista(NULL, 0) > 1;
+  int livre = !player_carregando() && !saindo;
+  MkvCap cc[MKV_MAX_CAPS]; int nc;
+  if (temCaps) a[n++] = (PlrAcao){PLR_VOLTACAP, livre && capAnterior(cc, &nc) >= 0};
   a[n++] = (PlrAcao){PLR_PLAY, 1};
+  if (temCaps) a[n++] = (PlrAcao){PLR_PULACAP, livre && capSeguinte(cc, &nc) >= 0};
   if (serie) a[n++] = (PlrAcao){PLR_PROXIMO, pronto && player_proximo_episodio() != NULL};
   if (!ehCanal()) a[n++] = (PlrAcao){PLR_REINICIAR,
       player_recarregar_contexto() != 0 && video_duracao() > 0.5};
@@ -3613,7 +3644,9 @@ static int transporteDuasLinhas(void) {
   return NV_LAYOUT_REAL_H > NV_LAYOUT_REAL_W ||
       (NV_VTELA_W - PLR_MARGEM * 2.0f) * gfx_escala_ui() < n * PLR_TOQUE_CELULA;
 }
-static int transportePrimeiraLinha(void) { return transporteSerie() ? 4 : 2; }
+static int transportePrimeiraLinha(void) {
+  return (transporteSerie() ? 4 : 2) + 2 * (!ehCanal() && capmkv_lista(NULL, 0) > 1);
+}
 static float transporteCelulaH(void) { return PLR_TOQUE_CELULA / gfx_escala_ui(); }
 static float transporteBarraY(void) {
   if (!transporteToque()) return PLR_BARRA_Y;
@@ -4452,6 +4485,20 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_FONTES: pedFontes = 1; break;
     case PLR_NESTE: nesteAberto = 1; nesteT = epT; nesteE = epE; break;
     case PLR_CAPITULOS: capAbrir(); break;
+    case PLR_PULACAP: {
+      MkvCap c[MKV_MAX_CAPS]; int nc, i;
+      if (repetiu) return 0;   // OK segurado nao atravessa o filme
+      if ((i = capSeguinte(c, &nc)) < 0) return 0;
+      capIr(c[i].inicio, i);
+      return 1;
+    }
+    case PLR_VOLTACAP: {
+      MkvCap c[MKV_MAX_CAPS]; int nc, i;
+      if (repetiu) return 0;
+      if ((i = capAnterior(c, &nc)) < 0) return 0;
+      capIr(c[i].inicio, i);
+      return 1;
+    }
     case PLR_EPISODIOS:
       if (ehCanal()) pedGuia = 1;
       else if (epE > 0) episodios_abrir(idxAtual(), epT, epE);
@@ -5582,6 +5629,8 @@ static const char *iconeBotao(int i) {
     case PLR_REINICIAR: return "pl_rotate-ccw";
     case PLR_NESTE:     return "pl_users";
     case PLR_CAPITULOS: return "pl_bookmark";
+    case PLR_PULACAP:   return "pl_skip-forward";
+    case PLR_VOLTACAP:  return "pl_skip-back";
     default:            return epE > 0 ? "pl_list-video" : "pl_film";
   }
 }
@@ -5596,6 +5645,8 @@ static const char *rotuloBotao(int i) {
     case PLR_REINICIAR: return "Assistir do começo";
     case PLR_NESTE:     return "Neste episódio";
     case PLR_CAPITULOS: return "Cap\xc3\xadtulos";
+    case PLR_PULACAP:   return "Pr\xc3\xb3ximo cap\xc3\xadtulo";
+    case PLR_VOLTACAP:  return "Cap\xc3\xadtulo anterior";
     default:            return ehCanal() ? "Guia" : epE > 0 ? "Epis\xc3\xb3""dios" : "Relacionados";
   }
 }
@@ -6551,12 +6602,12 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // O LOGO: a mesma textura do detalhe, so o quad anda e escala ate o centro.
   // KALIDORA (dono, 06/12): o logo da abertura segue o tamanho do logo da
   // PAGINA DO TITULO (ajuste geral ou o deste titulo, Trocar arte > Logos).
-  lg = marca ? tex_obter_larg_qualquer(marca, fminf(640.0f * logotam_fator(c ? c->imdb : NULL, LOGO_TELA_TITULO), 1000.0f)) : 0;
+  lg = marca ? tex_obter_larg_qualquer(marca, fminf(640.0f * logo_fator_item(c, LOGO_TELA_TITULO), 1000.0f)) : 0;
   if (lg) {
     float ar = tex_aspecto(marca), lw = 0.0f, lh = 0.0f;
     GfxRect r;
     if (ar <= 0.0f) ar = 560.0f / 172.0f;
-    logo_caixa(c ? c->imdb : NULL, LOGO_TELA_TITULO, ar, 560.0f * sc * (canto ? 1.0f : A20_LOGO),
+    logo_caixa_item(c, LOGO_TELA_TITULO, ar, 560.0f * sc * (canto ? 1.0f : A20_LOGO),
                172.0f * sc * (canto ? 1.0f : A20_LOGO), &lw, &lh);
     if (lw > NV_TELA_W * 0.8f) { lw = NV_TELA_W * 0.8f; lh = lw / ar; }
     r = (GfxRect){ canto ? lx : cx - lw * 0.5f, canto ? anel.y - gap - lh : a20Topo(lh), lw, lh };
@@ -7639,15 +7690,20 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   { float bufFrac = (!ehCanal() && duracaoSeg > 0.0f) ? anim_clamp(video_buffer_fim() / duracaoSeg, 0.0f, 1.0f) : 0.0f;
     // OS CORTES DO TheIntroDB (abertura, resumo, creditos) que o player ja
     // tem: onde cada trecho comeca e acaba, discretos sobre o trilho.
-    float caps[16];
+    // KALIDORA (13/12, dono): e o COMECO DE CADA CAPITULO do arquivo (MKV do
+    // Jellyfin/Emby), mesmo sem TheIntroDB.
+    float caps[16 + MKV_MAX_CAPS];
     int nCaps = 0;
     if (!ehCanal() && duracaoSeg > 0.0f) {
       IntroTrecho tr[8];
-      int nt = intro_trechos(tr, 8), i;
+      MkvCap cm[MKV_MAX_CAPS];
+      int nt = intro_trechos(tr, 8), i, ncm = capmkv_lista(cm, MKV_MAX_CAPS);
       for (i = 0; i < nt && nCaps < 15; i++) {
         caps[nCaps++] = (float)(tr[i].inicio / duracaoSeg);
         if (tr[i].fim > 0.0) caps[nCaps++] = (float)(tr[i].fim / duracaoSeg);
       }
+      for (i = 1; i < ncm && nCaps < (int)(sizeof caps / sizeof *caps); i++)
+        caps[nCaps++] = (float)(cm[i].inicio / duracaoSeg);
       for (i = 0; i < nCaps; i++) if (caps[i] <= 0.0f || caps[i] >= 1.0f) caps[i--] = caps[--nCaps];
     }
     plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, caps, nCaps, a); }
@@ -7709,7 +7765,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       // KALIDORA (06/12): por area + "Tamanho dos logos"; sobe a partir da
       // linha do episodio e nunca passa do teto (o alto da tela fica livre).
       // KALIDORA (08/12, A7): a MESMA caixa da tela pausada (pausao.c, 420x120).
-      logo_caixa(c ? c->imdb : NULL, LOGO_TELA_PLAYER, ar, 420.0f, 120.0f, &w, &h);
+      logo_caixa_item(c, LOGO_TELA_PLAYER, ar, 420.0f, 120.0f, &w, &h);
       if (w > cw * 0.6f) { w = cw * 0.6f; h = ar > 0.0f ? w / ar : h; }
       if (teto > 40.0f && h > teto) { h = teto; w = ar > 0.0f ? h * ar : w; }
       gfx_rect((GfxRect){ cx, yBase - h, w, h }, logo,
@@ -7743,7 +7799,8 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       const char *ic = iconeBotao(i), *rot = rotuloBotao(i);
       TxtLinha lr = txt_linha(TXT_G21B, rot, 0, 0, 0, 255);
       float wCheio = 22.0f + 30.0f + 12.0f + (float)lr.w + 28.0f;
-      float w = transporteCurto ? diametro : PLR_BTN_D + (wCheio - PLR_BTN_D) * f;
+      float w = transporteCurto || botaoSoIcone(i) ? (transporteCurto ? diametro : PLR_BTN_D)
+                                                   : PLR_BTN_D + (wCheio - PLR_BTN_D) * f;
       GfxRect r = { x, yRow, w, diametro }, alvo = r;
       if (toque) {
         int linha = duas && j >= primeira, inicio = linha ? primeira : 0;
@@ -7762,10 +7819,10 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
         ponteiro_alvo(alvo.x, alvo.y, alvo.w, alvo.h, habilitada ? ponteiroBotao : NULL,
                       habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, i, 0);
       { float tamanho = toque ? 64.0f / gfx_escala_ui() : 30.0f;
-        float ix = transporteCurto ? r.x + (diametro - tamanho) * 0.5f :
+        float ix = transporteCurto || botaoSoIcone(i) ? r.x + (r.w - tamanho) * 0.5f :
           x + (PLR_BTN_D - 30.0f) * 0.5f + (22.0f - (PLR_BTN_D - 30.0f) * 0.5f) * f;
         gfx_icone((GfxRect){ ix, cyB - tamanho * 0.5f, tamanho, tamanho }, ic, k, k, k, alpha * 0.96f);
-        if (!transporteCurto && f > 0.05f) {
+        if (!transporteCurto && !botaoSoIcone(i) && f > 0.05f) {
           TxtLinha l = txt_linha(TXT_G21B, rot, tinta, tinta, tinta, 255);
           gfx_recorte(r.x, r.y, r.w, r.h);
           txt_desenhar_alpha(l, ix + 30.0f + 12.0f, cyB - (float)l.h * 0.5f, af * f);

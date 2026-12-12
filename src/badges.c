@@ -526,6 +526,25 @@ float badges_check_cartao(GfxRect card, int redondo, float a) {
   return cx - d * 0.5f;
 }
 
+// KALIDORA (13/12, dono, como o Nuvio TV): "ESTA NA SUA BIBLIOTECA". Disco
+// escuro com o marcador branco, no canto de cima a direita, do mesmo tamanho
+// do check de visto e a esquerda dele quando os dois existem (`limiteX` e a
+// borda esquerda do check; sem check, a borda direita do cartao). Devolve a
+// borda esquerda do disco, para o chip de amigos nao passar por baixo.
+float badges_biblioteca_cartao(GfxRect card, float limiteX, float a) {
+  float d = checkDiametro(card.w), m = card.w * 0.06f, ic = d * 0.56f, cx, cy;
+  if (m < 8.0f) m = 8.0f;
+  if (m > 14.0f) m = 14.0f;
+  cx = (limiteX < card.x + card.w - 1.0f ? limiteX - 8.0f : card.x + card.w - m) - d * 0.5f;
+  cy = card.y + m + d * 0.5f;
+  gfx_rect((GfxRect){ cx - d * 0.5f - 1, cy - d * 0.5f + 2, d + 2, d + 2 }, 0, GFX_DISCO, 0, 0, 0, 0,
+           0, 0, 0, 0.30f * a);
+  gfx_rect((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0, GFX_DISCO, 0, 0, 0, 0,
+           0.05f, 0.055f, 0.067f, 0.82f * a);
+  gfx_icone((GfxRect){ cx - ic * 0.5f, cy - ic * 0.5f, ic, ic }, "pl_bookmark", 1, 1, 1, a);
+  return cx - d * 0.5f;
+}
+
 // Barra fina de "Parou em": rente a base do cartao, trilha escura + acento.
 void badges_progresso(GfxRect card, float frac, float a) {
   float ar, ag, ab, h = 5.0f, m = card.w * 0.06f, w;

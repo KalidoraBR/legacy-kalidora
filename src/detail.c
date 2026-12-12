@@ -5165,7 +5165,7 @@ static void heroWeb(float a, float desloc) {
       snprintf(hLogoDe, sizeof hLogoDe, "%s", arqLogo); }
     float h, w;
     { const CatItem *cl = cat_item(idx);
-      logo_caixa(cl ? cl->imdb : NULL, LOGO_TELA_TITULO, asp, larguraLogoHero(), hLogoVis, &w, &h); }   // KALIDORA
+      logo_caixa_item(cl, LOGO_TELA_TITULO, asp, larguraLogoHero(), hLogoVis, &w, &h); }   // KALIDORA
     GfxRect r = { NV_DETW2_X, baseLogo - h, w, h };
     gfx_tex_aspect_atual = 0.0f;   // o logo ja vem na proporcao certa
     morphLogo = r;
@@ -5704,10 +5704,20 @@ static int epsDaTemporada(int c) {
 }
 // Item do SEGMENTADO (.sg do mockup): 19/600 com 20 de cada lado e a
 // contagem de episodios em 16 depois de 9 px.
+// KALIDORA (13/12, dono, como o Nuvio TV): a capa da temporada DENTRO do chip,
+// a esquerda do nome (2:3, 6 px de folga). Sem capa no TMDB o chip fica como era.
+#define TEMP_CAPA_FOLGA 6.0f
+static float capaTempLargura(void) { return (NV_DETP_TEMP_H - TEMP_CAPA_FOLGA * 2.0f) * 2.0f / 3.0f; }
+static int capaTemporada(int aba, char *url, size_t n) {
+  int c, f;
+  abaPara(aba, &c, &f);
+  return extras_temporada_capa(temporadaEm(c), url, n);
+}
 static float larguraTemporada(int c) {
-  char rot[48]; rotuloTemporada(c, rot, sizeof rot);
+  char rot[48], url[128]; rotuloTemporada(c, rot, sizeof rot);
   TxtLinha l = txt_linha(TXT_CALLOUT, rot, 255, 255, 255, 255);
-  return l.w + NV_DETP_TEMP_PADX * 2;
+  float capa = capaTemporada(c, url, sizeof url) ? capaTempLargura() + TEMP_CAPA_FOLGA - 4.0f : 0.0f;
+  return l.w + NV_DETP_TEMP_PADX * 2 + capa;
 }
 // As abas da serie no SEGMENTADO do Glass UI (DESIGN.md §5: substitui abas
 // com separador), o mesmo das temporadas: 19/600, 20 de cada lado.
@@ -5904,8 +5914,21 @@ static void desenhaTemporada(GfxRect r, int c, float f, float a) {
     int cor = (sel || f > 0.5f) ? t : 179;
     if (ajustes_vidro()) cor = f > 0.5f ? t : (sel ? 245 : 179);   // escolhida: superficie escura
     TxtLinha l = txt_linha(TXT_CALLOUT, rot, cor, cor, cor, 255);
+    char url[128];
+    float x0 = r.x;
+    if (capaTemporada(c, url, sizeof url)) {
+      GfxRect cr = { r.x + TEMP_CAPA_FOLGA + 4.0f, r.y + TEMP_CAPA_FOLGA, capaTempLargura(),
+                     r.h - TEMP_CAPA_FOLGA * 2.0f };
+      GLuint tx = tex_obter_larg(url, cr.w);
+      if (tx) {
+        gfx_tex_aspect_atual = tex_aspecto(url);
+        gfx_rect(cr, tx, GFX_CARD, 0, 0, 0, 8.0f / cr.h, 0, 0, 0, a);
+        gfx_tex_aspect_atual = 0.0f;
+      } else gfx_esqueleto(cr, 8.0f / cr.h, 0.2f, 0.2f, 0.22f, a);
+      x0 = cr.x + cr.w;
+    }
     // 500 de peso na Inter Regular: uma segunda passada meio pixel a direita.
-    txt_peso(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a, 0.5f); }
+    txt_peso(l, x0 + (r.x + r.w - x0 - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a, 0.5f); }
 }
 
 // CARTAO DE EPISODIO NO GLASS UI (mockup "detalhe-retomar", 03/10): a still

@@ -15,6 +15,7 @@
 #include "dados.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include <limits.h>
 #include <string.h>
 #include <time.h>
 
@@ -188,8 +189,6 @@ static void txtComSombra(TxtLinha l, float x, float y) {
 // memoria quando o card e desenhado. Sem lista e sem conta guardada, pede a
 // lista (no maximo uma vez a cada 10 min por titulo) e nao mostra nada.
 #define CW_RESTAM_N 48
-static struct { char imdb[64]; int t, e, seguir, n; long long lanc; } cwRestam[CW_RESTAM_N];
-static int cwRestamProx;
 static struct { char imdb[64]; time_t quando; } cwRestamPed[CW_RESTAM_N];
 static int cwRestamPedProx;
 // KALIDORA (12/12): UM DE CADA VEZ. desc_episodios busca uma serie por vez e
@@ -216,8 +215,48 @@ static void cwRestamPedir(int idx, const char *imdb) {
   }
   cwRestamPed[achou].quando = agora;
 }
+// KALIDORA (12/12, dono): "ao voltar para a Home o numero nao atualiza".
+// A conta era guardada so para o episodio exato do card; depois de assistir
+// uma sequencia o card vai para outro episodio, a lista de episodios ja saiu
+// da memoria (a Home refaz o catalogo) e o pedido ficava preso nos 10 min:
+// sem numero ou atrasado. Agora guarda o MAPA da serie (temporada, episodio e
+// estreia de cada um) e conta de qualquer ponto na hora, sem esperar a lista.
+// O mapa se renova sozinho quando a lista volta, ou a cada 6 h.
+#define CW_MAPA_EPS 600
+#define CW_MAPA_RENOVA 21600
+static struct {
+  char imdb[64]; int n; time_t quando;
+  unsigned short t[CW_MAPA_EPS], e[CW_MAPA_EPS];
+  int min[CW_MAPA_EPS];   // estreia em minutos desde 1970; INT_MIN = sem data
+} cwMapa[CW_RESTAM_N];
+static int cwMapaProx;
+static int cwMapaAchar(const char *imdb) {
+  for (int k = 0; k < CW_RESTAM_N; k++) if (cwMapa[k].n > 0 && !strcmp(cwMapa[k].imdb, imdb)) return k;
+  return -1;
+}
+// Copia a lista para o mapa so quando ela mudou de tamanho ou o mapa e velho.
+static int cwMapaGuardar(const char *imdb, int idx, int n) {
+  int k = cwMapaAchar(imdb), i, m = 0;
+  time_t agora = time(NULL);
+  if (k >= 0 && agora - cwMapa[k].quando < 60) return k;
+  if (k < 0) { k = cwMapaProx; cwMapaProx = (cwMapaProx + 1) % CW_RESTAM_N; }
+  for (i = 0; i < n && m < CW_MAPA_EPS; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    long long d;
+    if (!ep || ep->temporada <= 0 || ep->temporada > 65535 || ep->episodio <= 0 || ep->episodio > 65535) continue;
+    d = prox_episodio_data_ms(ep);
+    cwMapa[k].t[m] = (unsigned short)ep->temporada; cwMapa[k].e[m] = (unsigned short)ep->episodio;
+    cwMapa[k].min[m] = d == PROX_SEM_DATA ? INT_MIN : (int)(d / 60000LL);
+    m++;
+  }
+  snprintf(cwMapa[k].imdb, sizeof cwMapa[k].imdb, "%s", imdb);
+  cwMapa[k].n = m; cwMapa[k].quando = agora;
+  return m > 0 ? k : -1;
+}
 // Devolve quantos faltam (-1 = ainda nao se sabe) e, em *lanc, a estreia do
-// episodio do card (PROX_SEM_DATA se nao se sabe).
+// episodio do card (PROX_SEM_DATA se nao se sabe). Conta so PARA FRENTE: o que
+// vem depois do card (e o proprio card no "A seguir"); episodios pulados atras
+// nao entram.
 static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
   int idx, n, i, total = 0, k;
   long long agora = (long long)time(NULL) * 1000LL;
@@ -225,37 +264,21 @@ static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
   if (!ci || strcmp(ci->tipo, "series") || ci->temporada <= 0 || ci->episodio <= 0) return -1;
   idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
   n = idx >= 0 ? cat_n_episodios(idx) : 0;
-  if (n > 0) {
-    for (i = 0; i < n; i++) {
-      const CatEp *ep = cat_episodio(idx, i);
-      long long d;
-      if (!ep || ep->temporada <= 0) continue;
-      d = prox_episodio_data_ms(ep);
-      if (ep->temporada == ci->temporada && ep->episodio == ci->episodio) {
-        *lanc = d;
-        if (seguir) total++;
-        continue;
-      }
-      if (d != PROX_SEM_DATA && d > agora) continue;   // ainda nao foi ao ar
-      if (ep->temporada > ci->temporada ||
-          (ep->temporada == ci->temporada && ep->episodio > ci->episodio)) total++;
+  k = n > 0 ? cwMapaGuardar(ci->imdb, idx, n) : cwMapaAchar(ci->imdb);
+  if (k < 0) { cwRestamPedir(idx, ci->imdb); return -1; }
+  if (n <= 0 && time(NULL) - cwMapa[k].quando >= CW_MAPA_RENOVA) cwRestamPedir(idx, ci->imdb);
+  for (i = 0; i < cwMapa[k].n; i++) {
+    int t = cwMapa[k].t[i], e = cwMapa[k].e[i];
+    long long d = cwMapa[k].min[i] == INT_MIN ? PROX_SEM_DATA : (long long)cwMapa[k].min[i] * 60000LL;
+    if (t == ci->temporada && e == ci->episodio) {
+      *lanc = d;
+      if (seguir) total++;
+      continue;
     }
-    for (k = 0; k < CW_RESTAM_N; k++)
-      if (!strcmp(cwRestam[k].imdb, ci->imdb)) break;
-    if (k == CW_RESTAM_N) { k = cwRestamProx; cwRestamProx = (cwRestamProx + 1) % CW_RESTAM_N; }
-    snprintf(cwRestam[k].imdb, sizeof cwRestam[k].imdb, "%s", ci->imdb);
-    cwRestam[k].t = ci->temporada; cwRestam[k].e = ci->episodio;
-    cwRestam[k].seguir = seguir; cwRestam[k].n = total; cwRestam[k].lanc = *lanc;
-    return total;
+    if (d != PROX_SEM_DATA && d > agora) continue;   // ainda nao foi ao ar
+    if (t > ci->temporada || (t == ci->temporada && e > ci->episodio)) total++;
   }
-  for (k = 0; k < CW_RESTAM_N; k++)
-    if (!strcmp(cwRestam[k].imdb, ci->imdb) && cwRestam[k].t == ci->temporada &&
-        cwRestam[k].e == ci->episodio && cwRestam[k].seguir == seguir) {
-      *lanc = cwRestam[k].lanc;
-      return cwRestam[k].n;
-    }
-  cwRestamPedir(idx, ci->imdb);
-  return -1;
+  return total;
 }
 // Quadradinho (R5) e etiqueta roxa (R6): mesma altura e letra do selo.
 static float cwQuadro(float x, float y, const char *texto, float r, float g, float b, float fa) {

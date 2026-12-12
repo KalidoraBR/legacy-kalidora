@@ -9,6 +9,8 @@ float badges_selo_visto(float px, float py, float w, float a);
 // embaixo a direita, senao topo direito. Devolve a borda esquerda.
 void badges_check_disco(float cx, float cy, float d, float a);
 float badges_check_cartao(GfxRect card, int redondo, float a);
+// KALIDORA (13/12): disco "na sua biblioteca" a esquerda de `limiteX`.
+float badges_biblioteca_cartao(GfxRect card, float limiteX, float a);
 void badges_progresso(GfxRect card, float frac, float a);
 void badges_carregar(const char *dir);
 uint64_t badges_detectar(const char *metadata);

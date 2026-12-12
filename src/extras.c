@@ -240,6 +240,10 @@ static int  nRel;
 static struct { int numero; int nEps; struct { int ep, nota; } eps[EX_EP_MAX]; }
             temps[EX_TEMP_MAX];
 static int  nTemps;
+// KALIDORA (13/12, dono, como o Nuvio TV): a CAPA DE CADA TEMPORADA nas abas
+// do detalhe. Vem no mesmo /tv/<id> (seasons[].poster_path): nenhum pedido.
+static struct { int numero; char url[120]; } tempCapa[EX_TEMP_MAX];
+static int  nTempCapa;
 static char colNome[80];
 // Arte propria da colecao (poster w342 e backdrop w780, URL absoluta) e a
 // sinopse dela: o mini card da pagina e a tela de lista da saga.
@@ -1370,6 +1374,22 @@ static void *buscar(void *arg) {
             if (sn > 0) tNums[nTNum++] = sn;
             p2 = js_prox(pf);
           } }
+        if (serie)
+        { const char *p2 = js_array(corpo, fimC, "seasons");
+          int nc = 0;
+          while (p2 && nc < EX_TEMP_MAX) {
+            const char *pf = js_fim(p2);
+            char pp[100] = "";
+            int sn = (int)js_num(p2, pf, "season_number", -1.0);
+            if (sn >= 0 && js_texto(p2, pf, "poster_path", pp, sizeof pp) && pp[0] == '/' &&
+                !strstr(pp, ".svg")) {
+              tempCapa[nc].numero = sn;
+              snprintf(tempCapa[nc].url, sizeof tempCapa[nc].url, "https://image.tmdb.org/t/p/w185%s", pp);
+              nc++;
+            }
+            p2 = js_prox(pf);
+          }
+          nTempCapa = nc; }
 
         pthread_mutex_unlock(&trava);
         free(corpo);
@@ -1703,6 +1723,7 @@ static void zerarPublicado(void) {
   fichaIdiomaOrig[0] = 0;
   agStatus[0] = agDataProx[0] = agDataUlt[0] = agNomeEp[0] = 0;
   agTemp = agEp = 0;
+  nTempCapa = 0;
   memset(vistos, 0, sizeof vistos);
   progressoPronto = proximoT = proximoE = 0;
   epsExibidos = epsVistos = epsBase = 0;
@@ -2067,6 +2088,16 @@ const char *extras_agenda_data(void)         { return agDataProx; }
 const char *extras_agenda_data_ultimo(void)  { return agDataUlt; }
 const char *extras_agenda_nome_ep(void)      { return agNomeEp; }
 int         extras_agenda_temporada(void)    { return agTemp; }
+int extras_temporada_capa(int numero, char *dst, size_t n) {
+  int i, ok = 0;
+  if (!dst || n < 1) return 0;
+  dst[0] = 0;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < nTempCapa; i++)
+    if (tempCapa[i].numero == numero) { snprintf(dst, n, "%s", tempCapa[i].url); ok = 1; break; }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
 int         extras_agenda_episodio(void)     { return agEp; }
 int         extras_ficha_duracao(void)       { return fichaDur; }
 const char *extras_ficha_paises(void)        { return fichaPaises; }

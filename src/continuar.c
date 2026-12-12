@@ -209,6 +209,7 @@ static void cwRestamPedir(int idx, const char *imdb) {
       break;
     }
   if (desc_episodios_precarregar(idx) < 0) return;   // outro na vez: tenta no proximo quadro
+  printf("[cw] restam: pedindo episodios de %s\n", imdb); fflush(stdout);
   if (achou < 0) {
     achou = cwRestamPedProx; cwRestamPedProx = (cwRestamPedProx + 1) % CW_RESTAM_N;
     snprintf(cwRestamPed[achou].imdb, sizeof cwRestamPed[achou].imdb, "%s", imdb);
@@ -222,7 +223,7 @@ static void cwRestamPedir(int idx, const char *imdb) {
 // sem numero ou atrasado. Agora guarda o MAPA da serie (temporada, episodio e
 // estreia de cada um) e conta de qualquer ponto na hora, sem esperar a lista.
 // O mapa se renova sozinho quando a lista volta, ou a cada 6 h.
-#define CW_MAPA_EPS 600
+#define CW_MAPA_EPS 1500
 #define CW_MAPA_RENOVA 21600
 static struct {
   char imdb[64]; int n; time_t quando;
@@ -261,12 +262,43 @@ static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
   int idx, n, i, total = 0, k;
   long long agora = (long long)time(NULL) * 1000LL;
   *lanc = PROX_SEM_DATA;
-  if (!ci || strcmp(ci->tipo, "series") || ci->temporada <= 0 || ci->episodio <= 0) return -1;
-  idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
+  char id[64];
+  // Anime do AIOMetadata/Kitsu chega com tipo "anime" (ou vazio), nao "series":
+  // so filme fica de fora. A temporada/episodio do card e que dizem se e serie.
+  if (!ci || !strcmp(ci->tipo, "movie") || ci->temporada <= 0 || ci->episodio <= 0) return -1;
+  // KALIDORA (13/12, log da TV): o card do Trakt pode vir com o episodio no id
+  // ("tt0434665:1:337", o Bleach). Com o sufixo a serie nunca era achada no
+  // catalogo e o numero nao aparecia. Conta sempre pelo id do TITULO.
+  snprintf(id, sizeof id, "%s", ci->imdb);
+  if (id[0] == 't' && id[1] == 't') { char *dp = strchr(id, ':'); if (dp) *dp = 0; }
+  idx = cat_indice_titulo(id, cat_indice_por_imdb(id));
+  if (idx < 0 && strcmp(id, ci->imdb)) idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
   n = idx >= 0 ? cat_n_episodios(idx) : 0;
-  k = n > 0 ? cwMapaGuardar(ci->imdb, idx, n) : cwMapaAchar(ci->imdb);
-  if (k < 0) { cwRestamPedir(idx, ci->imdb); return -1; }
-  if (n <= 0 && time(NULL) - cwMapa[k].quando >= CW_MAPA_RENOVA) cwRestamPedir(idx, ci->imdb);
+  k = n > 0 ? cwMapaGuardar(id, idx, n) : cwMapaAchar(id);
+  if (k < 0) { cwRestamPedir(idx, id); return -1; }
+  if (n <= 0 && time(NULL) - cwMapa[k].quando >= CW_MAPA_RENOVA) cwRestamPedir(idx, id);
+  // NUMERACAO CORRIDA (13/12, Bleach "T1E336" do Trakt contra a lista do
+  // add-on em 16 temporadas): o episodio do card nao existe na lista e passa do
+  // fim da temporada dele. Ai conta pela POSICAO: o N-esimo episodio da serie
+  // (temporada 1 em diante, na ordem da lista) e o do card.
+  { int existe = 0, maxNaTemp = 0;
+    for (i = 0; i < cwMapa[k].n; i++)
+      if (cwMapa[k].t[i] == ci->temporada) {
+        if (cwMapa[k].e[i] == ci->episodio) { existe = 1; break; }
+        if (cwMapa[k].e[i] > maxNaTemp) maxNaTemp = cwMapa[k].e[i];
+      }
+    if (!existe && ci->temporada == 1 && ci->episodio > maxNaTemp) {
+      int pos = 0;
+      for (i = 0; i < cwMapa[k].n; i++) {
+        long long d = cwMapa[k].min[i] == INT_MIN ? PROX_SEM_DATA : (long long)cwMapa[k].min[i] * 60000LL;
+        if (cwMapa[k].t[i] <= 0) continue;
+        pos++;
+        if (pos == ci->episodio) { *lanc = d; if (seguir) total++; continue; }
+        if (d != PROX_SEM_DATA && d > agora) continue;
+        if (pos > ci->episodio) total++;
+      }
+      goto contado;
+    } }
   for (i = 0; i < cwMapa[k].n; i++) {
     int t = cwMapa[k].t[i], e = cwMapa[k].e[i];
     long long d = cwMapa[k].min[i] == INT_MIN ? PROX_SEM_DATA : (long long)cwMapa[k].min[i] * 60000LL;
@@ -278,6 +310,20 @@ static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
     if (d != PROX_SEM_DATA && d > agora) continue;   // ainda nao foi ao ar
     if (t > ci->temporada || (t == ci->temporada && e > ci->episodio)) total++;
   }
+contado:
+  // Diagnostico: uma linha por card quando a conta muda (logcat "[cw] restam").
+  { static struct { char id[64]; int t, e, n, total; } vis[CW_RESTAM_N]; static int prox;
+    int j, ja = -1;
+    for (j = 0; j < CW_RESTAM_N; j++) if (!strcmp(vis[j].id, id)) { ja = j; break; }
+    if (ja < 0 || vis[ja].t != ci->temporada || vis[ja].e != ci->episodio ||
+        vis[ja].n != cwMapa[k].n || vis[ja].total != total) {
+      if (ja < 0) { ja = prox; prox = (prox + 1) % CW_RESTAM_N; }
+      snprintf(vis[ja].id, sizeof vis[ja].id, "%s", id);
+      vis[ja].t = ci->temporada; vis[ja].e = ci->episodio; vis[ja].n = cwMapa[k].n; vis[ja].total = total;
+      printf("[cw] restam %s (%s) T%dE%d: %d de %d no mapa\n", id, ci->tipo, ci->temporada, ci->episodio,
+             total, cwMapa[k].n);
+      fflush(stdout);
+    } }
   return total;
 }
 // Quadradinho (R5) e etiqueta roxa (R6): mesma altura e letra do selo.

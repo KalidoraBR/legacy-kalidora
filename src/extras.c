@@ -242,7 +242,7 @@ static struct { int numero; int nEps; struct { int ep, nota; } eps[EX_EP_MAX]; }
 static int  nTemps;
 // KALIDORA (13/12, dono, como o Nuvio TV): a CAPA DE CADA TEMPORADA nas abas
 // do detalhe. Vem no mesmo /tv/<id> (seasons[].poster_path): nenhum pedido.
-static struct { int numero; char url[120]; } tempCapa[EX_TEMP_MAX];
+static struct { int numero; char url[120]; char nome[80]; char sinopse[600]; int ano; } tempCapa[EX_TEMP_MAX];
 static int  nTempCapa;
 static char colNome[80];
 // Arte propria da colecao (poster w342 e backdrop w780, URL absoluta) e a
@@ -1379,12 +1379,16 @@ static void *buscar(void *arg) {
           int nc = 0;
           while (p2 && nc < EX_TEMP_MAX) {
             const char *pf = js_fim(p2);
-            char pp[100] = "";
+            char pp[100] = "", dt[16] = "";
             int sn = (int)js_num(p2, pf, "season_number", -1.0);
-            if (sn >= 0 && js_texto(p2, pf, "poster_path", pp, sizeof pp) && pp[0] == '/' &&
-                !strstr(pp, ".svg")) {
+            if (sn >= 0) {
+              memset(&tempCapa[nc], 0, sizeof tempCapa[nc]);
               tempCapa[nc].numero = sn;
-              snprintf(tempCapa[nc].url, sizeof tempCapa[nc].url, "https://image.tmdb.org/t/p/w185%s", pp);
+              if (js_texto(p2, pf, "poster_path", pp, sizeof pp) && pp[0] == '/' && !strstr(pp, ".svg"))
+                snprintf(tempCapa[nc].url, sizeof tempCapa[nc].url, "https://image.tmdb.org/t/p/w342%s", pp);
+              js_texto(p2, pf, "name", tempCapa[nc].nome, sizeof tempCapa[nc].nome);
+              js_texto(p2, pf, "overview", tempCapa[nc].sinopse, sizeof tempCapa[nc].sinopse);
+              if (js_texto(p2, pf, "air_date", dt, sizeof dt) && strlen(dt) >= 4) tempCapa[nc].ano = atoi(dt);
               nc++;
             }
             p2 = js_prox(pf);
@@ -2094,7 +2098,23 @@ int extras_temporada_capa(int numero, char *dst, size_t n) {
   dst[0] = 0;
   pthread_mutex_lock(&trava);
   for (i = 0; i < nTempCapa; i++)
-    if (tempCapa[i].numero == numero) { snprintf(dst, n, "%s", tempCapa[i].url); ok = 1; break; }
+    if (tempCapa[i].numero == numero) { snprintf(dst, n, "%s", tempCapa[i].url); ok = dst[0] != 0; break; }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+int extras_temporada_info(int numero, char *nome, size_t nn, char *sinopse, size_t ns, int *ano) {
+  int i, ok = 0;
+  if (nome && nn) nome[0] = 0;
+  if (sinopse && ns) sinopse[0] = 0;
+  if (ano) *ano = 0;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < nTempCapa; i++)
+    if (tempCapa[i].numero == numero) {
+      if (nome && nn) snprintf(nome, nn, "%s", tempCapa[i].nome);
+      if (sinopse && ns) snprintf(sinopse, ns, "%s", tempCapa[i].sinopse);
+      if (ano) *ano = tempCapa[i].ano;
+      ok = 1; break;
+    }
   pthread_mutex_unlock(&trava);
   return ok;
 }

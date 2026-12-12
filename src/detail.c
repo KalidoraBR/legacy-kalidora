@@ -1140,6 +1140,7 @@ static void tocarAleatorio(void) {
   }
   if (c >= q) return;
   foco.nColunas[SEC_EPISODIOS] = q;
+  nivel = 1;
   foco.fileira = SEC_EPISODIOS; foco.coluna = c;
   epAncora = c; foco.colunaLembrada[SEC_EPISODIOS] = c;
   comEpT = t; comEpE = e;
@@ -2607,11 +2608,15 @@ static int nTemps(void) {
 // O botao de episodio aleatorio e a PRIMEIRA coluna da fileira, antes da
 // Temporada 1 (dono, #205): no fim de uma serie de muitas temporadas ele caia
 // fora da tela. Daqui para baixo a coluna 0 e dele e as abas comecam na 1.
-static int ehShuffle(int c) { int n = nTemps(); return n > 0 && c == 0; }
+// KALIDORA (13/12, dono): o aleatorio SAIU da fileira ("destoa, fica fora de
+// ordem") e virou um botao do topo, ao lado do + (ACAO_ALEATORIO). A fileira
+// agora e so de temporadas: a coluna 0 e a primeira aba.
+static int ehShuffle(int c) { (void)c; return 0; }
+static int temAleatorio(void) { return nTemps() > 0; }
 // Coluna da fileira que carrega a temporada na posicao `pos`, e a volta.
 // KALIDORA (R3): `pos` e a TEMPORADA; a coluna e a da aba da faixa atual.
-static int colTemp(int pos) { return abaDe(pos, pos == temporada ? faixa : 0) + 1; }
-static int posTemp(int c)   { return c - 1; }
+static int colTemp(int pos) { return abaDe(pos, pos == temporada ? faixa : 0); }
+static int posTemp(int c)   { return c; }
 
 static int secaoN(int r) {
   const CatItem *ci = cat_item(idx);
@@ -2620,7 +2625,7 @@ static int secaoN(int r) {
       // Filme nao tem temporada: a fileira SOME em vez de mostrar abas que nao
       // levam a lugar nenhum. E o que o web faz — a `.series-season-row` so
       // existe no layout de serie.
-      return nTemps() > 0 ? nTemps() + 1 : 0;
+      return nTemps() > 0 ? nTemps() : 0;
     case SEC_EPISODIOS: {
       int q = epVisiveis();
       if (q <= 0) return 0;
@@ -2907,7 +2912,7 @@ static int temNota(void) {
 }
 static int nBotoesTodos(void) {
   return (ehSerie() ? 3 : 4) + (temInicio() ? 1 : 0) + (temLembrar() ? 1 : 0)
-         + (temMais() ? 1 : 0) + (temNota() ? 1 : 0);
+         + (temMais() ? 1 : 0) + (temNota() ? 1 : 0) + (temAleatorio() ? 1 : 0);
 }
 
 static int acoesAgrupadas(void) {
@@ -2931,9 +2936,11 @@ static int nBotoes(void) {
 // consumir o pedido.
 enum { ACAO_PRIMARIO = 0, ACAO_LISTA = 1, ACAO_ASSISTIDO = 2, ACAO_FONTES = 3,
        ACAO_INICIO = 4, ACAO_RECOMENDAR = 5, ACAO_LEMBRAR = 6, ACAO_ARTE = 7,
-       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10, ACAO_NOTA = 11 };
+       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10, ACAO_NOTA = 11, ACAO_ALEATORIO = 12 };
 static int acaoEm(int n) {
   if (n == 0) return ACAO_PRIMARIO;
+  // O aleatorio e sempre o ULTIMO da linha (com a linha aberta).
+  if (temAleatorio() && n == nBotoesTodos() - 1) return ACAO_ALEATORIO;
   if (temInicio()) {
     if (n == 1) return ACAO_INICIO;
     n--;
@@ -3409,6 +3416,8 @@ static void detail_evento_(const SDL_Event *e) {
         detmais_abrir(d);
       } else if (acao == ACAO_NOTA) {
         reacao_detalhe_abrir(cat_item(idx));
+      } else if (acao == ACAO_ALEATORIO) {
+        tocarAleatorio();
       } else {
         pedFontes = 1;
       }
@@ -4632,6 +4641,8 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
       // Estrela cheia quando o titulo ja tem nota; vazia quando ainda nao.
       const CatItem *cn = cat_item(idx);
       gfx_icone(ig, cn && reacao_nota(cn->imdb) > 0 ? "pl_star-f" : "pl_star", ic, ic, ic, a);
+    } else if (icone == ACAO_ALEATORIO) {
+      gfx_icone(ig, "aj_shuffle", ic, ic, ic, a);
     } else {
       gfx_icone(ig, "fontes", ic, ic, ic, a);
     }
@@ -5337,7 +5348,7 @@ static void heroWeb(float a, float desloc) {
       bx += ext;   // focused Add grows left: keep the gap to the previous button
       GfxRect anchor = {bx,cyBtn-NV_DETW2_CIRC*.5f,NV_DETW2_CIRC,NV_DETW2_CIRC};
       // Draw outgoing circles behind Add, then keep the anchor in front.
-      for (int j=nBotoesTodos()-1; j>first; j--) {
+      for (int j=nBotoesTodos()-1-(temAleatorio()?1:0); j>first; j--) {
         float stagger = anim_clamp((progress-(j-first-1)*.045f)/.78f,0,1);
         if (stagger < .005f) continue;
         // A focused circle grows around its center: its left half is inside
@@ -5360,6 +5371,17 @@ static void heroWeb(float a, float desloc) {
       }
       desenhaBotao(anchor,NULL,ACAO_LISTA,nivel == 0 && !focoSinopse && botao == first,a);
       if (a > .3f) ponteiro_alvo(anchor.x,anchor.y,anchor.w,anchor.h,ponteiroDetalhe,NULL,-1,first);
+      // KALIDORA (13/12): o ALEATORIO fica sempre a vista, logo depois do +;
+      // com a linha aberta ele anda para depois dos outros circulos.
+      if (temAleatorio()) {
+        int j = nBotoesTodos() - 1, sel = maisAcoes && nivel == 0 && !focoSinopse && botao == j;
+        float nRev = (float)(j - first - 1);
+        float jx = sel ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) * 2.0f : 0.0f;
+        GfxRect ra = { bx + (NV_DETW2_CIRC + NV_DETW2_BTN_GAP) * (1.0f + nRev * progress) + ext + jx,
+                       anchor.y, NV_DETW2_CIRC, NV_DETW2_CIRC };
+        desenhaBotao(ra, NULL, ACAO_ALEATORIO, sel, a);
+        if (maisAcoes && a > .3f) ponteiro_alvo(ra.x, ra.y, ra.w, ra.h, ponteiroDetalhe, NULL, -1, j);
+      }
     } else for (; nb < n; nb++) {
       int foc = nivel == 0 && !focoSinopse && botao == nb;
       float ext = foc ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
@@ -5713,11 +5735,45 @@ static int capaTemporada(int aba, char *url, size_t n) {
   abaPara(aba, &c, &f);
   return extras_temporada_capa(temporadaEm(c), url, n);
 }
-static float larguraTemporada(int c) {
+// KALIDORA (13/12, dono escolheu a "opcao A" no GIF): com o FOCO na fileira
+// de temporadas as pilulas viram CARTAZES em pe (a miniatura cresce ate o
+// cartaz) e os episodios descem; ao descer para os episodios os cartazes
+// voltam a ser as pilulas. `tempExp` e a mola 0..1 dessa transicao.
+#define TEMP_CARTAZ_W 232
+#define TEMP_CARTAZ_H 348
+#define TEMP_CARTAZ_ROT  58.0f
+#define TEMP_EXP_EXTRA  (TEMP_CARTAZ_H + TEMP_CARTAZ_ROT - NV_DETP_TEMP_H)
+static float tempExp;
+static float tempExpDesloc(void) { return TEMP_EXP_EXTRA * tempExp; }
+static float larguraTemporadaPilula(int c) {
   char rot[48], url[128]; rotuloTemporada(c, rot, sizeof rot);
   TxtLinha l = txt_linha(TXT_CALLOUT, rot, 255, 255, 255, 255);
   float capa = capaTemporada(c, url, sizeof url) ? capaTempLargura() + TEMP_CAPA_FOLGA - 4.0f : 0.0f;
   return l.w + NV_DETP_TEMP_PADX * 2 + capa;
+}
+static float larguraTemporada(int c) {
+  float p = larguraTemporadaPilula(c);
+  return p + (TEMP_CARTAZ_W - p) * tempExp;
+}
+// Ha capa para alguma aba? Sem nenhuma a fileira nem expande.
+static int temporadasComCapa(void) {
+  char url[128]; int c, n = nTemps();
+  for (c = 0; c < n; c++) if (capaTemporada(c, url, sizeof url)) return 1;
+  return 0;
+}
+static void tempExpAtualizar(void) {
+  static Uint32 antes;
+  Uint32 agoraT = SDL_GetTicks();
+  float dt = antes ? (float)(Uint32)(agoraT - antes) : 0.0f, alvo;
+  antes = agoraT;
+  if (dt > 100.0f) dt = 100.0f;
+  alvo = (ehSerie() && nivel >= 1 && foco.fileira == SEC_TEMPORADAS && !episodios_menu_aberto() &&
+          temporadasComCapa()) ? 1.0f : 0.0f;
+  if (anim_politica_reduzida) tempExp = alvo;
+  else {
+    tempExp += (alvo - tempExp) * (1.0f - expf(-dt / 85.0f));
+    if (fabsf(alvo - tempExp) < 0.004f) tempExp = alvo;
+  }
 }
 // As abas da serie no SEGMENTADO do Glass UI (DESIGN.md §5: substitui abas
 // com separador), o mesmo das temporadas: 19/600, 20 de cada lado.
@@ -5929,6 +5985,59 @@ static void desenhaTemporada(GfxRect r, int c, float f, float a) {
     }
     // 500 de peso na Inter Regular: uma segunda passada meio pixel a direita.
     txt_peso(l, x0 + (r.x + r.w - x0 - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a, 0.5f); }
+}
+// O CARTAZ da temporada (opcao A). `r` e a caixa inteira do item (largura do
+// cartaz, altura cartaz + rotulo); `k` e a mola. A miniatura da pilula cresce
+// ate o cartaz; o rotulo e a contagem entram por baixo.
+static void desenhaTemporadaCartaz(GfxRect r, int c, float f, float a, float k) {
+  char rot[48], url[128];
+  int sel = (c == abaDe(temporada, faixa)), tem = capaTemporada(c, url, sizeof url);
+  float mw = capaTempLargura(), mh = NV_DETP_TEMP_H - TEMP_CAPA_FOLGA * 2.0f;
+  float cw = mw + (TEMP_CARTAZ_W - mw) * k, ch = mh + (TEMP_CARTAZ_H - mh) * k;
+  float esc = 1.0f + 0.06f * f, raio;
+  GfxRect cr;
+  cw *= esc; ch *= esc;
+  cr = (GfxRect){ r.x + (TEMP_CARTAZ_W - cw) * 0.5f * k + (TEMP_CAPA_FOLGA + 4.0f) * (1.0f - k),
+                  r.y + TEMP_CAPA_FOLGA * (1.0f - k) - (ch - (mh + (TEMP_CARTAZ_H - mh) * k)) * 0.5f,
+                  cw, ch };
+  raio = (8.0f + 6.0f * k) / cr.h;
+  rotuloTemporada(c, rot, sizeof rot);
+  // Foco: o aro branco em volta do cartaz, como a borda dos cards.
+  if (f > 0.01f)
+    gfx_cor((GfxRect){ cr.x - 5.0f, cr.y - 5.0f, cr.w + 10.0f, cr.h + 10.0f }, (14.0f + 5.0f) / (cr.h + 10.0f),
+            1, 1, 1, f * a * k);
+  { float ac = a * (f > 0.01f || sel ? 1.0f : 0.82f);
+    GLuint tx = tem ? tex_obter_larg(url, cr.w) : 0;
+    if (tx) {
+      gfx_tex_aspect_atual = tex_aspecto(url);
+      gfx_rect(cr, tx, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, ac);
+      gfx_tex_aspect_atual = 0.0f;
+    } else {
+      gfx_esqueleto(cr, raio, 0.16f, 0.17f, 0.19f, ac);
+      if (!tem && k > 0.5f) {   // sem capa: o nome no meio do quadro
+        TxtLinha ln = txt_linha_corta(TXT_CALLOUT, rot, 220, 222, 228, 255, cr.w - 16.0f);
+        txt_desenhar_alpha(ln, cr.x + (cr.w - ln.w) * 0.5f, cr.y + (cr.h - ln.h) * 0.5f, ac * k);
+      }
+    } }
+  // Rotulo e contagem embaixo, entrando com a mola.
+  if (k > 0.05f) {
+    int cor = (f > 0.5f || sel) ? 255 : 200;
+    float yr = r.y + TEMP_CAPA_FOLGA * (1.0f - k) + (mh + (TEMP_CARTAZ_H - mh) * k) + 12.0f + 3.0f * f;
+    TxtLinha l = txt_linha_corta(TXT_CALLOUT, rot, cor, cor, cor, 255, TEMP_CARTAZ_W + 20.0f);
+    if (f > 0.5f) txt_peso(l, r.x, yr, a * k, 0.5f);
+    else txt_desenhar_alpha(l, r.x, yr, a * k);
+    if (f > 0.5f) {
+      int kk, ff, q;
+      abaPara(c, &kk, &ff);
+      q = nFaixasDe(kk) > 1 ? 0 : epsDaTemporada(kk);
+      if (q > 0) {
+        char linha[48];
+        snprintf(linha, sizeof linha, i18n(q == 1 ? "%d episódio" : "%d episódios"), q);
+        { TxtLinha l2 = txt_linha(TXT_DET_META2, linha, 190, 192, 200, 255);
+          txt_desenhar_alpha(l2, r.x, yr + l.h + 4.0f, a * k * f); }
+      }
+    }
+  }
 }
 
 // CARTAO DE EPISODIO NO GLASS UI (mockup "detalhe-retomar", 03/10): a still
@@ -6253,6 +6362,131 @@ static void desenhaPainelEpisodio(float aSec, Uint32 agora) {
       GfxRect kb = { bx, yBtn + (hBtn - 34.0f) * 0.5f, lk.w + 22.0f, 34.0f };
       gfx_anel(kb, 8.0f / 34.0f, 1.5f, .62f, .64f, .69f, .85f * a);
       txt_desenhar_alpha(lk, kb.x + 11.0f, kb.y + (34.0f - lk.h) * 0.5f, a);
+      txt_desenhar_alpha(la, kb.x + kb.w + 12.0f, yBtn + (hBtn - la.h) * 0.5f, a);
+      bx = kb.x + kb.w + 12.0f + la.w + 40.0f;
+    } }
+}
+
+// KALIDORA (13/12, dono aprovou a ilustracao): PAINEL DA TEMPORADA. Com os
+// cartazes abertos (tempExp) o topo deixa de mostrar a serie e mostra a
+// temporada em foco: "TEMPORADA 6", o nome dela, ano · episodios · assistidos,
+// a barra de progresso, a sinopse (TMDB seasons[], o mesmo /tv/<id> das capas)
+// e o poster grande a direita. Mesmo desenho do painel do episodio.
+static void desenhaPainelTemporada(float aSec) {
+  float a = tempExp * aSec;
+  if (a <= 0.005f) return;
+  const CatItem *serie = cat_item(idx);
+  if (!serie) return;
+  int aba = abaDe(temporada, faixa), numero = temporadaEm(temporada), ano = 0;
+  int total = 0, vistos = 0, futuros = 0, sabe = 0;
+  char nome[80], sin[600], rot[48], up[96], url[128];
+  extras_temporada_info(numero, nome, sizeof nome, sin, sizeof sin, &ano);
+  rotuloTemporada(aba, rot, sizeof rot);
+  contarTemporada(&total, &vistos, &futuros, &sabe);
+  const float x = ANC(NV_DETP_X), w = larguraTextoHero(), wSin = w - 24.0f;
+  float base = epTempY() - scrollY - 70.0f + (1.0f - tempExp) * 18.0f;
+  const float hBtn = 40.0f, gBtn = 30.0f, gSin = 26.0f, hBarra = 6.0f, gBarra = 22.0f,
+              hMeta = 36.0f, gMeta = 12.0f, gTit = 10.0f, hRot = 24.0f;
+  // ESPACO FIXO de 4 linhas para a sinopse, como no painel do episodio: o
+  // bloco de texto tem sempre a mesma altura e o poster se alinha a ele.
+  static const char *const RES_T =
+    "Mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
+    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm";
+  int linhas = 6;
+  float hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, RES_T, 255, 255, 255, -1.0f, 0.0f,
+                           wSin, NV_DETW2_LD_SIN, 0.0f, linhas));
+  TxtLinha lt = txt_linha_corta(TXT_TITULO3, nome[0] ? nome : rot, 255, 255, 255, 255, w);
+  float yBtn = base - hBtn;
+  float ySin = yBtn - gBtn - hSin;
+  float yBarra = ySin - gSin - hBarra;
+  float yMeta = yBarra - gBarra - hMeta;
+  float yTit = yMeta - gMeta - lt.h;
+  float yRot = yTit - gTit - hRot;
+  while (linhas > 1 && yRot < 100.0f) {
+    linhas--;
+    hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, RES_T, 255, 255, 255, -1.0f, 0.0f,
+                       wSin, NV_DETW2_LD_SIN, 0.0f, linhas));
+    ySin = yBtn - gBtn - hSin; yBarra = ySin - gSin - hBarra; yMeta = yBarra - gBarra - hMeta;
+    yTit = yMeta - gMeta - lt.h; yRot = yTit - gTit - hRot;
+  }
+  // --- poster grande a direita (2:3), sem subir ate o relogio -----------------
+  if (capaTemporada(aba, url, sizeof url)) {
+    // QUALIDADE (dono, 13/12: "a foto ta pessima"): o poster grande pede a
+    // versao w780 do TMDB, nao a miniatura da fileira.
+    { char *w = strstr(url, "/t/p/w");
+      if (w) { char *f = strchr(w + 6, '/');
+               if (f) { char tmp[128]; snprintf(tmp, sizeof tmp, "%.*s/t/p/w780%s", (int)(w - url), url, f);
+                        snprintf(url, sizeof url, "%s", tmp); } } }
+    // ALINHADO AO TEXTO (dono, 13/12): topo no "TEMPORADA N", base nas dicas,
+    // igual a imagem do painel do episodio.
+    float dir = NV_TELA_W - ANC(NV_DETP_X), hI = base - yRot, wI;
+    if (base - hI < 96.0f) hI = base - 96.0f;
+    wI = hI * 2.0f / 3.0f;
+    if (hI > 160.0f) {
+      GfxRect im = { dir - wI, base - hI, wI, hI };
+      float raio = 22.0f / hI;
+      GLuint tx = tex_obter_larg(url, wI);
+      if (tx) {
+        gfx_tex_aspect_atual = tex_aspecto(url);
+        gfx_rect(im, tx, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
+        gfx_tex_aspect_atual = 0.0f;
+      } else gfx_esqueleto(im, raio, 0.133f, 0.133f, 0.133f, a);
+      gfx_anel(im, raio, 1.5f, 1, 1, 1, .10f * a);
+    }
+  }
+  // --- "TEMPORADA 6" -------------------------------------------------------------
+  { float ar, ag, ab;
+    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, rot);
+    ajustes_acento(&ar, &ag, &ab);
+    txt_tracking(TXT_G18M, up, (int)(180 + 75 * ar), (int)(180 + 75 * ag), (int)(180 + 75 * ab),
+                 x, yRot, a, 2.0f); }
+  // --- nome da temporada ----------------------------------------------------------
+  txt_peso(lt, x, yTit, a, 1.2f);
+  // --- ano · N episodios · X de N assistidos --------------------------------------
+  { char meta[192];
+    size_t k = 0;
+    meta[0] = 0;
+    if (ano > 0) k += (size_t)snprintf(meta + k, sizeof meta - k, "%d", ano);
+    if (total > 0) {
+      if (k) k += (size_t)snprintf(meta + k, sizeof meta - k, "   ·   ");
+      k += (size_t)snprintf(meta + k, sizeof meta - k, i18n(total == 1 ? "%d episódio" : "%d episódios"), total);
+      if (sabe) {
+        k += (size_t)snprintf(meta + k, sizeof meta - k, "   ·   ");
+        k += (size_t)snprintf(meta + k, sizeof meta - k, i18n("%d de %d assistidos"), vistos, total);
+      }
+    }
+    if (meta[0]) {
+      TxtLinha lm = txt_linha(TXT_DET_META, meta, 200, 202, 208, 255);
+      txt_desenhar_alpha(lm, x, yMeta + (hMeta - lm.h) * 0.5f, a);
+    } }
+  // --- barra de progresso --------------------------------------------------------
+  { GfxRect tr = { x, yBarra, 500.0f, hBarra };
+    float ar, ag, ab;
+    gfx_cor(tr, 0.5f, 1, 1, 1, 0.12f * a);
+    if (sabe && total > 0 && vistos > 0) {
+      ajustes_acento(&ar, &ag, &ab);
+      tr.w = 500.0f * (float)vistos / (float)total;
+      if (tr.w < hBarra) tr.w = hBarra;
+      gfx_cor(tr, 0.5f, ar, ag, ab, a);
+    } }
+  // --- sinopse ---------------------------------------------------------------------
+  if (sin[0]) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, x, ySin,
+                          wSin, NV_DETW2_LD_SIN, a * .88f, linhas));
+  // --- dicas do controle: [<][>] Temporadas   [v] Episodios -------------------------
+  { float bx = x;
+    const char *ic[2][2] = { { "pl_chevron-left", "pl_chevron-right" }, { "aj_arrow-down", NULL } };
+    const char *acoes[2] = { i18n("Temporadas"), i18n("Episódios") };
+    for (int k = 0; k < 2; k++) {
+      int nI = ic[k][1] ? 2 : 1;
+      GfxRect kb = { bx, yBtn + (hBtn - 34.0f) * 0.5f, 22.0f + 22.0f * (float)nI + 6.0f * (float)(nI - 1), 34.0f };
+      TxtLinha la = txt_linha(TXT_DET_META, acoes[k], 200, 202, 208, 255);
+      gfx_anel(kb, 8.0f / 34.0f, 1.5f, .62f, .64f, .69f, .85f * a);
+      for (int q = 0; q < nI; q++)
+        gfx_icone((GfxRect){ kb.x + 11.0f + q * 28.0f, kb.y + 6.0f, 22.0f, 22.0f }, ic[k][q], .88f, .89f, .91f, a);
       txt_desenhar_alpha(la, kb.x + kb.w + 12.0f, yBtn + (hBtn - la.h) * 0.5f, a);
       bx = kb.x + kb.w + 12.0f + la.w + 40.0f;
     } }
@@ -7898,7 +8132,7 @@ static void ponteiroDetalhe(int r, int c) {
 // foca por item (desenho unico, lista interna com foco proprio).
 static float alturaAlvo(int r) {
   switch (r) {
-    case SEC_TEMPORADAS: return NV_DETP_TEMP_H;
+    case SEC_TEMPORADAS: return NV_DETP_TEMP_H + tempExpDesloc();
     case SEC_EPISODIOS:  return epCardH();
     case SEC_ABAS_INFO:  return NV_DETP_ABA_H;
     case SEC_TRAILERS:   return NV_DETF_TR_VIDEO_H;
@@ -8052,6 +8286,8 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
     case SEC_ESTUDIOS:    y = conteudoSec[r]; break;
     default:             y = epElencoY();   break;
   }
+  // Opcao A: tudo abaixo das temporadas desce enquanto elas estao expandidas.
+  if (ehSerie() && r != SEC_TEMPORADAS && y > epTempY()) y += tempExpDesloc();
   y -= scrollY;
 
 #ifdef NV_TOUCH_UI
@@ -8094,7 +8330,7 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
   // desenha acima de `y`, dentro da mesma faixa) e antes do laco de colunas,
   // porque nao pertence a nenhuma pilula: e uma linha por FILEIRA. Em filme
   // secaoN(SEC_TEMPORADAS) ja devolveu 0 e nao se chega aqui.
-  if (r == SEC_TEMPORADAS) resumoTemporada(ANC(NV_DETP_X), y, a);
+  if (r == SEC_TEMPORADAS && tempExp < 0.999f) resumoTemporada(ANC(NV_DETP_X), y, a * (1.0f - tempExp));
   // O grafico e UM desenho; as colunas focaveis sao posicoes dentro dele.
   if (r == SEC_PROGTEMP) {
     tgraf_desenhar(tgraf_dados(idx), ANC(NV_DETP_X), y, NV_TELA_W - ANC(NV_DETP_X) * 2,
@@ -8122,7 +8358,13 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
         GfxRect b = { x, y, w, NV_DETP_TEMP_H };
         if (ehShuffle(c)) { desenhaShuffle(b, f, a); break; }
         if (foco.fileira == r && c == foco.coluna) { menuOrigem = b; menuOrigemCol = posTemp(c); menuOrigemF = f; menuOrigemA = a; }
-        desenhaTemporada(b, posTemp(c), f, a); break;
+        if (tempExp <= 0.001f) { desenhaTemporada(b, posTemp(c), f, a); break; }
+        // Opcao A: a pilula some enquanto o cartaz cresce a partir da miniatura.
+        { float k = tempExp, ap = (1.0f - k) * (1.0f - k);
+          if (ap > 0.01f) desenhaTemporada((GfxRect){ x, y, larguraTemporadaPilula(posTemp(c)), NV_DETP_TEMP_H },
+                                           posTemp(c), f * (1.0f - k), a * ap);
+          desenhaTemporadaCartaz((GfxRect){ x, y, w, NV_DETP_TEMP_H + TEMP_EXP_EXTRA * k }, posTemp(c), f, a, k); }
+        break;
       }
       case SEC_EPISODIOS: {
         GfxRect b = { x, y, epCardW(), epCardH() };
@@ -8639,6 +8881,7 @@ static void maisDesenhar(void) {
 }
 
 static void detail_desenhar_(Uint32 agora) {
+  tempExpAtualizar();
   if (musicaui_aberta()) { musicaui_desenhar(agora); return; }
 #ifdef NV_TOUCH_UI
   toqueDetalheSincronizarModo();
@@ -8718,7 +8961,7 @@ static void detail_desenhar_(Uint32 agora) {
           dyCar = -CAR_TEXTO_SOBE * carTxt;
           aCar = anim_clamp(1.0f - fabsf(carOff - (float)carAplicado) * 4.0f, 0.0f, 1.0f);
         }
-        heroWeb(a2 * k * f * aCar * (1.0f - painelEp), -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE + dyCar);
+        heroWeb(a2 * k * f * aCar * (1.0f - painelEp) * (1.0f - tempExp), -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE + dyCar);
         heroDx = 0.0f;
       } else {
         heroWeb(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);
@@ -8748,6 +8991,7 @@ static void detail_desenhar_(Uint32 agora) {
     desenhaSecao(r, (ehSerie() && (r == SEC_TEMPORADAS || r == SEC_EPISODIOS))
                     ? epLinhaAlfa() : corpoAlpha(a2), agora);
   desenhaPainelEpisodio(epLinhaAlfa(), agora);
+  desenhaPainelTemporada(epLinhaAlfa());
   // POR CIMA de tudo: a ficha e outra tela, nao uma secao desta.
   // O ponteiro (#99) nao alcanca a pagina por baixo de nenhuma das duas.
   if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }

@@ -738,6 +738,12 @@ static float numerosTopoSerie(void);
 static float alturaSecao(int r);
 static float epTempY(void);
 static float epRowY(void);
+// A31 (Lista 5): a linha de botoes da tela de temporadas.
+static int tempLinha;   // 0 = cartazes, 1 = botoes (faixas ou grupos)
+static int chipCol;
+static int tempChipsN(void);
+static int tempChipAtivo(void);
+static void tempChipEscolher(int c);
 static float serieGrupo(int r);
 static const NotasSecao *notasDados(void);
 static float alturaCabComentarios(void);
@@ -919,38 +925,30 @@ static int nFaixasDe(int k) {
   int q = epsTempCache(k);
   return q > FAIXA_N ? (q + FAIXA_N - 1) / FAIXA_N : 1;
 }
-// Abas = temporadas, com as longas abertas em faixas.
+// KALIDORA (Lista 5, A31): a fileira mostra SO as temporadas de verdade
+// (Temporada 1, 2... e Especiais). As faixas de 100 episodios (R3) sairam da
+// fileira e viraram BOTOES numa linha propria (tempChips*). Uma "aba" agora e
+// uma temporada; a faixa e a da temporada escolhida.
 static int nAbasTemp(void) {
   const CatItem *ci = cat_item(idx);
-  int k, t = 0;
-  if (!ci) return 0;
-  for (k = 0; k < ci->nTemporadas; k++) t += nFaixasDe(k);
-  return t;
+  return ci ? ci->nTemporadas : 0;
 }
 static void abaPara(int aba, int *k, int *f) {
   const CatItem *ci = cat_item(idx);
-  int j, nf;
-  *k = 0; *f = 0;
-  if (!ci) return;
-  for (j = 0; j < ci->nTemporadas; j++) {
-    nf = nFaixasDe(j);
-    if (aba < nf) { *k = j; *f = aba < 0 ? 0 : aba; return; }
-    aba -= nf;
-  }
-  if (ci->nTemporadas > 0) { *k = ci->nTemporadas - 1; *f = nFaixasDe(*k) - 1; }
+  int nt = ci ? ci->nTemporadas : 0;
+  if (aba >= nt) aba = nt - 1;
+  if (aba < 0) aba = 0;
+  *k = aba;
+  *f = aba == temporada ? faixa : 0;
 }
-static int abaDe(int k, int f) {
-  int j, t = 0;
-  for (j = 0; j < k; j++) t += nFaixasDe(j);
-  if (f < 0) f = 0;
-  if (f >= nFaixasDe(k)) f = nFaixasDe(k) - 1;
-  return t + f;
-}
-// Escolher uma aba = escolher temporada E faixa (o irParaTemporada seguinte
-// mantem a faixa em vez de procurar a do proximo episodio).
+static int abaDe(int k, int f) { (void)f; return k; }
+// Escolher a temporada: outra temporada entra pela faixa do proximo episodio
+// (faixaInicial); a mesma mantem a faixa que ja estava.
 static void abaEscolher(int aba) {
-  abaPara(aba, &temporada, &faixa);
-  faixaFixa = 1;
+  int k, f;
+  abaPara(aba, &k, &f);
+  if (k != temporada) { temporada = k; faixaFixa = 0; }
+  else faixaFixa = 1;
 }
 // Posicao (0..q-1) do episodio t/e dentro da temporada escolhida, ou -1.
 static int posNaTemporada(int t, int e) {
@@ -3444,6 +3442,9 @@ static void detail_evento_(const SDL_Event *e) {
       abrirListaColecao();
     } else if (foco.fileira == SEC_PROGTEMP) {
       progAbrirTemporada(foco.coluna);
+    } else if (foco.fileira == SEC_TEMPORADAS && tempLinha && tempChipsN() > 0) {
+      // A31: OK num botao de faixa ou de grupo.
+      tempChipEscolher(chipCol);
     } else if (foco.fileira == SEC_TEMPORADAS && ehShuffle(foco.coluna)) {
       // Botao de episodio aleatorio: toque curto ou longo, o gesto e o mesmo.
       tocarAleatorio();
@@ -3674,6 +3675,17 @@ static void detail_evento_(const SDL_Event *e) {
   // Nao e mais preciso: secaoN devolve a contagem DA ABA ATIVA, entao a fileira
   // ou tem colunas de verdade (e o foco pousa no que esta desenhado) ou tem
   // zero, e focus_mover pula sozinho.
+  // A31 (Lista 5): a fileira de temporadas tem DUAS linhas quando ha botoes
+  // (faixas ou grupos): cartazes em cima, botoes embaixo. O foco continua na
+  // mesma fileira; `tempLinha` diz em qual das duas ele esta.
+  if (ehSerie() && foco.fileira == SEC_TEMPORADAS && tempChipsN() > 0) {
+    if (tempLinha) {
+      if (k == SDLK_LEFT)  { if (chipCol > 0) chipCol--; return; }
+      if (k == SDLK_RIGHT) { if (chipCol < tempChipsN() - 1) chipCol++; return; }
+      if (k == SDLK_UP)    { tempLinha = 0; return; }
+      if (k == SDLK_DOWN)  tempLinha = 0;   // segue para os episodios
+    } else if (k == SDLK_DOWN) { tempLinha = 1; chipCol = tempChipAtivo(); return; }
+  }
   // FILEIRA DE EPISODIOS DE SERIE: a fileira e horizontal, entao esquerda/
   // direita ANDAM pelos episodios e, na PONTA, passam para a temporada vizinha
   // (dono, 03/10: trocar de temporada so apertando para os lados em cima do
@@ -5304,8 +5316,13 @@ static void heroWeb(float a, float desloc) {
       if (acoesAgrupadas()) {
         botao_pilula(rs, "", NULL, selIni ? 1.0f : 0.0f, 0, 0, a);
         float tinta = selIni ? ajustes_acento_tinta(NULL,NULL,NULL) : 235.0f/255.0f;
-        gfx_icone((GfxRect){rs.x+22,rs.y+(rs.h-28)*.5f,28,28},
-                  "aj_rotate-ccw-clock", tinta,tinta,tinta,a);
+        // KALIDORA (Lista 5, A32): FECHADO o icone fica no CENTRO do circulo e
+        // do mesmo tamanho dos outros circulares (era fixo em x+22 e sobrava
+        // para a direita); ao abrir a pilula ele desliza para a esquerda.
+        { float gI = NV_DETW2_CIRC * NV_DETW2_CIRC_GLIFO, kI = anim_suave(inicioExp);
+          float xC = rs.x + (fechado - gI) * 0.5f, xA = rs.x + 22.0f;
+          gfx_icone((GfxRect){ xC + (xA - xC) * kI, rs.y + (rs.h - gI) * .5f, gI, gI },
+                    "aj_rotate-ccw-clock", tinta,tinta,tinta,a); }
         // Rotulo INTEIRO, sem corte: inicioRot so existe com a largura no
         // fim (anim_expande), e o texto cabe sem encostar na borda da pilula
         // (abertoIni = rotulo + 100 de folga contra os 64 do inicio dele).
@@ -5693,11 +5710,25 @@ static int temporadaEm(int c) {
     return (c >= 0 && c < ci->nTemporadas) ? ci->temporadas[c] : ci->temporadas[0];
   return c + 1;
 }
+// "1–100": numeros REAIS do primeiro e do ultimo episodio da faixa `f` da
+// temporada na posicao `c`.
+static void rotuloFaixa(int c, int f, char *dst, size_t n) {
+  int alvo = temporadaEm(c), ne = cat_n_episodios(idx), i, j = 0, ini = f * FAIXA_N, fim = ini + FAIXA_N - 1;
+  int e0 = ini + 1, e1 = fim + 1;
+  for (i = 0; i < ne; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || ep->temporada != alvo) continue;
+    if (j == ini) e0 = ep->episodio;
+    if (j <= fim) e1 = ep->episodio;
+    j++;
+  }
+  snprintf(dst, n, "%d\xe2\x80\x93%d", e0, e1);
+}
 static void rotuloTemporada(int aba, char *dst, size_t n) {
   int c, f, s;
   abaPara(aba, &c, &f);
   s = temporadaEm(c);
-  if (nFaixasDe(c) > 1) {
+  if (0) {
     // "T1 · 1–100": numeros REAIS do primeiro e do ultimo episodio da faixa.
     int alvo = s, ne = cat_n_episodios(idx), i, j = 0, ini = f * FAIXA_N, fim = ini + FAIXA_N - 1;
     int e0 = ini + 1, e1 = fim + 1;
@@ -5741,10 +5772,20 @@ static int capaTemporada(int aba, char *url, size_t n) {
 // voltam a ser as pilulas. `tempExp` e a mola 0..1 dessa transicao.
 #define TEMP_CARTAZ_W 232
 #define TEMP_CARTAZ_H 348
-#define TEMP_CARTAZ_ROT  58.0f
-#define TEMP_EXP_EXTRA  (TEMP_CARTAZ_H + TEMP_CARTAZ_ROT - NV_DETP_TEMP_H)
+// A31 (Lista 5): medidas do modo aberto, relativas ao y da fileira (yRow).
+#define A31_POST_DY   (-228.0f)   // topo dos cartazes
+#define A31_PW        219.0f
+#define A31_PH        328.0f
+#define A31_GAP       24.0f
+#define A31_CHIP_DY   (A31_PH + 84.0f)   // botoes, abaixo do nome e da barrinha
+#define A31_CHIP_H    50.0f
+#define A31_BIG_H     525.0f      // poster grande (20% maior que os 438 de antes)
 static float tempExp;
-static float tempExpDesloc(void) { return TEMP_EXP_EXTRA * tempExp; }
+// Onde os episodios comecam (relativo a yRow) com a tela aberta.
+static float tempExpDesloc(void) {
+  float topo = A31_POST_DY + (tempChipsN() > 0 ? A31_CHIP_DY + A31_CHIP_H + 26.0f : A31_PH + 74.0f);
+  return (topo - (epRowY() - epTempY())) * tempExp;
+}
 static float larguraTemporadaPilula(int c) {
   char rot[48], url[128]; rotuloTemporada(c, rot, sizeof rot);
   TxtLinha l = txt_linha(TXT_CALLOUT, rot, 255, 255, 255, 255);
@@ -5761,8 +5802,114 @@ static int temporadasComCapa(void) {
   for (c = 0; c < n; c++) if (capaTemporada(c, url, sizeof url)) return 1;
   return 0;
 }
+// --- A31: BOTOES (faixas da temporada longa OU grupos de 10 temporadas) ------
+// Os dois nunca aparecem juntos: temporada com mais de 100 episodios mostra as
+// faixas dela; senao, serie com mais de 10 temporadas mostra os grupos
+// (T1–10, T11–20... e Especiais no fim).
+static int tempReais(int *lista, int max) {   // posicoes das temporadas > 0, em ordem
+  const CatItem *ci = cat_item(idx);
+  int k, q = 0;
+  if (!ci) return 0;
+  for (k = 0; k < ci->nTemporadas; k++)
+    if (temporadaEm(k) > 0) { if (lista && q < max) lista[q] = k; q++; }
+  return q;
+}
+static int tempEspeciais(void) {
+  const CatItem *ci = cat_item(idx);
+  int k;
+  if (!ci) return -1;
+  for (k = 0; k < ci->nTemporadas; k++) if (temporadaEm(k) == 0) return k;
+  return -1;
+}
+static int tempChipsModo(void) {   // 1 faixas, 2 grupos, 0 nada
+  if (!ehSerie()) return 0;
+  if (nFaixasDe(temporada) > 1) return 1;
+  if (tempReais(NULL, 0) > 10) return 2;
+  return 0;
+}
+static int tempChipsN(void) {
+  int m = tempChipsModo(), nr;
+  if (m == 1) return nFaixasDe(temporada);
+  if (m == 2) { nr = tempReais(NULL, 0); return (nr + 9) / 10 + (tempEspeciais() >= 0 ? 1 : 0); }
+  return 0;
+}
+static int tempChipAtivo(void) {
+  int m = tempChipsModo(), lista[CAT_TEMP_MAX], nr, i;
+  if (m == 1) return faixa;
+  if (m == 2) {
+    if (temporadaEm(temporada) == 0) return tempChipsN() - 1;
+    nr = tempReais(lista, CAT_TEMP_MAX);
+    for (i = 0; i < nr && i < CAT_TEMP_MAX; i++) if (lista[i] == temporada) return i / 10;
+  }
+  return 0;
+}
+static void tempChipRotulo(int c, char *dst, size_t n) {
+  int m = tempChipsModo(), lista[CAT_TEMP_MAX], nr, a0, a1;
+  dst[0] = 0;
+  if (m == 1) { rotuloFaixa(temporada, c, dst, n); return; }
+  if (m != 2) return;
+  nr = tempReais(lista, CAT_TEMP_MAX);
+  if (nr > CAT_TEMP_MAX) nr = CAT_TEMP_MAX;
+  if (c * 10 >= nr) { snprintf(dst, n, "%s", i18n("Especiais")); return; }
+  a0 = c * 10; a1 = a0 + 9 < nr ? a0 + 9 : nr - 1;
+  snprintf(dst, n, "T%d\xe2\x80\x93%d", temporadaEm(lista[a0]), temporadaEm(lista[a1]));
+}
+static void tempChipEscolher(int c) {
+  int m = tempChipsModo(), lista[CAT_TEMP_MAX], nr, k;
+  // Escolher um botao E escolher: sem isto o sincronizador do episodio padrao
+  // (sincronizarEpisodioPadrao) devolvia a faixa do proximo episodio no
+  // quadro seguinte.
+  epEscolhido = 1;
+  if (m == 1) {
+    if (c < 0 || c >= nFaixasDe(temporada)) return;
+    faixa = c; faixaFixa = 1;
+    irParaTemporada(temporada, 0);
+  } else if (m == 2) {
+    nr = tempReais(lista, CAT_TEMP_MAX);
+    if (nr > CAT_TEMP_MAX) nr = CAT_TEMP_MAX;
+    k = c * 10 < nr ? lista[c * 10] : tempEspeciais();
+    if (k < 0) return;
+    if (k != temporada) { temporada = k; faixaFixa = 0; irParaTemporada(k, 0); }
+    foco.coluna = colTemp(k);   // a fileira segue (o sincronizador nao desfaz)
+  }
+  chipCol = tempChipAtivo();
+}
+// Vistos e total (so exibidos) de cada temporada, para a barrinha do cartaz.
+// Guardado: refeito so quando a lista ou o mapa de vistos mudam.
+static void tempProgresso(int k, int *vistos, int *total) {
+  static int cIdx = -1, cN = -1, cNT = -1, cV[CAT_TEMP_MAX], cT[CAT_TEMP_MAX];
+  static unsigned cRev;
+  const CatItem *ci = cat_item(idx);
+  int n = cat_n_episodios(idx), nt = ci ? ci->nTemporadas : 0, i, j;
+  *vistos = *total = 0;
+  if (!ci || k < 0 || k >= nt || k >= CAT_TEMP_MAX) return;
+  if (cIdx != idx || cN != n || cNT != nt || cRev != vistoep_revisao()) {
+    int sabe = ci->imdb[0] && vistoep_conhecido(ci->imdb);
+    cIdx = idx; cN = n; cNT = nt; cRev = vistoep_revisao();
+    memset(cV, 0, sizeof cV); memset(cT, 0, sizeof cT);
+    for (i = 0; i < n; i++) {
+      const CatEp *e = cat_episodio(idx, i);
+      if (!e || epNaoExibido(e)) continue;
+      for (j = 0; j < nt && j < CAT_TEMP_MAX; j++) if (ci->temporadas[j] == e->temporada) break;
+      if (j >= nt || j >= CAT_TEMP_MAX) continue;
+      cT[j]++;
+      if (sabe && vistoep_estado(ci->imdb, e->temporada, e->episodio) == 1) cV[j]++;
+    }
+  }
+  *vistos = cV[k]; *total = cT[k];
+}
 static void tempExpAtualizar(void) {
   static Uint32 antes;
+  static int filAntes = -1;
+  // A31: chegando de BAIXO (dos episodios) o foco cai nos botoes, que estao
+  // mais perto; saindo da fileira, a linha volta para os cartazes.
+  if (foco.fileira == SEC_TEMPORADAS && filAntes == SEC_EPISODIOS && tempChipsN() > 0) {
+    tempLinha = 1; chipCol = tempChipAtivo();
+  }
+  if (foco.fileira != SEC_TEMPORADAS || tempChipsN() <= 0) tempLinha = 0;
+  if (chipCol >= tempChipsN()) chipCol = tempChipsN() - 1;
+  if (chipCol < 0) chipCol = 0;
+  filAntes = nivel >= 1 ? foco.fileira : -1;
   Uint32 agoraT = SDL_GetTicks();
   float dt = antes ? (float)(Uint32)(agoraT - antes) : 0.0f, alvo;
   antes = agoraT;
@@ -5840,7 +5987,21 @@ static int epNaoExibido(const CatEp *ep) {
 // focada a cada quadro (detail_atualizar), entao varrer a fileira com o D-pad
 // vai contando cada temporada enquanto passa. Era exatamente a informacao que
 // faltava na hora de escolher.
+static void contarTemporada_(int *total, int *vistos, int *futuros, int *sabe);
+// KALIDORA (Lista 5, "carregar rapido"): o resultado e guardado e so refeito
+// quando a temporada, a lista ou o mapa de vistos mudam.
 static void contarTemporada(int *total, int *vistos, int *futuros, int *sabe) {
+  static int cIdx = -1, cTemp = -1, cN = -1, cT, cV, cF, cS;
+  static unsigned cRev; static Uint32 cEm;
+  int n = cat_n_episodios(idx);
+  Uint32 agora = SDL_GetTicks();
+  if (cIdx != idx || cTemp != temporada || cN != n || cRev != vistoep_revisao() || agora - cEm > 2000) {
+    contarTemporada_(&cT, &cV, &cF, &cS);
+    cIdx = idx; cTemp = temporada; cN = n; cRev = vistoep_revisao(); cEm = agora;
+  }
+  *total = cT; *vistos = cV; *futuros = cF; *sabe = cS;
+}
+static void contarTemporada_(int *total, int *vistos, int *futuros, int *sabe) {
   const CatItem *ci = cat_item(idx);
   int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i;
   *total = *vistos = *futuros = 0;
@@ -6377,118 +6538,185 @@ static void desenhaPainelTemporada(float aSec) {
   if (a <= 0.005f) return;
   const CatItem *serie = cat_item(idx);
   if (!serie) return;
-  int aba = abaDe(temporada, faixa), numero = temporadaEm(temporada), ano = 0;
+  int numero = temporadaEm(temporada), ano = 0, nt = nTemps();
   int total = 0, vistos = 0, futuros = 0, sabe = 0;
-  char nome[80], sin[600], rot[48], up[96], url[128];
+  char nome[80], sin[600], rot[48], up[128], url[128], kick[96];
+  const float x = ANC(NV_DETP_X), dir = NV_TELA_W - ANC(NV_DETP_X);
+  const float yRow = epTempY() - scrollY;
+  const float sobe = (1.0f - tempExp) * 18.0f;
+  const float postTop = yRow + A31_POST_DY + sobe;
   extras_temporada_info(numero, nome, sizeof nome, sin, sizeof sin, &ano);
-  rotuloTemporada(aba, rot, sizeof rot);
+  rotuloTemporada(temporada, rot, sizeof rot);
   contarTemporada(&total, &vistos, &futuros, &sabe);
-  const float x = ANC(NV_DETP_X), w = larguraTextoHero(), wSin = w - 24.0f;
-  float base = epTempY() - scrollY - 70.0f + (1.0f - tempExp) * 18.0f;
-  const float hBtn = 40.0f, gBtn = 30.0f, gSin = 26.0f, hBarra = 6.0f, gBarra = 22.0f,
-              hMeta = 36.0f, gMeta = 12.0f, gTit = 10.0f, hRot = 24.0f;
-  // ESPACO FIXO de 4 linhas para a sinopse, como no painel do episodio: o
-  // bloco de texto tem sempre a mesma altura e o poster se alinha a ele.
-  static const char *const RES_T =
-    "Mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
-    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
-    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
-    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
-    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm "
-    "mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm mmmm";
-  int linhas = 6;
-  float hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, RES_T, 255, 255, 255, -1.0f, 0.0f,
-                           wSin, NV_DETW2_LD_SIN, 0.0f, linhas));
-  TxtLinha lt = txt_linha_corta(TXT_TITULO3, nome[0] ? nome : rot, 255, 255, 255, 255, w);
-  float yBtn = base - hBtn;
-  float ySin = yBtn - gBtn - hSin;
-  float yBarra = ySin - gSin - hBarra;
-  float yMeta = yBarra - gBarra - hMeta;
-  float yTit = yMeta - gMeta - lt.h;
-  float yRot = yTit - gTit - hRot;
-  while (linhas > 1 && yRot < 100.0f) {
-    linhas--;
-    hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, RES_T, 255, 255, 255, -1.0f, 0.0f,
-                       wSin, NV_DETW2_LD_SIN, 0.0f, linhas));
-    ySin = yBtn - gBtn - hSin; yBarra = ySin - gSin - hBarra; yMeta = yBarra - gBarra - hMeta;
-    yTit = yMeta - gMeta - lt.h; yRot = yTit - gTit - hRot;
-  }
-  // --- poster grande a direita (2:3), sem subir ate o relogio -----------------
-  if (capaTemporada(aba, url, sizeof url)) {
-    // QUALIDADE (dono, 13/12: "a foto ta pessima"): o poster grande pede a
-    // versao w780 do TMDB, nao a miniatura da fileira.
-    { char *w = strstr(url, "/t/p/w");
-      if (w) { char *f = strchr(w + 6, '/');
-               if (f) { char tmp[128]; snprintf(tmp, sizeof tmp, "%.*s/t/p/w780%s", (int)(w - url), url, f);
-                        snprintf(url, sizeof url, "%s", tmp); } } }
-    // ALINHADO AO TEXTO (dono, 13/12): topo no "TEMPORADA N", base nas dicas,
-    // igual a imagem do painel do episodio.
-    float dir = NV_TELA_W - ANC(NV_DETP_X), hI = base - yRot, wI;
-    if (base - hI < 96.0f) hI = base - 96.0f;
-    wI = hI * 2.0f / 3.0f;
-    if (hI > 160.0f) {
-      GfxRect im = { dir - wI, base - hI, wI, hI };
-      float raio = 22.0f / hI;
-      GLuint tx = tex_obter_larg(url, wI);
-      if (tx) {
-        gfx_tex_aspect_atual = tex_aspecto(url);
-        gfx_rect(im, tx, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
-        gfx_tex_aspect_atual = 0.0f;
-      } else gfx_esqueleto(im, raio, 0.133f, 0.133f, 0.133f, a);
-      gfx_anel(im, raio, 1.5f, 1, 1, 1, .10f * a);
+
+  // --- POSTER GRANDE a direita: abaixo do relogio, alinhado ao topo do texto --
+  const float yK = 104.0f + sobe;
+  // Dono (13/12, LDPlayer): "o poster destaque pode ficar maior" — desce ate a
+  // base dos cartazes da fileira; a legenda fica na linha dos nomes.
+  const float bigH = fmaxf(A31_BIG_H, postTop + A31_PH - yK), bigW = bigH * 2.0f / 3.0f;
+  const GfxRect big = { dir - bigW, yK, bigW, bigH };
+  // Alta resolucao (w500, sobra para o tamanho dele na TV) para o grande; a
+  // fileira usa a versao leve. Os VIZINHOS ja sao pedidos agora, para trocar
+  // de temporada sem esperar a imagem grande.
+  for (int dv = -1; dv <= 1; dv += 2) {
+    char uv[128];
+    if (temporada + dv >= 0 && temporada + dv < nt && capaTemporada(temporada + dv, uv, sizeof uv)) {
+      char *w = strstr(uv, "/t/p/w"), *f = w ? strchr(w + 6, '/') : NULL;
+      if (f) { char tmp[128]; snprintf(tmp, sizeof tmp, "%.*s/t/p/w500%s", (int)(w - uv), uv, f);
+               (void)tex_obter_larg(tmp, bigW); }
     }
   }
-  // --- "TEMPORADA 6" -------------------------------------------------------------
+  if (capaTemporada(temporada, url, sizeof url)) {
+    { char *w = strstr(url, "/t/p/w");
+      if (w) { char *f = strchr(w + 6, '/');
+               if (f) { char tmp[128]; snprintf(tmp, sizeof tmp, "%.*s/t/p/w500%s", (int)(w - url), url, f);
+                        snprintf(url, sizeof url, "%s", tmp); } } }
+    { float raio = 22.0f / bigH;
+      GLuint tx = tex_obter_larg(url, bigW);
+      if (tx) {
+        gfx_tex_aspect_atual = tex_aspecto(url);
+        gfx_rect(big, tx, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
+        gfx_tex_aspect_atual = 0.0f;
+      } else gfx_esqueleto(big, raio, 0.133f, 0.133f, 0.133f, a);
+      gfx_anel(big, raio, 1.5f, 1, 1, 1, .10f * a); }
+  }
+  // "Temporada 5 de 30", centralizada embaixo (so em serie de varias temporadas).
+  { int nr = tempReais(NULL, 0);
+    if (nr > 1 && numero > 0) {
+      char leg[64];
+      snprintf(leg, sizeof leg, i18n("Temporada %d de %d"), numero, nr);
+      TxtLinha ll = txt_linha(TXT_CALLOUT, leg, 210, 212, 218, 255);
+      txt_desenhar_alpha(ll, big.x + (big.w - ll.w) * 0.5f, big.y + big.h + 14.0f, a);
+    } }
+
+  // --- TEXTO a esquerda, maior ----------------------------------------------------
+  const float wTxt = big.x - 72.0f - x;
   { float ar, ag, ab;
-    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, rot);
+    if (nFaixasDe(temporada) > 1) {
+      char fx[32]; rotuloFaixa(temporada, faixa, fx, sizeof fx);
+      snprintf(kick, sizeof kick, "%s  \xc2\xb7  %s", rot, fx);
+    } else snprintf(kick, sizeof kick, "%s", rot);
+    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, kick);
     ajustes_acento(&ar, &ag, &ab);
     txt_tracking(TXT_G18M, up, (int)(180 + 75 * ar), (int)(180 + 75 * ag), (int)(180 + 75 * ab),
-                 x, yRot, a, 2.0f); }
-  // --- nome da temporada ----------------------------------------------------------
+                 x, yK, a, 2.0f); }
+  TxtLinha lt = txt_linha_corta(TXT_TITULO2, nome[0] ? nome : rot, 255, 255, 255, 255, wTxt);
+  float yTit = yK + 30.0f;
   txt_peso(lt, x, yTit, a, 1.2f);
-  // --- ano · N episodios · X de N assistidos --------------------------------------
+  float yMeta = yTit + lt.h + 8.0f;
   { char meta[192];
     size_t k = 0;
     meta[0] = 0;
     if (ano > 0) k += (size_t)snprintf(meta + k, sizeof meta - k, "%d", ano);
     if (total > 0) {
-      if (k) k += (size_t)snprintf(meta + k, sizeof meta - k, "   ·   ");
+      if (k) k += (size_t)snprintf(meta + k, sizeof meta - k, "  \xc2\xb7  ");
       k += (size_t)snprintf(meta + k, sizeof meta - k, i18n(total == 1 ? "%d episódio" : "%d episódios"), total);
       if (sabe) {
-        k += (size_t)snprintf(meta + k, sizeof meta - k, "   ·   ");
+        k += (size_t)snprintf(meta + k, sizeof meta - k, "  \xc2\xb7  ");
         k += (size_t)snprintf(meta + k, sizeof meta - k, i18n("%d de %d assistidos"), vistos, total);
       }
     }
     if (meta[0]) {
-      TxtLinha lm = txt_linha(TXT_DET_META, meta, 200, 202, 208, 255);
-      txt_desenhar_alpha(lm, x, yMeta + (hMeta - lm.h) * 0.5f, a);
-    } }
-  // --- barra de progresso --------------------------------------------------------
-  { GfxRect tr = { x, yBarra, 500.0f, hBarra };
+      TxtLinha lm = txt_linha(TXT_DET_SIN, meta, 210, 212, 218, 255);
+      txt_desenhar_alpha(lm, x, yMeta, a);
+      yMeta += lm.h;
+    } else yMeta += 30.0f; }
+  float yBarra = yMeta + 14.0f;
+  { GfxRect tr = { x, yBarra, 560.0f, 8.0f };
     float ar, ag, ab;
-    gfx_cor(tr, 0.5f, 1, 1, 1, 0.12f * a);
+    gfx_cor(tr, 0.5f, 1, 1, 1, 0.14f * a);
     if (sabe && total > 0 && vistos > 0) {
       ajustes_acento(&ar, &ag, &ab);
-      tr.w = 500.0f * (float)vistos / (float)total;
-      if (tr.w < hBarra) tr.w = hBarra;
+      tr.w = 560.0f * (float)vistos / (float)total;
+      if (tr.w < 8.0f) tr.w = 8.0f;
       gfx_cor(tr, 0.5f, ar, ag, ab, a);
     } }
-  // --- sinopse ---------------------------------------------------------------------
-  if (sin[0]) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, x, ySin,
-                          wSin, NV_DETW2_LD_SIN, a * .88f, linhas));
-  // --- dicas do controle: [<][>] Temporadas   [v] Episodios -------------------------
-  { float bx = x;
-    const char *ic[2][2] = { { "pl_chevron-left", "pl_chevron-right" }, { "aj_arrow-down", NULL } };
-    const char *acoes[2] = { i18n("Temporadas"), i18n("Episódios") };
-    for (int k = 0; k < 2; k++) {
-      int nI = ic[k][1] ? 2 : 1;
-      GfxRect kb = { bx, yBtn + (hBtn - 34.0f) * 0.5f, 22.0f + 22.0f * (float)nI + 6.0f * (float)(nI - 1), 34.0f };
-      TxtLinha la = txt_linha(TXT_DET_META, acoes[k], 200, 202, 208, 255);
-      gfx_anel(kb, 8.0f / 34.0f, 1.5f, .62f, .64f, .69f, .85f * a);
-      for (int q = 0; q < nI; q++)
-        gfx_icone((GfxRect){ kb.x + 11.0f + q * 28.0f, kb.y + 6.0f, 22.0f, 22.0f }, ic[k][q], .88f, .89f, .91f, a);
-      txt_desenhar_alpha(la, kb.x + kb.w + 12.0f, yBtn + (hBtn - la.h) * 0.5f, a);
-      bx = kb.x + kb.w + 12.0f + la.w + 40.0f;
+  if (sin[0]) {
+    float ySin = yBarra + 8.0f + 22.0f;
+    int linhas = (int)((postTop - 24.0f - ySin) / NV_DETW2_LD_SIN);
+    if (linhas > 3) linhas = 3;
+    if (linhas >= 1)
+      SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, x, ySin,
+                  wTxt, NV_DETW2_LD_SIN, a * .88f, linhas));
+  }
+
+  // --- CARTAZES: so as temporadas, rolando para os lados, bordas esmaecidas ----
+  { const float x0 = x, x1 = big.x - 48.0f, passo = A31_PW + A31_GAP, fade = 120.0f;
+    int alvoC = (foco.fileira == SEC_TEMPORADAS && !tempLinha) ? posTemp(foco.coluna) : temporada;
+    float largT = nt * passo - A31_GAP, vis = x1 - x0, alvoS;
+    static float rolA31; static int rolIdx = -1;
+    if (alvoC < 0) alvoC = 0;
+    alvoS = (float)alvoC * passo + A31_PW * 0.5f - vis * 0.5f;
+    if (alvoS > largT - vis) alvoS = largT - vis;
+    if (alvoS < 0.0f) alvoS = 0.0f;
+    if (rolIdx != idx || tempExp < 0.05f || anim_politica_reduzida) { rolA31 = alvoS; rolIdx = idx; }
+    else rolA31 += (alvoS - rolA31) * 0.22f;
+    // Dono (13/12): o cartaz da ponta direita aparecia POR TRAS do poster
+    // grande. A fileira agora e RECORTADA antes dele (a ponta some esmaecida).
+    gfx_recorte(0.0f, 0.0f, x1 + 6.0f, (float)NV_TELA_H);
+    for (int c = 0; c < nt; c++) {
+      float px = x0 + c * passo - rolA31, ae = 1.0f;
+      if (px + A31_PW < x0 - 4.0f || px > x1 + 4.0f) continue;
+      if (rolA31 > 0.5f && px < x0 + fade) ae = fminf(ae, (px + A31_PW - x0) / (A31_PW + fade));
+      if (px + A31_PW > x1 - fade && largT - rolA31 > vis + 0.5f) ae = fminf(ae, (x1 - px) / (A31_PW + fade));
+      if (ae <= 0.02f) continue;
+      int focado = foco.fileira == SEC_TEMPORADAS && !tempLinha && posTemp(foco.coluna) == c;
+      int escolhida = c == temporada;
+      float esc = focado ? 1.05f : 1.0f, ca = a * ae * (focado || escolhida ? 1.0f : 0.80f);
+      GfxRect pr = { px - A31_PW * (esc - 1.0f) * 0.5f, postTop - A31_PH * (esc - 1.0f) * 0.5f,
+                     A31_PW * esc, A31_PH * esc };
+      float raio = 14.0f / pr.h;
+      char rc[48], uc[128];
+      int tem = capaTemporada(c, uc, sizeof uc);
+      if (focado || escolhida)
+        gfx_cor((GfxRect){ pr.x - 5.0f, pr.y - 5.0f, pr.w + 10.0f, pr.h + 10.0f }, 19.0f / (pr.h + 10.0f),
+                1, 1, 1, (focado ? 1.0f : 0.45f) * a * ae);
+      rotuloTemporada(c, rc, sizeof rc);
+      { GLuint tx = tem ? tex_obter_larg(uc, pr.w) : 0;
+        if (tx) {
+          gfx_tex_aspect_atual = tex_aspecto(uc);
+          gfx_rect(pr, tx, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, ca);
+          gfx_tex_aspect_atual = 0.0f;
+        } else {
+          gfx_esqueleto(pr, raio, 0.16f, 0.17f, 0.19f, ca);
+          if (!tem) { TxtLinha ln = txt_linha_corta(TXT_CALLOUT, rc, 220, 222, 228, 255, pr.w - 16.0f);
+                      txt_desenhar_alpha(ln, pr.x + (pr.w - ln.w) * 0.5f, pr.y + (pr.h - ln.h) * 0.5f, ca); }
+        } }
+      { int cor = (focado || escolhida) ? 255 : 200;
+        TxtLinha l = txt_linha_corta(TXT_CALLOUT, rc, cor, cor, cor, 255, A31_PW);
+        float yr = postTop + A31_PH + 12.0f;
+        if (focado || escolhida) txt_peso(l, px, yr, a * ae, 0.5f);
+        else txt_desenhar_alpha(l, px, yr, a * ae);
+        { int v = 0, t = 0; float ar, ag, ab;
+          tempProgresso(c, &v, &t);
+          GfxRect bt = { px, yr + l.h + 10.0f, A31_PW, 4.0f };
+          gfx_cor(bt, 0.5f, 1, 1, 1, 0.16f * a * ae);
+          if (t > 0 && v > 0) {
+            ajustes_acento(&ar, &ag, &ab);
+            bt.w = A31_PW * (float)v / (float)t;
+            if (bt.w < 4.0f) bt.w = 4.0f;
+            gfx_cor(bt, 0.5f, ar, ag, ab, a * ae);
+          } } }
+    }
+    gfx_sem_recorte(); }
+
+  // --- BOTOES: faixas da temporada longa ou grupos de temporadas ----------------
+  { int nc = tempChipsN(), ativo = tempChipAtivo();
+    float bx = x, by = postTop + A31_CHIP_DY;
+    for (int c = 0; c < nc; c++) {
+      char lb[40];
+      tempChipRotulo(c, lb, sizeof lb);
+      int foc = foco.fileira == SEC_TEMPORADAS && tempLinha && chipCol == c;
+      TxtLinha l = txt_linha(TXT_CALLOUT, lb, foc ? 20 : 255, foc ? 21 : 255, foc ? 24 : 255, 255);
+      float w = l.w + 48.0f, esc = foc ? 1.06f : 1.0f;
+      GfxRect cr = { bx - w * (esc - 1.0f) * 0.5f, by - A31_CHIP_H * (esc - 1.0f) * 0.5f, w * esc, A31_CHIP_H * esc };
+      if (foc) gfx_cor(cr, 0.5f, 1, 1, 1, a);
+      else {
+        gfx_cor(cr, 0.5f, 0.16f, 0.17f, 0.21f, a);
+        if (c == ativo) gfx_anel(cr, 0.5f, 2.0f, 1, 1, 1, 0.85f * a);
+      }
+      txt_peso(l, cr.x + (cr.w - l.w) * 0.5f, cr.y + (cr.h - l.h) * 0.5f, a, c == ativo || foc ? 0.6f : 0.0f);
+      bx += w + 14.0f;
     } }
 }
 
@@ -8359,11 +8587,11 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
         if (ehShuffle(c)) { desenhaShuffle(b, f, a); break; }
         if (foco.fileira == r && c == foco.coluna) { menuOrigem = b; menuOrigemCol = posTemp(c); menuOrigemF = f; menuOrigemA = a; }
         if (tempExp <= 0.001f) { desenhaTemporada(b, posTemp(c), f, a); break; }
-        // Opcao A: a pilula some enquanto o cartaz cresce a partir da miniatura.
+        // A31: a pilula some; os cartazes, os botoes e o poster grande sao
+        // desenhados pelo painel da temporada (desenhaPainelTemporada).
         { float k = tempExp, ap = (1.0f - k) * (1.0f - k);
           if (ap > 0.01f) desenhaTemporada((GfxRect){ x, y, larguraTemporadaPilula(posTemp(c)), NV_DETP_TEMP_H },
-                                           posTemp(c), f * (1.0f - k), a * ap);
-          desenhaTemporadaCartaz((GfxRect){ x, y, w, NV_DETP_TEMP_H + TEMP_EXP_EXTRA * k }, posTemp(c), f, a, k); }
+                                           posTemp(c), f * (1.0f - k), a * ap); }
         break;
       }
       case SEC_EPISODIOS: {

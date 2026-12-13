@@ -7716,7 +7716,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   // a meta do catalogo com pontos entre os campos.
   { float yBase = yBarra - 36.0f;
     const char *marca = (!canalSessao && c) ? artehero_logo_sessao(c) : NULL;
-    GLuint logo = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
+    GLuint logo = marca ? tex_obter_larg_qualquer(marca, 1000) : 0;
     if (!canalSessao && linhaEp[0]) {
       const char *sep = strstr(linhaEp, " \xc2\xb7 ");
       char cod[64];
@@ -7747,6 +7747,10 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
           gfx_cor((GfxRect){ x + 10.0f, yBase + h * 0.5f - 2.0f, 4.0f, 4.0f }, 0.5f, 0.953f, 0.949f, 0.937f, 0.40f * ac);
           x += 24.0f;
         }
+        // KALIDORA (Lista 5, A33): duracao no MESMO formato da pagina do
+        // titulo ("119 min" -> "1h 59min"), so no campo que e duracao.
+        char durF[32];
+        if (q[0] >= '0' && q[0] <= '9' && strstr(q, "min")) { desc_duracao_txt(q, durF, sizeof durF); if (durF[0]) q = durF; }
         { TxtLinha l = txt_linha(TXT_CAPTION2, q, 243, 242, 239, 168);
           if (x + l.w > cx + cw * 0.6f) break;
           txt_desenhar_alpha(l, x, yBase, ac); x += l.w; }
@@ -7765,7 +7769,10 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       // KALIDORA (06/12): por area + "Tamanho dos logos"; sobe a partir da
       // linha do episodio e nunca passa do teto (o alto da tela fica livre).
       // KALIDORA (08/12, A7): a MESMA caixa da tela pausada (pausao.c, 420x120).
-      logo_caixa_item(c, LOGO_TELA_PLAYER, ar, 420.0f, 120.0f, &w, &h);
+      // KALIDORA (Lista 5, B16): a MESMA caixa-base da pagina do titulo
+      // (NV_DETW_LOGO_MAXW x NV_DETW_LOGO_H). Com 420x120 o mesmo 130% saia
+      // com metade do tamanho da pagina.
+      logo_caixa_item(c, LOGO_TELA_PLAYER, ar, NV_DETW_LOGO_MAXW, NV_DETW_LOGO_H, &w, &h);
       if (w > cw * 0.6f) { w = cw * 0.6f; h = ar > 0.0f ? w / ar : h; }
       if (teto > 40.0f && h > teto) { h = teto; w = ar > 0.0f ? h * ar : w; }
       gfx_rect((GfxRect){ cx, yBase - h, w, h }, logo,

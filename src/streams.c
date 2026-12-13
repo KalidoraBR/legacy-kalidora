@@ -4531,7 +4531,10 @@ static float folhaIlhaH(void) { return NV_TELA_H - FOLHA_ILHA_Y - FOLHA_ILHA_CAB
 static void folhaGeometria(void) {
   if (folhaRelogio) {
     // Island body (ilha_corpo): its top strip is the clock, the list starts below.
-    folhaOY = NV_ILHA_Y + NV_ILHA_H + FOLHA_ILHA_PAD - 74.0f;
+    // KALIDORA (13/12, dono: "ficou estranho a opcao de cima"): sobrava uma
+    // faixa vazia entre a hora e o titulo. A linha do kicker/ajuda agora fica
+    // NA ALTURA DA HORA, a esquerda dela; titulo e botoes sobem junto.
+    folhaOY = NV_ILHA_Y + (NV_ILHA_H - 18.0f) * 0.5f + 16.0f - 74.0f;
     folhaBase = NV_TELA_H - FOLHA_ILHA_BASE - 16.0f;
   } else if (folhaIlha()) {
     folhaOY = FOLHA_ILHA_Y + FOLHA_ILHA_CAB + FOLHA_ILHA_PAD - 74.0f;
@@ -5866,7 +5869,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         ? "Mostrando só containers MP4 (útil para achar Dolby Vision em MP4). OK tira o filtro."
         : "Filtra a lista para fontes em MP4. OK liga o filtro.";
   }
-  if (ajuda) txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,ajuda,160,160,158,255,rw-FOLHA_TXT),tx,oy+70,anim);
+  // Com a hora na mesma linha, a ajuda para antes dela.
+  if (ajuda) txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,ajuda,160,160,158,255,rw-FOLHA_TXT-(folhaRelogio?190.0f:0.0f)),tx,oy+70,anim);
   else { float cw = 0, ch = 0;
     if (contexto[0]) {
       // Kicker do Glass UI: 15/700 em caixa alta espacada, cinza 45%.
@@ -6207,7 +6211,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     // no acento no fim:
     // na LG e o container que vale escolher (ver pontos()).
     logos=logosDa(s,tira);
-    { float t=sel?.78f:.52f, lw=0, mpW=0;
+    { float t=sel?.78f:.52f, lw=0, mpW=0; int idiomaJa=0;
       // ROTULO DE QUALIDADE no inicio da fileira (#202): "4K · HDR10". A
       // resolucao no branco da linha, a faixa no champanhe do HDR ou no cinza
       // do SDR (as cores do cabecalho do grupo), e o resto da fileira anda
@@ -6250,10 +6254,21 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         snprintf(d,sizeof d,"%s",s->descricao);
         for(char *p=d;*p;p++)if((unsigned char)*p<32)*p=' ';
         int c=sel?180:130;
-        txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,c,c,c,255,txtW0),tx0,cy+(FOLHA_SELO_H-26)*.5f,anim); }
+        // KALIDORA (13/12, dono: "tela de fontes bugado"): sem logos, o IDIOMA
+        // ("Áudio duplo", "Legendado") era desenhado POR CIMA desta descricao,
+        // os dois no mesmo x. Agora o idioma vem primeiro e a descricao
+        // continua depois dele, cortada no que sobra.
+        { const char *id0=idiomaDa(s); float dx=0;
+          if(id0){ int ci=sel?230:190;
+            TxtLinha li=txt_linha(TXT_HERO_META,id0,ci,ci,ci,255);
+            txt_desenhar_alpha(li,tx0,cy+(FOLHA_SELO_H-li.h)*.5f,anim);
+            dx=li.w+18; idiomaJa=1; }
+          if(txtW0-dx>40)
+            txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,d,c,c,c,255,txtW0-dx),tx0+dx,cy+(FOLHA_SELO_H-26)*.5f,anim);
+          lw=txtW0; } }
       if(ehMp4){ txt_desenhar_alpha(mp,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-mp.h)*.5f,anim); lw+=(lw>0?18:0)+mp.w; }
       // O IDIOMA, em texto no fim da fileira (nao ha logo para ele).
-      { const char *id=idiomaDa(s);
+      { const char *id=idiomaJa?NULL:idiomaDa(s);
         if(id){ int c=sel?230:190;
           TxtLinha li=txt_linha(TXT_HERO_META,id,c,c,c,255);
           if(lw+18+li.w<=txtW0){ txt_desenhar_alpha(li,tx0+(lw>0?lw+18:0),cy+(FOLHA_SELO_H-li.h)*.5f,anim); lw+=(lw>0?18:0)+li.w; } } }

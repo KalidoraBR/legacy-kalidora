@@ -25,6 +25,7 @@
 #include "escala.h"
 #include "logocaixa.h"
 #include "ponteiro.h"
+#include "descoberta.h"
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
@@ -205,7 +206,11 @@ static float metaPontos(const char *meta, float x, float y, float maxW, float a)
     f = strstr(q, " \xc2\xb7 ");
     if (f) *f = 0;
     if (!*q) { q = f ? f + 4 : NULL; continue; }   // campo vazio: sem ponto solto
-    l = txt_linha(TXT_CAPTION2, q, 243, 242, 239, 168);
+    // KALIDORA (Lista 5, A33): "119 min" -> "1h 59min", como na pagina.
+    { char durF[32];
+      if (q[0] >= '0' && q[0] <= '9' && strstr(q, "min")) { desc_duracao_txt(q, durF, sizeof durF);
+        l = txt_linha(TXT_CAPTION2, durF[0] ? durF : q, 243, 242, 239, 168); }
+      else l = txt_linha(TXT_CAPTION2, q, 243, 242, 239, 168); }
     if (!prim) {
       gfx_cor((GfxRect){ x + 10.0f, y + l.h * 0.5f - 2.0f, 4.0f, 4.0f }, 0.5f, 0.953f, 0.949f, 0.937f, 0.40f * a);
       x += 24.0f;
@@ -263,10 +268,10 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
 
   // --- FICHA: medida antes, ancorada na base -----------------------------------
   marca = artehero_logo_sessao(c);
-  logo = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
+  logo = marca ? tex_obter_larg_qualquer(marca, 1000) : 0;
   if (logo) {
     float ar = tex_aspecto(marca);
-    logo_caixa_item(c, LOGO_TELA_PLAYER, ar, 420.0f, 120.0f, &lw, &lh);   // KALIDORA: por area + ajuste
+    logo_caixa_item(c, LOGO_TELA_PLAYER, ar, NV_DETW_LOGO_MAXW, NV_DETW_LOGO_H, &lw, &lh);   // KALIDORA (B16): mesma caixa da pagina
     if (lw > PAUSAO_LARG) { lw = PAUSAO_LARG; lh = ar > 0.0f ? lw / ar : lh; }
   } else lh = (float)txt_linha_corta(TXT_TITULO2, c->titulo, 255, 255, 255, 255, PAUSAO_LARG).h;
   alt = 18.0f + 18.0f + lh;                         // kicker + vao + logo

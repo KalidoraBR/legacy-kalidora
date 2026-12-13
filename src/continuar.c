@@ -277,6 +277,12 @@ static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
   k = n > 0 ? cwMapaGuardar(id, idx, n) : cwMapaAchar(id);
   if (k < 0) { cwRestamPedir(idx, id); return -1; }
   if (n <= 0 && time(NULL) - cwMapa[k].quando >= CW_MAPA_RENOVA) cwRestamPedir(idx, id);
+  // KALIDORA (Lista 5, B15: King-Ohger 26 em vez de 22): o TMDB lista uma
+  // "temporada 2" com 4 episodios SEM DATA, que nunca foram ao ar. Quando a
+  // serie tem datas, episodio sem data nao conta como lancado. Lista toda sem
+  // data (add-on que nao manda datas) continua contando tudo, como antes.
+  int temDatas = 0;
+  for (i = 0; i < cwMapa[k].n; i++) if (cwMapa[k].min[i] != INT_MIN) { temDatas = 1; break; }
   // NUMERACAO CORRIDA (13/12, Bleach "T1E336" do Trakt contra a lista do
   // add-on em 16 temporadas): o episodio do card nao existe na lista e passa do
   // fim da temporada dele. Ai conta pela POSICAO: o N-esimo episodio da serie
@@ -295,6 +301,7 @@ static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
         pos++;
         if (pos == ci->episodio) { *lanc = d; if (seguir) total++; continue; }
         if (d != PROX_SEM_DATA && d > agora) continue;
+        if (d == PROX_SEM_DATA && temDatas) continue;
         if (pos > ci->episodio) total++;
       }
       goto contado;
@@ -308,6 +315,7 @@ static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
       continue;
     }
     if (d != PROX_SEM_DATA && d > agora) continue;   // ainda nao foi ao ar
+    if (d == PROX_SEM_DATA && temDatas) continue;     // sem data numa serie com datas: nao lancado
     if (t > ci->temporada || (t == ci->temporada && e > ci->episodio)) total++;
   }
 contado:

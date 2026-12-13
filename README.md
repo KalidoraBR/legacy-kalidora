@@ -32,6 +32,10 @@ no dia a dia.
 
 ## Novidades
 
+### 2.4.1: Tela de temporadas nova e correções da lista 5
+
+Pôster grande da temporada, fileira com progresso de cada temporada, botões de faixas e de grupos, episódios inteiros na tela. Correções nos episódios restantes, no logo e na duração do player e na tela de fontes.
+
 ### 2.4.0: Temporadas longas, segurar-OK novo e tela de carregamento
 
 - Temporadas longas (ex.: Bleach) completas, em abas de 100 episódios.

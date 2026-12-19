@@ -12,13 +12,22 @@
 
 #define MT_ARQ "minutagem.txt"
 #define MT_URL_MAX 600
+#define MT_FIXAS_MAX 600
 
 // --- o episodio e as marcas (so a thread do app mexe) -----------------------
 static char epImdb[64], epSerie[160];
 static long epTmdb;
 static int epTT, epTE, epT = -1, epE = -1;
 static double marca[MT_N] = { -1, -1, -1, -1, -1, -1 };
+static int calc[MT_N];          // 1 = saiu da minutagem fixa, nao do OK
+static int nao[MT_TRECHOS];     // "nao possui"
 static int enviadoOk;   // as marcas atuais ja chegaram ao banco
+
+// O episodio que saiu (para "copiar do anterior").
+static char antImdb[64];
+static int antT = -1, antE = -1, antTem;
+static double antMarca[MT_N];
+static int antNao[MT_TRECHOS];
 
 // --- o link (arquivo por aparelho) ------------------------------------------
 static char url[MT_URL_MAX];
@@ -29,17 +38,41 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static int fioVivo, resultado, resultadoGeracao;
 static unsigned geracao;   // muda a cada troca de episodio ou de marca
 
+// --- minutagem fixa por serie (fio de fundo enche, a thread do app le) -------
+typedef struct { char tmdb[24], imdb[24]; double fixa[MT_TRECHOS]; } MtFixa;
+static MtFixa fixas[MT_FIXAS_MAX];
+static int nFixas;
+static int fixasEstado;   // 0 = nao pedida, 1 = buscando, 2 = chegou, 3 = falhou
+static int fixasNovas;    // chegaram depois de marcar: completar o que ja existe
+
+static void mudou(void) { enviadoOk = 0; geracao++; }
+static void completar(int campo);
+
 static void zerarMarcas(void) {
   int i;
-  for (i = 0; i < MT_N; i++) marca[i] = -1.0;
-  enviadoOk = 0;
-  geracao++;
+  for (i = 0; i < MT_N; i++) { marca[i] = -1.0; calc[i] = 0; }
+  for (i = 0; i < MT_TRECHOS; i++) nao[i] = 0;
+  mudou();
+}
+
+int minutagem_qtd(void) {
+  int i, n = 0;
+  for (i = 0; i < MT_N; i++) if (marca[i] >= 0.0) n++;
+  for (i = 0; i < MT_TRECHOS; i++) if (nao[i]) n++;
+  return n;
 }
 
 void minutagem_episodio(const char *imdb, long tmdb, int tt, int te, int t, int e,
                         const char *serie) {
   if (!imdb) imdb = "";
   if (strcmp(epImdb, imdb) || t != epT || e != epE) {
+    // O que foi marcado no episodio que sai fica para o "copiar do anterior".
+    if (epImdb[0] && minutagem_qtd() > 0) {
+      snprintf(antImdb, sizeof antImdb, "%s", epImdb);
+      antT = epT; antE = epE; antTem = 1;
+      memcpy(antMarca, marca, sizeof marca);
+      memcpy(antNao, nao, sizeof nao);
+    }
     snprintf(epImdb, sizeof epImdb, "%s", imdb);
     epT = t; epE = e;
     epTmdb = 0; epTT = epTE = 0;
@@ -50,6 +83,11 @@ void minutagem_episodio(const char *imdb, long tmdb, int tt, int te, int t, int 
   // completam, nunca apagam o que ja se sabia.
   if (tmdb > 0) { epTmdb = tmdb; if (tt >= 0 && te > 0) { epTT = tt; epTE = te; } }
   if (serie && *serie) snprintf(epSerie, sizeof epSerie, "%s", serie);
+  { int novas, i;
+    pthread_mutex_lock(&trava);
+    novas = fixasNovas; fixasNovas = 0;
+    pthread_mutex_unlock(&trava);
+    if (novas) for (i = 0; i < MT_N; i++) completar(i); }
 }
 
 double minutagem_valor(int campo) {
@@ -57,30 +95,248 @@ double minutagem_valor(int campo) {
   return marca[campo];
 }
 
+int minutagem_calculado(int campo) {
+  return campo >= 0 && campo < MT_N && marca[campo] >= 0.0 && calc[campo];
+}
+
+// Com a fixa da serie, completa o outro lado do trecho de `campo` (se vazio
+// ou ja calculado).
+static void completar(int campo) {
+  int outro = campo ^ 1;
+  double f = minutagem_fixa(campo / 2), v;
+  if (f <= 0.0 || marca[campo] < 0.0 || calc[campo]) return;
+  if (marca[outro] >= 0.0 && !calc[outro]) return;
+  v = (campo & 1) ? marca[campo] - f : marca[campo] + f;
+  if (v < 0.0) return;
+  marca[outro] = v;
+  calc[outro] = 1;
+}
+
 void minutagem_marcar(int campo, double seg) {
   if (campo < 0 || campo >= MT_N || !isfinite(seg)) return;
   if (seg < 0.0) seg = 0.0;
   marca[campo] = floor(seg + 0.5);   // o banco guarda MM:SS: segundo inteiro
-  enviadoOk = 0;
-  geracao++;
+  calc[campo] = 0;
+  nao[campo / 2] = 0;
+  completar(campo);
+  mudou();
+}
+
+void minutagem_ajustar(int campo, double delta) {
+  double v;
+  if (campo < 0 || campo >= MT_N || marca[campo] < 0.0 || !isfinite(delta)) return;
+  v = floor(marca[campo] + delta + 0.5);
+  if (v < 0.0) v = 0.0;
+  if (v == marca[campo]) return;
+  marca[campo] = v;
+  calc[campo] = 0;
+  completar(campo);   // o fim calculado acompanha
+  mudou();
 }
 
 void minutagem_apagar(int campo) {
   if (campo < 0 || campo >= MT_N || marca[campo] < 0.0) return;
   marca[campo] = -1.0;
-  enviadoOk = 0;
-  geracao++;
+  calc[campo] = 0;
+  // O outro lado que so existia por causa deste vai junto.
+  if (calc[campo ^ 1]) { marca[campo ^ 1] = -1.0; calc[campo ^ 1] = 0; }
+  mudou();
 }
 
 void minutagem_limpar(void) { zerarMarcas(); }
 
-int minutagem_qtd(void) {
-  int i, n = 0;
-  for (i = 0; i < MT_N; i++) if (marca[i] >= 0.0) n++;
-  return n;
+int minutagem_nao_possui(int trecho) {
+  return trecho >= 0 && trecho < MT_TRECHOS && nao[trecho];
+}
+
+void minutagem_definir_nao_possui(int trecho, int sim) {
+  if (trecho < 0 || trecho >= MT_TRECHOS || nao[trecho] == !!sim) return;
+  nao[trecho] = !!sim;
+  if (sim) {
+    marca[trecho * 2] = marca[trecho * 2 + 1] = -1.0;
+    calc[trecho * 2] = calc[trecho * 2 + 1] = 0;
+  }
+  mudou();
+}
+
+int minutagem_invertido(int trecho) {
+  double i, f;
+  if (trecho < 0 || trecho >= MT_TRECHOS) return 0;
+  i = marca[trecho * 2]; f = marca[trecho * 2 + 1];
+  return i >= 0.0 && f >= 0.0 && f < i;
 }
 
 int minutagem_enviado(void) { return enviadoOk; }
+
+int minutagem_tem_anterior(int *t, int *e) {
+  if (!antTem || !epImdb[0] || strcmp(antImdb, epImdb) || (antT == epT && antE == epE)) return 0;
+  if (t) *t = antT;
+  if (e) *e = antE;
+  return 1;
+}
+
+void minutagem_copiar_anterior(void) {
+  int i;
+  if (!minutagem_tem_anterior(NULL, NULL)) return;
+  for (i = 0; i < MT_N; i++) { marca[i] = antMarca[i]; calc[i] = 0; }
+  for (i = 0; i < MT_TRECHOS; i++) nao[i] = antNao[i];
+  mudou();
+}
+
+// --- minutagem fixa ----------------------------------------------------------
+double minutagem_texto_seg(const char *s) {
+  int p[3], n = 0;
+  if (!s) return -1.0;
+  while (*s == ' ' || *s == '\'') s++;
+  while (n < 3) {
+    int v = 0, dig = 0;
+    while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; dig++; if (v > 100000) return -1.0; }
+    if (!dig) return -1.0;
+    p[n++] = v;
+    if (*s != ':') break;
+    s++;
+  }
+  while (*s == ' ') s++;
+  if (*s || n < 2) return -1.0;
+  if (n == 2) return p[1] < 60 ? p[0] * 60.0 + p[1] : -1.0;
+  // A planilha as vezes devolve "01:30:00" (MM:SS:00, ver normalizeTimingText).
+  if (p[2] == 0) return p[1] < 60 ? p[0] * 60.0 + p[1] : -1.0;
+  return p[1] < 60 && p[2] < 60 ? p[0] * 3600.0 + p[1] * 60.0 + p[2] : -1.0;
+}
+
+// Pula uma string JSON comecando em `s` (aspas). Devolve o fim (depois das aspas).
+static const char *pularString(const char *s) {
+  s++;
+  while (*s && *s != '"') { if (*s == '\\' && s[1]) s++; s++; }
+  return *s ? s + 1 : s;
+}
+
+// O objeto {...} em `s`: devolve o fim (depois do '}'), ou NULL.
+static const char *fimObjeto(const char *s) {
+  int prof = 0;
+  for (; *s; s++) {
+    if (*s == '"') { s = pularString(s) - 1; continue; }
+    if (*s == '{') prof++;
+    else if (*s == '}' && --prof == 0) return s + 1;
+  }
+  return NULL;
+}
+
+// O valor de "chave" dentro de [ini, fim): texto (sem aspas) ou numero.
+static int campoTexto(const char *ini, const char *fim, const char *chave, char *dst, size_t n) {
+  char pad[40];
+  size_t lp, k = 0;
+  const char *s;
+  snprintf(pad, sizeof pad, "\"%s\"", chave);
+  lp = strlen(pad);
+  dst[0] = 0;
+  for (s = ini; s + lp <= fim; s++) {
+    if (*s == '"' && !strncmp(s, pad, lp)) {
+      s += lp;
+      while (s < fim && (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t')) s++;
+      if (s >= fim || *s != ':') continue;
+      s++;
+      while (s < fim && (*s == ' ' || *s == '\n' || *s == '\r' || *s == '\t')) s++;
+      if (s < fim && *s == '"') {
+        s++;
+        while (s < fim && *s != '"' && k + 1 < n) { if (*s == '\\' && s + 1 < fim) s++; dst[k++] = *s++; }
+      } else {
+        while (s < fim && *s != ',' && *s != '}' && *s != ' ' && k + 1 < n) dst[k++] = *s++;
+      }
+      dst[k] = 0;
+      return 1;
+    } else if (*s == '"') s = pularString(s) - 1;
+  }
+  return 0;
+}
+
+// Os objetos da lista "chave": [ {...}, ... ]; chama fn em cada um.
+static void cadaObjeto(const char *json, const char *chave,
+                       void (*fn)(const char *ini, const char *fim)) {
+  char pad[40];
+  const char *s;
+  snprintf(pad, sizeof pad, "\"%s\"", chave);
+  s = strstr(json, pad);
+  if (!s) return;
+  s = strchr(s + strlen(pad), '[');
+  if (!s) return;
+  s++;
+  for (;;) {
+    const char *f;
+    while (*s == ' ' || *s == ',' || *s == '\n' || *s == '\r' || *s == '\t') s++;
+    if (*s != '{') return;
+    f = fimObjeto(s);
+    if (!f) return;
+    fn(s, f);
+    s = f;
+  }
+}
+
+static MtFixa *fixaDe(const char *tmdb) {
+  int i;
+  for (i = 0; i < nFixas; i++) if (!strcmp(fixas[i].tmdb, tmdb)) return &fixas[i];
+  return NULL;
+}
+
+static void lerFixa(const char *ini, const char *fim) {
+  char tmdb[24], v[40];
+  static const char *const nomes[MT_TRECHOS] = { "opening", "recap", "ending" };
+  MtFixa *f;
+  int i, alguma = 0;
+  double d[MT_TRECHOS];
+  if (!campoTexto(ini, fim, "tmdbId", tmdb, sizeof tmdb) || !tmdb[0]) return;
+  for (i = 0; i < MT_TRECHOS; i++) {
+    d[i] = campoTexto(ini, fim, nomes[i], v, sizeof v) ? minutagem_texto_seg(v) : -1.0;
+    if (d[i] > 0.0) alguma = 1;
+  }
+  if (!alguma) return;
+  f = fixaDe(tmdb);
+  if (!f) {
+    if (nFixas >= MT_FIXAS_MAX) return;
+    f = &fixas[nFixas++];
+    memset(f, 0, sizeof *f);
+    snprintf(f->tmdb, sizeof f->tmdb, "%s", tmdb);
+  }
+  for (i = 0; i < MT_TRECHOS; i++) f->fixa[i] = d[i];
+}
+
+static void lerSerie(const char *ini, const char *fim) {
+  char tmdb[24], imdb[24];
+  MtFixa *f;
+  if (!campoTexto(ini, fim, "tmdbId", tmdb, sizeof tmdb) ||
+      !campoTexto(ini, fim, "imdbId", imdb, sizeof imdb)) return;
+  f = fixaDe(tmdb);
+  if (f) snprintf(f->imdb, sizeof f->imdb, "%s", imdb);
+}
+
+int minutagem_fixas_ler(const char *json) {
+  if (!json || !strstr(json, "\"success\":true")) return -1;
+  pthread_mutex_lock(&trava);
+  nFixas = 0;
+  cadaObjeto(json, "fixedTimings", lerFixa);
+  cadaObjeto(json, "series", lerSerie);   // para achar tambem pelo imdb
+  fixasEstado = 2;
+  fixasNovas = 1;
+  pthread_mutex_unlock(&trava);
+  return nFixas;
+}
+
+double minutagem_fixa(int trecho) {
+  char tmdb[24];
+  double r = -1.0;
+  int i;
+  if (trecho < 0 || trecho >= MT_TRECHOS) return -1.0;
+  snprintf(tmdb, sizeof tmdb, "%ld", epTmdb);
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < nFixas; i++)
+    if ((epTmdb > 0 && !strcmp(fixas[i].tmdb, tmdb)) ||
+        (epImdb[0] && fixas[i].imdb[0] && !strcmp(fixas[i].imdb, epImdb))) {
+      r = fixas[i].fixa[trecho];
+      break;
+    }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
 
 // --- link ---------------------------------------------------------------
 static void carregar(void) {
@@ -112,11 +368,61 @@ int minutagem_definir_url(const char *u) {
   nova[strcspn(nova, " \t\n\r")] = 0;
   snprintf(url, sizeof url, "%s", nova);
   urlLida = 1;
+  pthread_mutex_lock(&trava);
+  if (fixasEstado != 1) fixasEstado = 0;   // planilha nova: pede de novo
+  pthread_mutex_unlock(&trava);
 #ifndef MINUTAGEM_TESTE
   if (nova[0]) dados_gravar(MT_ARQ, nova);
   else dados_apagar(MT_ARQ);
 #endif
   return 1;
+}
+
+#ifndef MINUTAGEM_TESTE
+static void *fioFixas(void *u) {
+  char *end = (char *)u;
+  int st = 0, n = -1;
+  // A planilha inteira (o mesmo que o celular importa): pode demorar.
+  char *corpo = rede_baixar_st(end, 60, NULL, &st);
+  if (corpo && st >= 200 && st < 300) n = minutagem_fixas_ler(corpo);
+  if (n < 0) {
+    pthread_mutex_lock(&trava);
+    fixasEstado = 3;
+    pthread_mutex_unlock(&trava);
+  }
+  printf("[minutagem] minutagem fixa da planilha: HTTP %d, %d serie(s)\n", st, n);
+  fflush(stdout);
+  free(corpo);
+  free(end);
+  return NULL;
+}
+#endif
+
+void minutagem_fixas_buscar(void) {
+  const char *base = minutagem_url();
+  char *end;
+  if (!base[0]) return;
+  pthread_mutex_lock(&trava);
+  if (fixasEstado == 1 || fixasEstado == 2) { pthread_mutex_unlock(&trava); return; }
+  fixasEstado = 1;
+  pthread_mutex_unlock(&trava);
+  end = (char *)malloc(MT_URL_MAX + 40);
+  if (!end) { pthread_mutex_lock(&trava); fixasEstado = 3; pthread_mutex_unlock(&trava); return; }
+  snprintf(end, MT_URL_MAX + 40, "%s%saction=import_to_app", base, strchr(base, '?') ? "&" : "?");
+#ifdef MINUTAGEM_TESTE
+  free(end);
+#else
+  {
+    pthread_t fio;
+    if (pthread_create(&fio, NULL, fioFixas, end) == 0) pthread_detach(fio);
+    else {
+      free(end);
+      pthread_mutex_lock(&trava);
+      fixasEstado = 3;
+      pthread_mutex_unlock(&trava);
+    }
+  }
+#endif
 }
 
 // --- envio ----------------------------------------------------------------
@@ -141,6 +447,7 @@ static int codificar(char *dst, size_t n, const char *s) {
 }
 
 static const char *const NOMES[MT_N] = { "ai", "af", "ri", "rf", "ei", "ef" };
+static const char *const NOMES_NAO[MT_TRECHOS] = { "an", "rn", "en" };
 
 int minutagem_montar_url(char *dst, size_t n, const char *base, double durSeg) {
   char imdb[200], serie[500];
@@ -156,6 +463,8 @@ int minutagem_montar_url(char *dst, size_t n, const char *base, double durSeg) {
   }
   for (i = 0; i < MT_N && (size_t)k < n; i++)
     if (marca[i] >= 0.0) k += snprintf(dst + k, n - (size_t)k, "&%s=%.0f", NOMES[i], marca[i]);
+  for (i = 0; i < MT_TRECHOS && (size_t)k < n; i++)
+    if (nao[i]) k += snprintf(dst + k, n - (size_t)k, "&%s=1", NOMES_NAO[i]);
   if ((size_t)k < n && durSeg > 0.0 && isfinite(durSeg))
     k += snprintf(dst + k, n - (size_t)k, "&dur=%.0f", floor(durSeg));
   return (size_t)k < n;
@@ -194,9 +503,11 @@ static void *fioFn(void *u) {
 int minutagem_enviar(double durSeg) {
   char *u;
   MtPedido *p;
+  int i;
   const char *base = minutagem_url();
   if (!base[0]) return -1;
   if (!minutagem_qtd()) return -2;
+  for (i = 0; i < MT_TRECHOS; i++) if (minutagem_invertido(i)) return -3;
   pthread_mutex_lock(&trava);
   if (fioVivo) { pthread_mutex_unlock(&trava); return 0; }
   pthread_mutex_unlock(&trava);

@@ -3606,13 +3606,20 @@ static int capTecla(SDL_Keycode k) {
 // --- MENU "MARCAR MINUTAGEM" (KALIDORA, 19/12, dono) --------------------------
 // Com o episodio PAUSADO, o botao do cronometro (pl_timer, e nao o marcador
 // pl_bookmark, que ja e dos Capitulos) abre esta lista: OK num tempo marca
-// onde o video esta; Esquerda apaga a linha; "Enviar" manda tudo ao Banco de
-// Minutagens (minutagem.h), que confirma no celular. Voltar fecha.
-// So aparece em episodio de serie que o app ainda NAO sabe a abertura
-// (TheIntroDB, IntroDB, AniSkip ou capitulo do arquivo): onde o botao de
-// pular abertura ja funciona, nao ha o que marcar.
-enum { MTL_ENVIAR = MT_N, MTL_LIMPAR, MTL_N };
+// onde o video esta; Esquerda/Direita andam o tempo 1 s (a pausa passa do
+// ponto) e o video vai junto, para conferir o quadro; "nao possui" diz que o
+// episodio nao tem o trecho; "Enviar" manda tudo ao Banco de Minutagens
+// (minutagem.h), que confirma no celular. Voltar fecha.
+// Aparece SEMPRE em episodio de serie (2a rodada, 19/12): onde o app ja tem a
+// abertura (TheIntroDB, IntroDB, AniSkip), "Trazer as que o app ja tem" poe
+// os tempos de la para ele corrigir.
+// Com a minutagem fixa da serie na planilha, marcar o inicio ja da o fim
+// (escrito "fixa"), como no app do celular.
+enum { MTL_NAO = MT_N, MTL_APP = MT_N + MT_TRECHOS, MTL_ANT, MTL_ENVIAR, MTL_LIMPAR, MTL_TOTAL };
+#define MTL_ALT 34.0f
 static int mtAberto, mtFoco;
+static Uint32 mtBuscaEm;     // ajuste fino: o video vai ao tempo depois de soltar
+static double mtBuscaAlvo;
 static const char *mtRotulo(int i) {
   switch (i) {
     case MT_AB_INI: return "In\xc3\xad""cio da abertura";
@@ -3621,6 +3628,11 @@ static const char *mtRotulo(int i) {
     case MT_RE_FIM: return "Fim do recap";
     case MT_EN_INI: return "In\xc3\xad""cio do encerramento";
     case MT_EN_FIM: return "Fim do encerramento";
+    case MTL_NAO + MT_ABERTURA: return "N\xc3\xa3o possui abertura";
+    case MTL_NAO + MT_RECAP: return "N\xc3\xa3o possui recap";
+    case MTL_NAO + MT_ENCERRAMENTO: return "N\xc3\xa3o possui encerramento";
+    case MTL_APP: return "Trazer as que o app j\xc3\xa1 tem";
+    case MTL_ANT: return "Copiar do epis\xc3\xb3""dio anterior";
     case MTL_ENVIAR: return "Enviar ao banco de minutagem";
     default: return "Apagar marca\xc3\xa7\xc3\xb5""es";
   }
@@ -3635,58 +3647,112 @@ static void mtSincronizar(void) {
   if (tmdb <= 0) { tmdb = c->tmdb > 0 ? c->tmdb : 0; tt = te = 0; }
   minutagem_episodio(c->imdb, tmdb, tt, te, epT, epE, c->titulo);
 }
-// O app ja sabe onde a abertura deste episodio esta?
-static int mtAberturaConhecida(void) {
+// Os trechos que o app ja sabe deste episodio (abertura, recap, creditos).
+static int mtTrechosApp(double ini[MT_TRECHOS], double fim[MT_TRECHOS]) {
   IntroTrecho tr[8];
-  int n = intro_trechos(tr, 8), i;
-  for (i = 0; i < n; i++) if (tr[i].tipo == INTRO_ABERTURA) return 1;
-  return 0;
+  int n = intro_trechos(tr, 8), i, k = 0;
+  for (i = 0; i < MT_TRECHOS; i++) ini[i] = fim[i] = -1.0;
+  for (i = 0; i < n; i++) {
+    int t = tr[i].tipo == INTRO_ABERTURA ? MT_ABERTURA : tr[i].tipo == INTRO_RESUMO ? MT_RECAP
+          : tr[i].tipo == INTRO_CREDITOS ? MT_ENCERRAMENTO : -1;
+    if (t < 0 || ini[t] >= 0.0 || !(tr[i].fim > tr[i].inicio)) continue;
+    ini[t] = tr[i].inicio; fim[t] = tr[i].fim; k++;
+  }
+  return k;
 }
 static int mtDisponivel(void) {
   if (ehCanal() || epT < 0 || epE <= 0 || saindo || erroFonte) return 0;
   if (mtAberto) return 1;
   if (tocando || !pausaPessoa) return 0;
   mtSincronizar();
-  return minutagem_qtd() > 0 || !mtAberturaConhecida();
+  minutagem_fixas_buscar();   // a minutagem fixa ja vai chegando (uma vez)
+  return 1;
+}
+// As linhas do menu agora (as de copiar so quando ha o que copiar).
+static int mtLinhas(int out[MTL_TOTAL]) {
+  double i0[MT_TRECHOS], f0[MT_TRECHOS];
+  int n = 0, t;
+  for (t = 0; t < MT_TRECHOS; t++) {
+    out[n++] = t * 2; out[n++] = t * 2 + 1; out[n++] = MTL_NAO + t;
+  }
+  if (mtTrechosApp(i0, f0) > 0) out[n++] = MTL_APP;
+  if (minutagem_tem_anterior(NULL, NULL)) out[n++] = MTL_ANT;
+  out[n++] = MTL_ENVIAR;
+  out[n++] = MTL_LIMPAR;
+  return n;
+}
+static int mtPosFoco(const int *l, int n) {
+  int i;
+  for (i = 0; i < n; i++) if (l[i] == mtFoco) return i;
+  return 0;
 }
 static void corpoMarcar(GfxRect r, float a, void *u) {
-  float x = r.x + 20.0f, w = r.w - 40.0f, y = r.y + 14.0f;
-  int i;
+  static const float cor[3][3] = { { 0.31f, 0.61f, 1.0f }, { 1.0f, 0.75f, 0.20f }, { 0.72f, 0.48f, 1.0f } };
+  float x = r.x + 20.0f, w = r.w - 40.0f, y = r.y + 10.0f;
+  int l[MTL_TOTAL], n = mtLinhas(l), j;
   (void)u;
-  for (i = 0; i < MTL_N; i++) {
-    char t[48];
-    int foco = i == mtFoco;
-    if (i == MTL_ENVIAR) y += 10.0f;   // as duas acoes separadas dos tempos
-    if (foco) gfx_cor((GfxRect){ x - 8.0f, y - 4.0f, w + 16.0f, 40.0f }, 0.5f, 1, 1, 1, 0.16f * a);
+  for (j = 0; j < n; j++) {
+    char t[64];
+    int i = l[j], foco = i == mtFoco, apagado = 0, aviso = 0;
+    if (i == MTL_APP || (i == MTL_ANT && l[j - 1] != MTL_APP) || (i == MTL_ENVIAR && l[j - 1] < MTL_APP))
+      y += 8.0f;   // as acoes separadas dos tempos
+    if (foco) gfx_cor((GfxRect){ x - 8.0f, y - 3.0f, w + 16.0f, MTL_ALT }, 0.5f, 1, 1, 1, 0.16f * a);
     t[0] = 0;
     if (i < MT_N) {
       double v = minutagem_valor(i);
-      if (v >= 0.0) plrui_tempo(t, sizeof t, v);
-      else snprintf(t, sizeof t, "%s", "\xe2\x80\x94");   // travessao: nao marcado
+      apagado = minutagem_nao_possui(i / 2);
+      aviso = minutagem_invertido(i / 2);
+      if (v >= 0.0) {
+        plrui_tempo(t, sizeof t, v);
+        if (minutagem_calculado(i)) {
+          size_t k = strlen(t);
+          snprintf(t + k, sizeof t - k, "  %s", i18n("fixa"));
+        }
+      } else snprintf(t, sizeof t, "%s", "\xe2\x80\x94");   // travessao: nao marcado
+    } else if (i < MTL_APP) {
+      if (minutagem_nao_possui(i - MTL_NAO)) snprintf(t, sizeof t, "%s", i18n("Sim"));
+    } else if (i == MTL_ANT) {
+      int at = 0, ae = 0;
+      if (minutagem_tem_anterior(&at, &ae)) snprintf(t, sizeof t, "T%dE%d", at, ae);
     } else if (i == MTL_ENVIAR) {
       if (minutagem_enviando()) snprintf(t, sizeof t, "%s", i18n("Enviando\xe2\x80\xa6"));
       else if (minutagem_enviado()) snprintf(t, sizeof t, "%s", i18n("Enviado"));
     }
-    { TxtLinha lt = txt_linha(TXT_ILHA_TEXTO, t, 243, 242, 239, foco ? 235 : 150);
+    { int alfaT = apagado ? 90 : foco ? 235 : 150;
+      TxtLinha lt = aviso ? txt_linha(TXT_ILHA_TEXTO, t, 255, 190, 70, 255)
+                          : txt_linha(TXT_ILHA_TEXTO, t, 243, 242, 239, alfaT);
       TxtLinha ln = txt_linha_corta(foco ? TXT_ILHA_PERGUNTA : TXT_ILHA_TEXTO, i18n(mtRotulo(i)),
-                                    243, 242, 239, foco ? 255 : 200, w - lt.w - 24.0f);
+                                    243, 242, 239, apagado ? 110 : foco ? 255 : 200, w - lt.w - 46.0f);
+      float ty = y + (MTL_ALT - 6.0f - ln.h) * 0.5f;
       // A cor do tipo, a mesma da barra: abertura azul, recap ambar, encerramento roxo.
-      if (i < MT_N) {
-        static const float cor[3][3] = { { 0.31f, 0.61f, 1.0f }, { 1.0f, 0.75f, 0.20f }, { 0.72f, 0.48f, 1.0f } };
-        const float *k = cor[i / 2];
-        gfx_cor((GfxRect){ x, y + 11.0f, 10.0f, 10.0f }, 0.5f, k[0], k[1], k[2], a);
-        txt_desenhar_alpha(ln, x + 22.0f, y + (32.0f - ln.h) * 0.5f, a);
-      } else txt_desenhar_alpha(ln, x, y + (32.0f - ln.h) * 0.5f, a);
-      txt_desenhar_alpha(lt, x + w - lt.w, y + (32.0f - lt.h) * 0.5f, a); }
-    y += 40.0f;
+      if (i < MTL_APP) {
+        const float *k = cor[i < MT_N ? i / 2 : i - MTL_NAO];
+        if (i < MT_N) gfx_cor((GfxRect){ x, y + 9.0f, 10.0f, 10.0f }, 0.5f, k[0], k[1], k[2], a);
+        else gfx_cor((GfxRect){ x + 2.0f, y + 12.0f, 6.0f, 4.0f }, 0.5f, k[0], k[1], k[2], 0.6f * a);
+        txt_desenhar_alpha(ln, x + 22.0f, ty, a);
+      } else txt_desenhar_alpha(ln, x, ty, a);
+      txt_desenhar_alpha(lt, x + w - lt.w, y + (MTL_ALT - 6.0f - lt.h) * 0.5f, a); }
+    y += MTL_ALT;
   }
+  // A dica das teclas, embaixo.
+  { const char *d = mtFoco < MT_N
+      ? "OK marca onde o v\xc3\xad""deo est\xc3\xa1 \xc2\xb7 Esquerda/Direita: 1 segundo"
+      : "OK confirma \xc2\xb7 Voltar fecha";
+    TxtLinha ld = txt_linha_corta(TXT_ILHA_TEXTO, i18n(d), 243, 242, 239, 120, w);
+    txt_desenhar_alpha(ld, x, y + 8.0f, a); }
+}
+static float mtAltura(void) {
+  int l[MTL_TOTAL], n = mtLinhas(l);
+  return 20.0f + MTL_ALT * (float)n + 16.0f + 38.0f;
 }
 static void mtAbrir(void) {
   int i;
   mtSincronizar();
+  minutagem_fixas_buscar();
   mtFoco = 0;
   // Abre no primeiro tempo que falta: marcou o inicio, o OK seguinte e o fim.
-  for (i = 0; i < MT_N; i++) if (minutagem_valor(i) < 0.0) { mtFoco = i; break; }
+  for (i = 0; i < MT_N; i++)
+    if (minutagem_valor(i) < 0.0 && !minutagem_nao_possui(i / 2)) { mtFoco = i; break; }
   mtAberto = 1;
 }
 static void mtEnviar(void) {
@@ -3695,25 +3761,58 @@ static void mtEnviar(void) {
   else if (r == -1)
     player_toast_ex(i18n("Coloque o link do banco de minutagem em Ajustes, Contas e servi\xc3\xa7os."),
                     5000, "pl_triangle-alert", 1);
+  else if (r == -3)
+    player_toast_ex(i18n("Tem um fim antes do in\xc3\xad""cio. Confira o tempo em amarelo."),
+                    4000, "pl_triangle-alert", 1);
   else if (r == 0) player_toast(i18n("Ainda enviando o anterior."), 2500);
-  else { mtAberto = 0; player_toast_ex(i18n("Enviando ao banco de minutagem\xe2\x80\xa6"), 2500, "pl_timer", 0); }
+  else { mtAberto = 0; player_toast_ex(i18n("Enviando a minutagem\xe2\x80\xa6"), 30000, "pl_timer", 0); }
+}
+static void mtTrazerDoApp(void) {
+  double ini[MT_TRECHOS], fim[MT_TRECHOS];
+  int t;
+  if (!mtTrechosApp(ini, fim)) return;
+  for (t = 0; t < MT_TRECHOS; t++) {
+    if (ini[t] < 0.0) continue;
+    minutagem_marcar(t * 2, ini[t]);
+    minutagem_marcar(t * 2 + 1, fim[t]);
+  }
+  player_toast(i18n("Tempos do app trazidos. Ajuste o que estiver errado."), 3000);
 }
 // 1 = a tecla era do menu.
 static int mtTecla(SDL_Keycode k) {
+  int l[MTL_TOTAL], n, p;
   if (!mtAberto) return 0;
-  if (k == SDLK_UP) { if (mtFoco > 0) mtFoco--; return 1; }
-  if (k == SDLK_DOWN) { if (mtFoco < MTL_N - 1) mtFoco++; return 1; }
-  if (k == SDLK_LEFT) { if (mtFoco < MT_N) minutagem_apagar(mtFoco); return 1; }
-  if (k == SDLK_RIGHT) return 1;
+  mtSincronizar();
+  n = mtLinhas(l);
+  p = mtPosFoco(l, n);
+  mtFoco = l[p];
+  if (k == SDLK_UP) { if (p > 0) mtFoco = l[p - 1]; return 1; }
+  if (k == SDLK_DOWN) { if (p < n - 1) mtFoco = l[p + 1]; return 1; }
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    if (mtFoco < MT_N && minutagem_valor(mtFoco) >= 0.0) {
+      minutagem_ajustar(mtFoco, k == SDLK_LEFT ? -1.0 : 1.0);
+      mtBuscaAlvo = minutagem_valor(mtFoco);
+      mtBuscaEm = (SDL_GetTicks() + 350u) | 1u;   // o video vai quando parar de apertar
+    }
+    return 1;
+  }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-    mtSincronizar();
     if (mtFoco < MT_N) {
-      double p = video_pos();
-      if (!isfinite(p) || p < 0.0) p = posSeg;
-      minutagem_marcar(mtFoco, p);
-      // Marcou o inicio: desce para o fim do mesmo trecho.
-      if (!(mtFoco & 1) && minutagem_valor(mtFoco + 1) < 0.0) mtFoco++;
-    } else if (mtFoco == MTL_ENVIAR) mtEnviar();
+      double pos = video_pos();
+      if (!isfinite(pos) || pos < 0.0) pos = posSeg;
+      minutagem_marcar(mtFoco, pos);
+      // Marcou o inicio: desce para o fim do mesmo trecho; se a fixa ja deu o
+      // fim, vai para o proximo trecho.
+      if (!(mtFoco & 1)) {
+        if (minutagem_valor(mtFoco + 1) < 0.0) mtFoco++;
+        else if (minutagem_calculado(mtFoco + 1) && mtFoco + 2 < MT_N) mtFoco += 2;
+      }
+    } else if (mtFoco < MTL_APP) {
+      int t = mtFoco - MTL_NAO;
+      minutagem_definir_nao_possui(t, !minutagem_nao_possui(t));
+    } else if (mtFoco == MTL_APP) mtTrazerDoApp();
+    else if (mtFoco == MTL_ANT) minutagem_copiar_anterior();
+    else if (mtFoco == MTL_ENVIAR) mtEnviar();
     else minutagem_limpar();
     return 1;
   }
@@ -7354,15 +7453,32 @@ static void player_desenhar_(Uint32 agora) {
     memset(&pd, 0, sizeof pd);
     pd.icone = "pl_timer"; pd.texto = i18n("Marcar minutagem");
     pd.semFim = 1; pd.aberta = 1; pd.video = 1;
-    pd.w = 640.0f; pd.h = 38.0f + 40.0f * (float)MTL_N; pd.corpo = corpoMarcar;
+    pd.w = 660.0f; pd.h = mtAltura(); pd.corpo = corpoMarcar;
     plrilha_pedir(&pd);
   }
-  { int r = minutagem_resultado();
-    if (r == MT_RES_OK)
-      player_toast_ex(i18n("Chegou no banco de minutagem. Confirme no celular."), 4500, "pl_check", 0);
-    else if (r == MT_RES_FALHOU)
-      player_toast_ex(i18n("N\xc3\xa3o deu para enviar ao banco de minutagem. Confira o link e a internet."),
-                      5000, "pl_triangle-alert", 1); }
+  // Ajuste fino: o video vai ao tempo ajustado quando ele para de apertar.
+  if (mtBuscaEm && (!mtAberto || saindo)) mtBuscaEm = 0;
+  if (mtBuscaEm && (Sint32)(SDL_GetTicks() - mtBuscaEm) >= 0) {
+    mtBuscaEm = 0;
+    if (mtBuscaAlvo >= 0.0 && comVideo) buscarUsuario(mtBuscaAlvo);
+  }
+  // O aviso do envio (2a rodada, 19/12, dono: "passa muito rapido, parece
+  // problema"). Com o video pausado, o painel de pausa volta 5 s depois da
+  // ultima tecla e cobria a pilula: enquanto envia e enquanto o aviso esta de
+  // pe, o painel espera. O aviso fica 6 s (o de erro, 8 s).
+  { static Uint32 mtAvisoAte;
+    int r = minutagem_resultado();
+    if (r == MT_RES_OK) {
+      player_toast_ex(i18n("Minutagem enviada! Confirme no app do celular."), 6000, "pl_check", 0);
+      mtAvisoAte = toastAte;
+    } else if (r == MT_RES_FALHOU) {
+      player_toast_ex(i18n("N\xc3\xa3o deu para enviar a minutagem. Confira o link e a internet."),
+                      8000, "pl_triangle-alert", 1);
+      mtAvisoAte = toastAte;
+    }
+    if (mtAvisoAte && mtAvisoAte != toastAte) mtAvisoAte = 0;   // outro aviso tomou o lugar
+    if (minutagem_enviando() || (mtAvisoAte && (Sint32)(mtAvisoAte - SDL_GetTicks()) > 0)) pausao_activity();
+    else mtAvisoAte = 0; }
 
   // --- avisos do player: a PILULA DA ILHA que abre (plrilha.h) --------------
   // Era uma pilula de 128 px cheia de acento no meio da tela (o acento como

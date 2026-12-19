@@ -57,10 +57,18 @@ static char mock[600];
 
 static void salvar(const char *id) {
   char nome[800];
+#ifdef NV_LINUX_DESKTOP   /* GLES: RGBA e o unico formato garantido */
+  SDL_Surface *s = SDL_CreateRGBSurface(0, LW, LH, 32, 0xff, 0xff00, 0xff0000, 0xff000000);
+#else
   SDL_Surface *s = SDL_CreateRGBSurface(0, LW, LH, 24, 0xff, 0xff00, 0xff0000, 0);
+#endif
   int y; unsigned char *p, *t;
   glFinish(); glBindFramebuffer(GL_FRAMEBUFFER, fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
+#ifdef NV_LINUX_DESKTOP
+  glReadPixels(0, 0, LW, LH, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
+#else
   glReadPixels(0, 0, LW, LH, GL_RGB, GL_UNSIGNED_BYTE, s->pixels);
+#endif
   p = s->pixels; t = malloc((size_t)s->pitch);
   for (y = 0; y < LH / 2; y++) {
     memcpy(t, p + y * s->pitch, (size_t)s->pitch);
@@ -344,7 +352,12 @@ int main(int argc, char **argv) {
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   SDL_Window *w = SDL_CreateWindow("Nuvio: player glass", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN); assert(w);
   SDL_GLContext gl = SDL_GL_CreateContext(w); assert(gl); SDL_GL_SetSwapInterval(0);
   glGenTextures(1, &fboTex); glBindTexture(GL_TEXTURE_2D, fboTex);
@@ -853,6 +866,23 @@ int main(int argc, char **argv) {
     quadros(60);
     salvar("pular-abertura");
     intro_shot_definir(NULL, 0);
+  }
+  if (quer(argc, argv, "minutagem-atalho") || quer(argc, argv, "minutagem-ilha") ||
+      quer(argc, argv, "minutagem-ajuste") || quer(argc, argv, "minutagem-botoes")) {
+    static const char *ids[4] = { "minutagem-atalho", "minutagem-ilha", "minutagem-ajuste", "minutagem-botoes" };
+    int q;
+    for (q = 0; q < 4; q++) {
+      if (!quer(argc, argv, ids[q])) continue;
+      abrir(&serie); simular(3840, 2160, "", 0, 1);
+      quadros(10);
+      player_shot_estado(relogio, 95.0f, 2880.0f, 0, 0, 0, 0);
+      if (q == 0) player_shot_minutagem(1, 0, 0, 0);
+      else if (q == 1) player_shot_minutagem(2, 2, 1, 0);
+      else if (q == 2) player_shot_minutagem(2, 0, 1, 1);
+      else player_shot_minutagem(2, 3, 0, 0);
+      quadros(90);
+      salvar(ids[q]);
+    }
   }
   if (quer(argc, argv, "pausa")) {
     static const char *nomes[5] = { "Ella Purnell", "Aaron Moten", "Walton Goggins", "Mois\xc3\xa9s Arias", "Kyle MacLachlan" };

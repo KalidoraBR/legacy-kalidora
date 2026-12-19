@@ -14,6 +14,8 @@
 #include "catalogo.h"
 #include "nvtmp.h"
 #include "player.h"
+#include "plrbotoes.h"
+void plrbotoes_shot(int focoEm);
 #include "idioma.h"
 #include "pausao.h"
 #include "ajustes.h"
@@ -884,6 +886,37 @@ int main(int argc, char **argv) {
       salvar(ids[q]);
     }
   }
+  // R7 (lista 6): o editor "Botoes do player" (Ajustes) e a fileira com o ⋯.
+  if (quer(argc, argv, "botoes-editor") || quer(argc, argv, "botoes-mais") || quer(argc, argv, "botoes-menu")) {
+    plrbotoes_restaurar();
+    plrbotoes_alternar(PB_PROPORCAO); plrbotoes_alternar(PB_NESTE);
+    plrbotoes_mover(5, -1);   // Fontes antes da Proporcao
+    if (quer(argc, argv, "botoes-mais") || quer(argc, argv, "botoes-menu")) {
+      int q;
+      for (q = 0; q < 2; q++) {
+        const char *id = q ? "botoes-menu" : "botoes-mais";
+        if (!quer(argc, argv, id)) continue;
+        abrir(&serie); simular(3840, 2160, "", 0, 1);
+        quadros(10);
+        player_shot_estado(relogio, 95.0f, 2880.0f, 0, 0, 0, 0);
+        player_shot_mais(q);
+        quadros(90);
+        salvar(id);
+      }
+    }
+    if (quer(argc, argv, "botoes-editor")) {
+      void (*antes)(void) = extra;
+      abrir(&serie); simular(3840, 2160, "", 0, 1);
+      quadros(10);
+      player_shot_mais(0);
+      plrbotoes_shot(3);
+      extra = plrbotoes_editor_desenhar;
+      quadros(60);
+      salvar("botoes-editor");
+      extra = antes;
+    }
+    plrbotoes_restaurar();
+  }
   if (quer(argc, argv, "pausa")) {
     static const char *nomes[5] = { "Ella Purnell", "Aaron Moten", "Walton Goggins", "Mois\xc3\xa9s Arias", "Kyle MacLachlan" };
     CatItem f = serie;
@@ -939,7 +972,7 @@ int main(int argc, char **argv) {
       video_simular(&v); }
     player_shot_video(1);
     quadros(5);
-    posplay_shot(0, 1, 1, 4, relogio + 8000u + 120u * 16u);
+    posplay_shot(0, 1, 1, 4, relogio + 3000u + 120u * 16u);   // 3 s de 5: o fundo do "Assistir agora" a 40%
     quadros(120);
     salvar("proximo");
     posplay_fechar(); player_shot_video(0); quadros(30);

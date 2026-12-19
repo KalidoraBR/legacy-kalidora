@@ -96,7 +96,7 @@ int main(void) {
   // 1. OK ARMA O PEDIDO. E o issue #14: posplay_evento gravava pedT/pedE e
   //    chamava posplay_fechar em seguida, que zerava os dois.
   abrirPainel();
-  assert(tecla(SDLK_RETURN) == 1);
+  assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36: o foco nasce em Ficar */);
   assert(!posplay_visivel());
   assert(posplay_pediu_episodio(&t, &e));
   assert(t == 5 && e == 4);
@@ -207,7 +207,7 @@ int main(void) {
   assert(!posplay_pediu_episodio(&t, &e) && posplay_visivel());
   posplay_atualizar(0.016f, 10000, 3598.0, 3600.0, 1, 0, 1);
   assert(!posplay_pediu_episodio(&t, &e));
-  assert(tecla(SDLK_RETURN) == 1);
+  assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36: o foco nasce em Ficar */);
   posplay_recuar();                    // pedido explicito nao e automatico
   assert(posplay_pediu_episodio(&t, &e) && t == 5 && e == 4);
   assert(!posplay_pediu_episodio(&t, &e));
@@ -249,7 +249,7 @@ int main(void) {
   aquecer(3600.0, 1);
   posplay_atualizar(0.016f, 1000, 3000.0, 3600.0, 1, 0, 1);
   assert(posplay_visivel());
-  assert(tecla(SDLK_RETURN) == 1);
+  assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36: o foco nasce em Ficar */);
   assert(posplay_pediu_episodio(&t, &e));
   assert(t == 5 && e == 9);               // e nao 3, o "proximo" de E2
   puts("ok  o proximo sai do episodio que o player toca");
@@ -643,7 +643,7 @@ int main(void) {
     posplay_fechar(); aquecer(3600, 1);
     posplay_atualizar(.016f, 1000, 3450, 3600, 1, 0, 1);
     assert(posplay_visivel() && temProximo());
-    assert(tecla(SDLK_RETURN) == 1);
+    assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36: o foco nasce em Ficar */);
     assert(posplay_pediu_episodio(&t, &e) && t == 0 && e == 2);
     assert(!posplay_pediu_episodio(NULL, NULL));
 
@@ -659,7 +659,7 @@ int main(void) {
     posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);
     posplay_recuar(); // revoga o pedido ainda nao consumido, mantendo o OK
     assert(posplay_visivel() && !posplay_pediu_episodio(NULL, NULL));
-    assert(tecla(SDLK_RETURN) == 1);
+    assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36: o foco nasce em Ficar */);
     assert(posplay_pediu_episodio(&t, &e) && t == 0 && e == 2);
 
     u.posCreditos = 1; cat_definir(&u, 1); cat_definir_episodios(0, esp, 2);

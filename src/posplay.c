@@ -1,5 +1,6 @@
 #include "posplay.h"
 #include "intro.h"
+#include "minutagem.h"
 #include "proximo.h"
 #include "fontecache.h"
 #include "proximopreparo.h"
@@ -427,6 +428,24 @@ Uint32 posplay_contagem(Uint32 agora, Uint32 fecharEm, double restaReal, int aut
   return alvo;
 }
 
+// A36 (lista 6): CENA DEPOIS DO ENCERRAMENTO. Se o encerramento esta marcado
+// (a minutagem marcada aqui, ou os trechos que o app ja conhece) e ainda sobra
+// video depois dele, a contagem so arma no fim: o proximo episodio nao comeca
+// sozinho por cima da cena. O OK continua valendo a qualquer momento.
+#define PP_CENA_MIN_S 20.0
+static int cenaDepoisDoEncerramento(double posSeg, double durSeg, double restaReal) {
+  double fimEnc = -1.0;
+  IntroTrecho tr[8];
+  int n = intro_trechos(tr, 8), i;
+  for (i = 0; i < n; i++)
+    if (tr[i].tipo == INTRO_CREDITOS && tr[i].fim > tr[i].inicio && tr[i].fim > fimEnc) fimEnc = tr[i].fim;
+  { double m = minutagem_valor(MT_ENCERRAMENTO * 2 + 1);
+    if (m > 0.0 && !minutagem_nao_possui(MT_ENCERRAMENTO)) fimEnc = m; }
+  if (fimEnc <= 0.0 || durSeg - fimEnc < PP_CENA_MIN_S) return 0;
+  (void)posSeg;
+  return restaReal > (double)ajustes_proximo_contagem();   // perto do fim, a contagem arma
+}
+
 void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
                        int ehSerie, int idxCatalogo, int janelaSerie) {
   int deveAparecer = 0;
@@ -542,6 +561,7 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
     // #202: a 1,5x os segundos do arquivo passam mais depressa que os do relogio.
     double resta = vel_tempo_real(durSeg - posSeg, player_velocidade_efetiva());
     if (aguardaCena) fecharEm = 0;
+    else if (cenaDepoisDoEncerramento(posSeg, durSeg, resta)) fecharEm = 0;
     else fecharEm = posplay_contagem(agora, fecharEm, resta, ajustes_proximo_auto(), ajustes_proximo_contagem());
   }
 
@@ -595,7 +615,7 @@ int posplay_evento(const SDL_Event *e) {
     if (k == SDLK_RIGHT && foco == 0) { foco = 1; return 1; }
     if (k == SDLK_LEFT && foco == 1)  { foco = 0; return 1; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-      if (foco == 1) { esconder(); return 1; }   // KALIDORA: Ficar nos creditos
+      if (foco == 0) { esconder(); return 1; }   // A36: Ficar nos creditos (o foco nasce nele)
       player_aprender_creditos(); pedT = proxT; pedE = proxE; pedAutomatico = 0; esconder(); return 1;
     }
     return 0;
@@ -731,21 +751,21 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
   }
 
   if (serie) {
-    // KALIDORA (07/12): PROPOSTA A. O mesmo cartao, maior: miniatura 544x306,
-    // nome da serie e "Temporada X, episodio Y" acima do titulo, data/duracao
-    // e sinopse em 22 px com mais contraste, e dois botoes do MESMO tamanho
-    // ("Assistir agora" | "Ficar nos creditos", Esquerda/Direita). O nome do
-    // episodio e o do TMDB no idioma escolhido quando ja veio.
+    // A36 (lista 6, 19/12): o cartao refeito. "A SEGUIR · T1 · E32" em cima, o
+    // NOME do episodio em destaque e a sinopse em ate 2 linhas (com "…"). Sai
+    // a data, a duracao, o nome da serie e o anel. Botoes: o foco nasce em
+    // "Ficar nos creditos" (cheio); ao lado, "Assistir agora · 10" contornado,
+    // com o fundo enchendo durante a contagem. (O B18, o texto cortado, some
+    // junto: a linha longa "Serie · Temporada · Episodio" nao existe mais.)
     const CatItem *ci = cat_item(idx);
     const CatEp *px = NULL;
     int i, n = cat_n_episodios(idx);
     float sobe = (1.0f - a) * 20.0f;
     GfxRect ilha = { x, NV_TELA_H - PP_S_BASE - PP_S_H + sobe, PP_S_W, PP_S_H }, tr;
     int resta = fecharEm > agora ? (int)((fecharEm - agora + 999) / 1000) : 0;
-    char cab[64], num[64], dur[32], serieLinha[220], chEp[64];
-    const char *nomeEp;
-    // A17: ancorado a direita; se os dois botoes nao couberem, cresce para a esquerda.
-    { float wb0 = fmaxf(plrui_botao_largura("Assistir agora", "pl_play-f"),
+    char cab[96], num[64], chEp[64], rotAssistir[64];
+    const char *nomeEp, *sin = "";
+    { float wb0 = fmaxf(plrui_botao_largura("Assistir agora · 00", NULL),
                         plrui_botao_largura("Ficar nos créditos", NULL));
       float precisa = PP_S_PAD + PP_S_TW + 24.0f + wb0 * 2.0f + 16.0f + PP_S_PAD;
       if (precisa > ilha.w) ilha.w = fminf(precisa, NV_TELA_W - 2.0f * x); }
@@ -770,34 +790,21 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
         gfx_card_forcar_cover_atual = 0.0f;
         gfx_tex_aspect_atual = 0.0f;
       } }
-    dur[0] = 0;
-    if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
     snprintf(num, sizeof num, i18n("T%dE%d"), proxT, proxE);
-    { float tx = tr.x + tr.w + 24.0f, tw = ilha.x + ilha.w - PP_S_PAD - tx, ty = ilha.y + PP_S_PAD;
+    { float tx = tr.x + tr.w + 24.0f, tw = ilha.x + ilha.w - PP_S_PAD - tx, ty = ilha.y + PP_S_PAD - 2.0f;
       if (aguardaCena) snprintf(cab, sizeof cab, "%s", i18n("Cena pós-créditos"));
-      else if (resta > 0) snprintf(cab, sizeof cab, i18n("A seguir em %d s"), resta);
-      else snprintf(cab, sizeof cab, "%s", i18n("A seguir"));
-      anelContagem(tx + 13.0f, ty + 13.0f, resta > 0 ? (float)resta / (float)ajustes_proximo_contagem() : 1.0f, a);
-      plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.88f);
-      ty += 26.0f + 8.0f;
-      { char tmpT[32], tmpE[32];
-        snprintf(tmpT, sizeof tmpT, i18n("Temporada %d"), proxT);
-        snprintf(tmpE, sizeof tmpE, i18n("Episódio %d"), proxE);
-        snprintf(serieLinha, sizeof serieLinha, "%s%s%s · %s", ci ? ci->titulo : "", ci ? " · " : "", tmpT, tmpE);
-        TxtLinha l = txt_linha_corta(TXT_ILHA_SUB_L, serieLinha, 243, 242, 239, 200, tw);
-        txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 4.0f; }
+      else snprintf(cab, sizeof cab, "%s  \xc2\xb7  T%d \xc2\xb7 E%d", i18n("A seguir"), proxT, proxE);
+      plrui_kicker(cab, tx, ty + 2.0f, 243, 242, 239, a * 0.72f);
+      ty += 26.0f + 6.0f;
       chEp[0] = 0;
       if (ci) { CatItem cp = *ci; cp.temporada = proxT; cp.episodio = proxE; desc_chave_ep(&cp, chEp, sizeof chEp); }
       nomeEp = chEp[0] ? desc_nome_ep(chEp) : "";
       if (!nomeEp[0] || desc_nome_episodio_generico(nomeEp, proxE)) nomeEp = (px && px->nome[0]) ? px->nome : num;
       { TxtLinha t = txt_linha_corta(TXT_G28B, nomeEp, 243, 242, 239, 255, tw);
-        txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 2.0f; }
-      if (px && (px->data[0] || dur[0])) {
-        char est[96];
-        snprintf(est, sizeof est, "%s%s%s", px->data, px->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
-        { TxtLinha l = txt_linha_corta(TXT_ILHA_SUB_L, est, 243, 242, 239, 190, tw);
-          txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 8.0f; } }
-      // A17: sem sinopse no cartao compacto.
+        txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 6.0f; }
+      if (chEp[0]) { const char *s0 = desc_sinopse_ep(chEp); if (s0 && s0[0]) sin = s0; }
+      if (!sin[0] && px) sin = px->sinopse;
+      if (sin[0]) txt_bloco_corta(TXT_ILHA_SUB_L, sin, 243, 242, 239, tx, ty, tw, PP_LD_SIN, a * 0.70f, 2);
       { float by = ilha.y + ilha.h - PP_S_PAD - 60.0f;
         if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
           float wb = fmaxf(plrui_botao_largura("Continuar assistindo", "pl_play-f"),
@@ -816,18 +823,35 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
             ponteiro_alvo(tx, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
           return;
         }
-        { float wb = fmaxf(plrui_botao_largura("Assistir agora", "pl_play-f"),
+        if (resta > 0) snprintf(rotAssistir, sizeof rotAssistir, "%s \xc2\xb7 %d", i18n("Assistir agora"), resta);
+        else snprintf(rotAssistir, sizeof rotAssistir, "%s", i18n("Assistir agora"));
+        { float wb = fmaxf(plrui_botao_largura("Assistir agora · 00", NULL),
                            plrui_botao_largura("Ficar nos créditos", NULL));
-          float b0 = plrui_botao_video_larg(tx, by, "Assistir agora", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a, wb);
-          float b1 = plrui_botao_video_larg(tx + b0 + 16.0f, by, "Ficar nos créditos", NULL, foco == 1 ? 1.0f : 0.0f, a, wb);
+          float b0 = plrui_botao_video_larg(tx, by, "Ficar nos créditos", NULL, foco == 0 ? 1.0f : 0.0f, a, wb);
+          float bx1 = tx + b0 + 16.0f;
+          GfxRect rb = { bx1, by, wb, 60.0f };
+          // "Assistir agora" CONTORNADO (fora do foco): o fundo enche da
+          // esquerda para a direita conforme a contagem anda.
+          if (foco == 1) plrui_botao_video_larg(bx1, by, rotAssistir, NULL, 1.0f, a, wb);
+          else {
+            if (fecharEm && resta > 0) {
+              float tot = (float)ajustes_proximo_contagem() * 1000.0f;
+              float frac = tot > 0.0f ? 1.0f - (float)(fecharEm - agora) / tot : 0.0f;
+              frac = frac < 0.0f ? 0.0f : frac > 1.0f ? 1.0f : frac;
+              if (frac > 0.0f) {
+                gfx_recorte(rb.x, rb.y, rb.w * frac, rb.h);
+                gfx_cor(rb, 0.5f, 1.0f, 1.0f, 1.0f, 0.22f * a);
+                gfx_sem_recorte();
+              }
+            }
+            gfx_anel(rb, 0.5f, 2.0f, 1.0f, 1.0f, 1.0f, 0.55f * a);
+            { TxtLinha l = txt_linha(TXT_G21B, rotAssistir, 243, 242, 239, 255);
+              txt_desenhar_alpha(l, rb.x + (rb.w - l.w) * 0.5f, rb.y + (rb.h - l.h) * 0.5f, a); }
+          }
           if (visivel && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroSerie, NULL, 0, 0);
-            ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroSerie, NULL, 1, 0);
-          }
-          { const char *k1[1] = { "\xe2\x86\x93" }, *r1[1] = { "Voltar ao player" };
-            float bx2 = tx + b0 + 16.0f + b1 + 22.0f;
-            if (bx2 + plrui_dicas_video(k1, r1, 1, -1, 0, 0, 0) < ilha.x + ilha.w - 24.0f)
-              plrui_dicas_video(k1, r1, 1, bx2, by + 30, 0, a); } } } }
+            ponteiro_alvo(bx1, by, wb, 60.0f, ponteiroSerie, NULL, 1, 0);
+          } } } }
     return;
   }
 

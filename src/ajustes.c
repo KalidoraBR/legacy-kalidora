@@ -92,6 +92,7 @@
 #include "p2p.h"
 #include "curadoria.h"
 #include "minutagem.h"   /* KALIDORA (19/12): link do Banco de Minutagens */
+#include "plrbotoes.h"   /* R7 (lista 6): botoes do player */
 #include "p2pmotor.h"
 #include "pessoas.h"
 #include "recomenda.h"
@@ -774,6 +775,9 @@ typedef enum {
   // botao "Marcar minutagem" do player manda os tempos (minutagem.h). ACAO: um
   // endereco; mora em minutagem.txt (dados), por aparelho, como a curadoria.
   AJ_MINUTAGEM_URL,
+  // R7 (lista 6, 19/12): "Botoes do player" — esconder, mudar a ordem e
+  // restaurar. ACAO: abre o editor (plrbotoes.h); mora em botoes-player.txt.
+  AJ_BOTOES_PLAYER,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -947,7 +951,7 @@ static int cacheSeekExiste(void) {
 #endif
 }
 // Indice gravado em fundoLocal (ajustes_fundo).
-static const char *V_FUNDO[] = { "Arte", "Arte borrada", "Frost" };
+static const char *V_FUNDO[] = { "Arte", "Arte borrada", "Frost", "Preto" };
 static const char *V_VIDRO_OPAC[] = { "60%", "70%", "78%", "86%", "92%" };
 static const char *V_VIDRO_FOSCO[] = { "Desligado", "Ligado", "Automático" };
 // R4: segunda legenda. 0 = No topo (como sempre); 1 = empilhada logo acima da
@@ -1695,7 +1699,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Adicionar pacote de selos"),
   ACAO("Remover pacote"),
   ESC("Tamanho da interface",            V_TAMANHO_UI, 9),    // local: tamanhoUiLocal
-  ESC("Fundo",                           V_FUNDO, 3),         // local: fundoLocal
+  ESC("Fundo",                           V_FUNDO, 4),         // local: fundoLocal
   ESC("Opacidade do vidro",              V_VIDRO_OPAC, 5),    // local: vidroOpacLocal
   ESC("Vidro fosco",                     V_VIDRO_FOSCO, 3),   // local: vidroFoscoLocal
   ESC("Ícone do app", V_ICONE_APP, ICONEAPP_N),
@@ -1947,6 +1951,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Manter igual ao Nuvio"),
   ESC("Recarregar a fonte após pausa longa", V_LIGA, 2), // local: recarregaPausaLocal
   ACAO("Link do banco de minutagem"),   // KALIDORA (19/12): minutagem.txt
+  ACAO("Botões do player"),             // R7 (lista 6): botoes-player.txt
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2298,6 +2303,8 @@ static const char *CHAVE[] = {
   "recarregaPausaLocal",
   // O link mora em minutagem.txt (dados), por aparelho: "-" nunca vai para a conta.
   "-minutagemUrl",
+  // R7: a escolha mora em botoes-player.txt (dados), por aparelho.
+  "-botoesPlayer",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3152,7 +3159,7 @@ int ajustes_fundo(void) {
 #ifdef NV_TIZEN3_LITE
   return 0;  // No frost background in the experimental 2017 build.
 #else
-  int v = valor[AJ_FUNDO]; return v >= 0 && v < 3 ? v : 0;
+  int v = valor[AJ_FUNDO]; return v >= 0 && v < 4 ? v : 0;
 #endif
 }
 int ajustes_vidro_contorno(void) {
@@ -3185,6 +3192,10 @@ void ajustes_teste_vidro_env(void) {
   if (f && *f) valor[AJ_VIDRO_FOSCO] = atoi(f) ? 1 : 0;
   if (q && *q) valor[AJ_VIDRO_QUALIDADE] = atoi(q) == 1 ? 1 : atoi(q) == 2 ? 2 : 0;   // 0 Auto, 1 Desempenho, 2 Alta
   if ((o && *o) || (f && *f) || (q && *q)) valor[AJ_VIDRO] = 0;   // o teste e do vidro: liga
+  { const char *fu = getenv("NUVIO_SHOT_FUNDO");   // R8: capturas do tema Preto (3) x Frost (2)
+    if (fu && *fu) { valor[AJ_FUNDO] = atoi(fu);
+                     gfx_tema_preto = valor[AJ_FUNDO] == 3;
+                     if (gfx_tema_preto) nv_cor_fundo_viva[0] = nv_cor_fundo_viva[1] = nv_cor_fundo_viva[2] = 0.0f; } }
 }
 int ajustes_relogio_ligado(void) { return lig(AJ_RELOGIO); }
 int ajustes_relogio_pos(void) { return valor[AJ_RELOGIO_POS]; }
@@ -7467,6 +7478,7 @@ static const char *textoLeitura(int op) {
   if (op == AJ_P2P_URL) return p2pEndereco[0] ? p2pEndereco : i18n("Não configurado");
   if (op == AJ_CURADORIA_URL) return curadoria_url()[0] ? curadoria_url() : i18n("Não configurado");
   if (op == AJ_MINUTAGEM_URL) return minutagem_url()[0] ? i18n("Configurado") : i18n("Não configurado");
+  if (op == AJ_BOTOES_PLAYER) return plrbotoes_resumo();
   if (op == AJ_P2P_TESTAR) return p2pTesteTexto();
   if (op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) return pstTexto(op);
   if (debIdx(op) >= 0) return debValor(op);
@@ -8272,6 +8284,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_P2P_LIMITE: return "Quanto do armazenamento da TV o P2P pode usar enquanto toca; Automático usa até metade do espaço livre. Se o vídeo for maior, ele continua tocando e a TV guarda só o trecho perto de onde você está (em pendrive FAT ou exFAT, ele para no limite).";
     case AJ_P2P_DESTINO: return "Onde o motor P2P guarda o cache temporário enquanto toca. Interno usa o armazenamento da TV; Pendrive USB tenta um pendrive conectado e, se não houver ou falhar, volta para o interno. Não é download offline.";
     case AJ_P2P_TESTAR: return "Pergunta ao servidor se ele responde e qual a versão. Funciona mesmo com o P2P desligado, para conferir o endereço antes de ligar.";
+    case AJ_BOTOES_PLAYER: return "Escolha quais botões aparecem na barra do player e em que ordem. Os que você esconder continuam a um clique, no botão Mais opções (⋯) no fim da barra. Dá para restaurar o padrão a qualquer hora.";
     case AJ_MINUTAGEM_URL: return "O link do App da Web da sua planilha do Banco de Minutagens (o mesmo que o app do celular usa em Ajustes › Google Sheets). Com ele, o botão do cronômetro no player, com o episódio pausado, manda abertura, recap e encerramento para o banco, que pergunta no celular se está certo. Vazio desliga.";
     case AJ_CURADORIA_URL: return "A fileira Herói mostra um único cartão do tamanho da fileira. Com este endereço, o título vem da curadoria do Nuvio Legacy (um JSON com imdb e texto); sem resposta, o primeiro título da fileira. Vazio desliga.";
     case AJ_POSTER_PROV: return "Troca os cartazes retrato por um pronto de um serviço externo, com notas, selos 4K/HDR e faixa Top 10 no próprio cartaz. SpatialPosters (instância pública ou a sua), RPDB (com chave) ou um modelo de URL seu. Só cartazes de card: o destaque e os fundos não mudam. Se o serviço não responde, volta ao cartaz normal.";
@@ -10283,6 +10296,7 @@ static void eventoTela(const SDL_Event *e) {
                         64, ST_ALFA_PORTAL, p2pEndereco[0] ? p2pEndereco : NULL);
       return;
     }
+    if (focoOp == AJ_BOTOES_PLAYER) { plrbotoes_editor_abrir(); return; }   // R7 (lista 6)
     if (focoOp == AJ_MINUTAGEM_URL) {   // KALIDORA (19/12)
       stCampo = focoOp;
       teclado_abrir_com("Link do banco de minutagem",

@@ -613,6 +613,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
 
 // Atalhos legiveis para os casos comuns.
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
+// R8 (lista 6): 1 = tema Preto (Ajustes > Aparencia > Fundo = Preto), posto
+// por quadro no main.c. gfx_cor/gfx_cor_painel passam a cor por gfx_tema_neutro.
+extern int gfx_tema_preto;
+void gfx_tema_neutro(float *r, float *g, float *b);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
 // da interface do player (esmaecer.h). 1 = sem efeito; quem muda restaura.
 extern float gfx_osd_mult;

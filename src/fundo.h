@@ -20,6 +20,7 @@
 #define FUNDO_ARTE    0
 #define FUNDO_BORRADA 1
 #define FUNDO_FROST   2
+#define FUNDO_PRETO   3   // R8 (lista 6): tema Preto, fundo #000 no app inteiro
 
 // O modo escolhido nesta TV (ajustes_fundo).
 int  fundo_modo(void);

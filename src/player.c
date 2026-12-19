@@ -109,7 +109,8 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 #include "relogio.h"
 #include "intro.h"
 #include "capmkv.h"
-#include "minutagem.h"   /* KALIDORA (19/12): marcar minutagem no player */
+#include "minutagem.h"
+#include "plrbotoes.h"   /* R7 (lista 6) */   /* KALIDORA (19/12): marcar minutagem no player */
 #include "proximo.h"
 #include "creditosauto.h"
 #include "credfonte.h"
@@ -241,6 +242,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
        PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_CAPITULOS, PLR_PULACAP, PLR_VOLTACAP,
        PLR_MARCAR,   /* KALIDORA (19/12): marcar minutagem (minutagem.h) */
+       PLR_MAIS,     /* R7 (lista 6): "Mais opcoes" (⋯), os botoes escondidos em Ajustes */
        PLR_NBTNS };
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
@@ -3620,8 +3622,7 @@ static int capTecla(SDL_Keycode k) {
 // minutagem" acima da barra, ja com o foco: OK abre a ilha; BAIXO (ou Voltar)
 // a dispensa ate a proxima pausa. Depois dos 10 minutos, so o botao da fileira.
 enum { MTA_ENVIAR, MTA_ANT, MTA_APP, MTA_LIMPAR, MTA_N };
-#define MT_LIN_H     82.0f
-#define MT_CHIP_H    48.0f
+#define MT_LIN_H     76.0f
 #define MT_ATALHO_ATE 600.0
 static int transporteSerie(void);
 static const char *mtDireita(void);
@@ -3695,74 +3696,81 @@ static void mtIrPara(double seg, unsigned atrasoMs) {
   mtBuscaAlvo = seg;
   mtBuscaEm = (SDL_GetTicks() + atrasoMs) | 1u;
 }
-// Um chip de tempo (Inicio/Fim) ou o "Nao possui".
-static void mtChip(GfxRect c, const char *rotulo, const char *valor, float foco, int ajuste,
-                   int apagado, int aviso, float a) {
+// A40 (lista 6, 19/12): a ilha virou GRADE — cabecalho uma vez so (INICIO |
+// FIM | NAO POSSUI), linhas finas entre linhas e colunas, tudo alinhado. O
+// "Nao possui" e uma caixinha de marcar; o foco destaca a celula. So visual:
+// as teclas e o funcionamento sao os mesmos de antes.
+#define MT_CAB_H     44.0f
+#define MT_CORPO_W 940.0f
+static const float MT_COL_NOME = 270.0f, MT_COL_NAO = 190.0f;
+// O valor de uma celula de tempo, centrado; em ajuste, com as setinhas.
+static void mtCelulaTempo(GfxRect c, const char *valor, float foco, int ajuste,
+                          int apagado, int aviso, float a) {
   int tinta = foco > 0.5f ? plrui_tinta() : 243;
-  if (foco > 0.01f) plrui_pilula_foco(c, foco * a);
-  if (foco < 0.99f) plrui_botao_repouso_video(c, (1.0f - foco) * a * (apagado ? 0.5f : 1.0f));
-  { TxtLinha lr = txt_linha(TXT_ILHA_APOIO, i18n(rotulo), tinta, tinta, tinta, foco > 0.5f ? 200 : apagado ? 70 : 140);
-    float x = c.x + 18.0f;
-    txt_desenhar_alpha(lr, x, c.y + (c.h - lr.h) * 0.5f, a);
-    if (valor && *valor) {
-      char v[48];
-      TxtLinha lv;
-      if (ajuste) snprintf(v, sizeof v, "\xe2\x80\xb9  %s  \xe2\x80\xba", valor);   // ‹ 1:23 ›
-      else snprintf(v, sizeof v, "%s", valor);
-      lv = aviso ? txt_linha(TXT_ILHA_PERGUNTA, v, 255, 190, 70, 255)
-                 : txt_linha(TXT_ILHA_PERGUNTA, v, tinta, tinta, tinta,
-                             apagado ? 80 : !strcmp(valor, "--:--") ? (foco > 0.5f ? 150 : 90) : 255);
-      txt_desenhar_alpha(lv, c.x + c.w - 18.0f - lv.w, c.y + (c.h - lv.h) * 0.5f, a);
-    }
-  }
+  GfxRect f = { c.x + 16.0f, c.y + 10.0f, c.w - 32.0f, c.h - 20.0f };
+  char v[48];
+  TxtLinha lv;
+  if (foco > 0.01f) plrui_pilula_foco(f, foco * a);
+  if (ajuste) snprintf(v, sizeof v, "\xe2\x80\xb9  %s  \xe2\x80\xba", valor);   // ‹ 1:23 ›
+  else snprintf(v, sizeof v, "%s", valor);
+  lv = aviso ? txt_linha(TXT_ILHA_PERGUNTA, v, 255, 190, 70, 255)
+             : txt_linha(TXT_ILHA_PERGUNTA, v, tinta, tinta, tinta,
+                         apagado ? 70 : !strcmp(valor, "--:--") ? (foco > 0.5f ? 150 : 110) : 255);
+  txt_desenhar_alpha(lv, c.x + (c.w - lv.w) * 0.5f, c.y + (c.h - lv.h) * 0.5f, a);
 }
-#define MT_CORPO_W 980.0f
+// A caixinha do "Nao possui", centrada na celula.
+static void mtCelulaCaixa(GfxRect c, int marcada, float foco, float a) {
+  float d = 30.0f, kt = (foco > 0.5f ? plrui_tinta() : 243) / 255.0f;
+  GfxRect f = { c.x + 16.0f, c.y + 10.0f, c.w - 32.0f, c.h - 20.0f };
+  GfxRect b = { c.x + (c.w - d) * 0.5f, c.y + (c.h - d) * 0.5f, d, d };
+  if (foco > 0.01f) plrui_pilula_foco(f, foco * a);
+  if (marcada) {
+    gfx_cor(b, 0.27f, kt, kt, kt, a);
+    { float ki = foco > 0.5f ? 1.0f - kt : 0.08f;   // o tique no contraste da caixa
+      gfx_icone((GfxRect){ b.x + 5.0f, b.y + 5.0f, d - 10.0f, d - 10.0f }, "pl_check", ki, ki, ki, a); }
+  } else gfx_anel(b, 0.27f, 2.0f, kt, kt, kt, a * (foco > 0.5f ? 0.9f : 0.55f));
+}
 static void corpoMarcar(GfxRect r, float a, void *u) {
-  float pad = 32.0f, x = r.x + pad, w = r.w - pad * 2.0f, y = r.y + 12.0f;
-  float colNome = 270.0f, gap = 12.0f;
-  float chipNao = 190.0f, chipT = (w - colNome - chipNao - gap * 2.0f) * 0.5f;
+  float pad = 32.0f, x = r.x + pad, w = r.w - pad * 2.0f, y = r.y + 6.0f;
+  float colT = (w - MT_COL_NOME - MT_COL_NAO) * 0.5f;
+  float cx[4], yGrade, yFim, lin = 0.10f;
+  static const char *const cab[3] = { "In\xc3\xad""cio", "Fim", "N\xc3\xa3o possui" };
   int t, ac[MTA_N], na = mtAcoes(ac), i;
   (void)u;
+  cx[0] = x + MT_COL_NOME; cx[1] = cx[0] + colT; cx[2] = cx[1] + colT; cx[3] = x + w;
+  // Cabecalho, uma vez so.
+  yGrade = y;
+  for (i = 0; i < 3; i++) {
+    float kw = plrui_kicker(i18n(cab[i]), -1.0f, 0.0f, 158, 158, 158, a);
+    plrui_kicker(i18n(cab[i]), cx[i] + (cx[i + 1] - cx[i] - kw) * 0.5f, y + (MT_CAB_H - 18.0f) * 0.5f,
+                 158, 158, 158, a);
+  }
+  y += MT_CAB_H;
   for (t = 0; t < MT_TRECHOS; t++) {
     double ini = minutagem_valor(t * 2), fim = minutagem_valor(t * 2 + 1);
     int nao = minutagem_nao_possui(t), inv = minutagem_invertido(t);
-    char sub[64] = "", vi[24], vf[24];
-    float yc = y + MT_LIN_H * 0.5f, cx = x + colNome;
-    // O nome do trecho, com a bolinha da cor dele (a mesma da barra) e, embaixo,
-    // a duracao (ou "fixa" quando a conta veio da planilha).
-    gfx_cor((GfxRect){ x, yc - 20.0f, 10.0f, 10.0f }, 0.5f, MT_COR[t][0], MT_COR[t][1], MT_COR[t][2], a * (nao ? 0.4f : 1.0f));
-    { TxtLinha ln = txt_linha(TXT_ILHA_PERGUNTA, i18n(MT_TRECHO_NOME[t]), 243, 242, 239, nao ? 120 : 255);
-      txt_desenhar_alpha(ln, x + 22.0f, yc - 2.0f - ln.h, a); }
-    if (nao) snprintf(sub, sizeof sub, "%s", i18n("N\xc3\xa3o tem neste epis\xc3\xb3""dio"));
-    else if (ini >= 0.0 && fim >= ini) {
-      char d[24];
-      plrui_tempo(d, sizeof d, fim - ini);
-      snprintf(sub, sizeof sub, "%s %s%s", i18n("Dura"), d,
-               (minutagem_calculado(t * 2) || minutagem_calculado(t * 2 + 1)) ? i18n(" \xc2\xb7 fixa") : "");
-    } else if (inv) snprintf(sub, sizeof sub, "%s", i18n("Fim antes do in\xc3\xad""cio"));
-    else if (minutagem_fixa(t) > 0.0) {
-      char d[24];
-      plrui_tempo(d, sizeof d, minutagem_fixa(t));
-      snprintf(sub, sizeof sub, "%s %s", i18n("Fixa"), d);
-    }
-    if (sub[0]) {
-      TxtLinha ls = inv ? txt_linha(TXT_ILHA_APOIO, sub, 255, 190, 70, 230)
-                        : txt_linha(TXT_ILHA_APOIO, sub, 243, 242, 239, 125);
-      txt_desenhar_alpha(ls, x + 22.0f, yc + 4.0f, a);
-    }
+    char vi[24], vf[24];
+    float yc = y + MT_LIN_H * 0.5f;
+    gfx_cor((GfxRect){ x, y, w, 1.0f }, 0.0f, 1.0f, 1.0f, 1.0f, a * lin);   // linha fina de cima
+    // O nome, menor e no meio da altura da linha, com a bolinha da cor dele.
+    gfx_cor((GfxRect){ x + 4.0f, yc - 5.0f, 10.0f, 10.0f }, 0.5f, MT_COR[t][0], MT_COR[t][1], MT_COR[t][2],
+            a * (nao ? 0.4f : 1.0f));
+    { TxtLinha ln = txt_linha(TXT_ILHA_NOME, i18n(MT_TRECHO_NOME[t]), 243, 242, 239, nao ? 120 : 255);
+      txt_desenhar_alpha(ln, x + 26.0f, yc - ln.h * 0.5f, a); }
     if (ini >= 0.0) plrui_tempo(vi, sizeof vi, ini); else snprintf(vi, sizeof vi, "%s", "--:--");
     if (fim >= 0.0) plrui_tempo(vf, sizeof vf, fim); else snprintf(vf, sizeof vf, "%s", "--:--");
-    { float cy = yc - MT_CHIP_H * 0.5f;
-      mtChip((GfxRect){ cx, cy, chipT, MT_CHIP_H }, "In\xc3\xad""cio", vi, mtFocoA[t * 3 + 0],
-             mtAjuste && mtLin == t && mtCol == 0, nao, inv, a);
-      mtChip((GfxRect){ cx + chipT + gap, cy, chipT, MT_CHIP_H }, "Fim", vf, mtFocoA[t * 3 + 1],
-             mtAjuste && mtLin == t && mtCol == 1, nao, inv, a);
-      mtChip((GfxRect){ cx + chipT * 2.0f + gap * 2.0f, cy, chipNao, MT_CHIP_H }, "N\xc3\xa3o possui",
-             nao ? "\xe2\x9c\x93" : "", mtFocoA[t * 3 + 2], 0, 0, 0, a); }
+    mtCelulaTempo((GfxRect){ cx[0], y, colT, MT_LIN_H }, vi, mtFocoA[t * 3 + 0],
+                  mtAjuste && mtLin == t && mtCol == 0, nao, inv, a);
+    mtCelulaTempo((GfxRect){ cx[1], y, colT, MT_LIN_H }, vf, mtFocoA[t * 3 + 1],
+                  mtAjuste && mtLin == t && mtCol == 1, nao, inv, a);
+    mtCelulaCaixa((GfxRect){ cx[2], y, MT_COL_NAO, MT_LIN_H }, nao, mtFocoA[t * 3 + 2], a);
     y += MT_LIN_H;
   }
+  yFim = y;
+  // As colunas: tracos finos do cabecalho ao fim da grade.
+  for (i = 0; i < 3; i++) gfx_cor((GfxRect){ cx[i], yGrade, 1.0f, yFim - yGrade }, 0.0f, 1.0f, 1.0f, 1.0f, a * lin);
   // A fileira de botoes, no molde dos outros paineis do player.
-  y += 18.0f;
+  y += 22.0f;
   { float bx = x;
     for (i = 0; i < na; i++)
       bx += plrui_botao_video(bx, y, i18n(mtAcaoRotulo(ac[i])), mtAcaoIcone(ac[i]), mtFocoA[9 + ac[i]], a) + 12.0f;
@@ -3770,19 +3778,21 @@ static void corpoMarcar(GfxRect r, float a, void *u) {
       if (st) { TxtLinha l = txt_linha(TXT_ILHA_APOIO, st, 243, 242, 239, 130);
                 txt_desenhar_alpha(l, x + w - l.w, y + (60.0f - l.h) * 0.5f, a); } } }
   y += 60.0f + 26.0f;
-  // As dicas das teclas do que esta em foco, embaixo a direita.
   if (mtLin < MT_TRECHOS && mtCol < 2 && mtAjuste) {
     const char *k[2] = { "\xe2\x86\x90 \xe2\x86\x92", "OK" }, *rt[2] = { "Ajustar 1 s", "Pronto" };
     plrui_dicas_video(k, rt, 2, x + w, y, 1, a);
   } else if (mtLin < MT_TRECHOS && mtCol < 2) {
     const char *k[2] = { "OK", "Voltar" }, *rt[2] = { "Marcar aqui", "Fechar" };
     plrui_dicas_video(k, rt, 2, x + w, y, 1, a);
+  } else if (mtLin < MT_TRECHOS) {
+    const char *k[2] = { "OK", "Voltar" }, *rt[2] = { "Marcar", "Fechar" };
+    plrui_dicas_video(k, rt, 2, x + w, y, 1, a);
   } else {
     const char *k[2] = { "OK", "Voltar" }, *rt[2] = { "Confirmar", "Fechar" };
     plrui_dicas_video(k, rt, 2, x + w, y, 1, a);
   }
 }
-static float mtAltura(void) { return 12.0f + MT_LIN_H * MT_TRECHOS + 18.0f + 60.0f + 26.0f + 30.0f; }
+static float mtAltura(void) { return 6.0f + MT_CAB_H + MT_LIN_H * MT_TRECHOS + 22.0f + 60.0f + 26.0f + 30.0f; }
 // As molas de foco, uma vez por quadro.
 static void mtAnimar(void) {
   static Uint32 ant;
@@ -3967,34 +3977,68 @@ static void mtDesenharBarra(float bx, float y, float bw, float a) {
 
 typedef struct { int id, habilitada; } PlrAcao;
 static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
-static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
-  int n = 0, serie = transporteSerie();
+// R7 (lista 6): a ordem e os escondidos vem de Ajustes > "Botoes do player"
+// (plrbotoes.h). Play e os pulos de capitulo ficam sempre na frente; os
+// escondidos que valem aqui viram o "Mais opcoes" (⋯) no fim da fileira.
+static int PB_PARA_PLR(int pb) {
+  switch (pb) {
+    case PB_PROXIMO: return PLR_PROXIMO;     case PB_REINICIAR: return PLR_REINICIAR;
+    case PB_LEGENDAS: return PLR_CC;         case PB_AUDIO: return PLR_AUDIO;
+    case PB_PROPORCAO: return PLR_ASPECTO;   case PB_FONTES: return PLR_FONTES;
+    case PB_CAPITULOS: return PLR_CAPITULOS; case PB_MARCAR: return PLR_MARCAR;
+    case PB_EPISODIOS: return PLR_EPISODIOS; default: return PLR_NESTE;
+  }
+}
+// `modo`: 0 = a fileira (escondidos viram o ⋯); 1 = todos (para habilitar o que
+// o "Mais opcoes" aciona); 2 = so os escondidos que valem aqui (a lista do ⋯).
+static int transporteMontar(PlrAcao a[PLR_NBTNS], int modo) {
+  int n = 0, serie = transporteSerie(), k, ocultos = 0;
   int pronto = serie && !trocaEpisodio && !pedRecarregar && !player_carregando() && !erroFonte && !saindo;
   int temCaps = !ehCanal() && capmkv_lista(NULL, 0) > 1;
   int livre = !player_carregando() && !saindo;
+  int vale[PB_N], hab[PB_N];
   MkvCap cc[MKV_MAX_CAPS]; int nc;
-  if (temCaps) a[n++] = (PlrAcao){PLR_VOLTACAP, livre && capAnterior(cc, &nc) >= 0};
-  a[n++] = (PlrAcao){PLR_PLAY, 1};
-  if (temCaps) a[n++] = (PlrAcao){PLR_PULACAP, livre && capSeguinte(cc, &nc) >= 0};
-  if (serie) a[n++] = (PlrAcao){PLR_PROXIMO, pronto && player_proximo_episodio() != NULL};
-  if (!ehCanal()) a[n++] = (PlrAcao){PLR_REINICIAR,
-      player_recarregar_contexto() != 0 && video_duracao() > 0.5};
-  a[n++] = (PlrAcao){PLR_CC, 1};
-  a[n++] = (PlrAcao){PLR_AUDIO, 1};
-  a[n++] = (PlrAcao){PLR_ASPECTO, 1};
-  a[n++] = (PlrAcao){PLR_FONTES, 1};
+  vale[PB_PROXIMO] = serie;               hab[PB_PROXIMO] = pronto && player_proximo_episodio() != NULL;
+  vale[PB_REINICIAR] = !ehCanal();        hab[PB_REINICIAR] = player_recarregar_contexto() != 0 && video_duracao() > 0.5;
+  vale[PB_LEGENDAS] = vale[PB_AUDIO] = vale[PB_PROPORCAO] = vale[PB_FONTES] = 1;
+  hab[PB_LEGENDAS] = hab[PB_AUDIO] = hab[PB_PROPORCAO] = hab[PB_FONTES] = 1;
   // KALIDORA (08/12, B4): so quando o arquivo trouxe capitulos (2 ou mais).
-  if (!ehCanal() && capmkv_lista(NULL, 0) > 1) a[n++] = (PlrAcao){PLR_CAPITULOS, 1};
+  vale[PB_CAPITULOS] = temCaps;           hab[PB_CAPITULOS] = 1;
   // KALIDORA (19/12): em todo episodio de serie (mtDisponivel).
-  if (serie && mtDisponivel()) a[n++] = (PlrAcao){PLR_MARCAR, 1};
-  if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
-  if (serie) a[n++] = (PlrAcao){PLR_NESTE, 1};
+  vale[PB_MARCAR] = serie && mtDisponivel(); hab[PB_MARCAR] = 1;
+  vale[PB_EPISODIOS] = temUltimoBotao();  hab[PB_EPISODIOS] = 1;
+  vale[PB_NESTE] = serie;                 hab[PB_NESTE] = 1;
+  if (modo != 2) {
+    if (temCaps) a[n++] = (PlrAcao){PLR_VOLTACAP, livre && capAnterior(cc, &nc) >= 0};
+    a[n++] = (PlrAcao){PLR_PLAY, 1};
+    if (temCaps) a[n++] = (PlrAcao){PLR_PULACAP, livre && capSeguinte(cc, &nc) >= 0};
+  }
+  for (k = 0; k < PB_N; k++) {
+    int pb = plrbotoes_ordem(k), esc;
+    if (pb < 0 || !vale[pb]) continue;
+    esc = plrbotoes_oculto(pb);
+    if (esc) ocultos++;
+    if ((modo == 0 && esc) || (modo == 2 && !esc)) continue;
+    a[n++] = (PlrAcao){PB_PARA_PLR(pb), hab[pb]};
+  }
+  if (modo == 0 && ocultos) a[n++] = (PlrAcao){PLR_MAIS, 1};
   return n;
 }
+static int transporteAcoes(PlrAcao a[PLR_NBTNS]) { return transporteMontar(a, 0); }
 static int transporteHabilitado(int id) {
-  PlrAcao a[PLR_NBTNS]; int n = transporteAcoes(a);
+  PlrAcao a[PLR_NBTNS]; int n = transporteMontar(a, 1);
+  if (id == PLR_MAIS) return transporteMontar(a, 2) > 0;
   for (int i = 0; i < n; i++) if (a[i].id == id) return a[i].habilitada;
   return 0;
+}
+// O MENU "MAIS OPCOES" (R7): a lista dos escondidos, no molde do de Capitulos.
+static int maisAberto, maisFoco;
+static int maisTecla(SDL_Keycode k);
+static void corpoMais(GfxRect r, float a, void *u);
+static void maisAbrir(void) {
+  PlrAcao a[PLR_NBTNS];
+  if (transporteMontar(a, 2) <= 0) return;
+  maisFoco = 0; maisAberto = 1;
 }
 static void transporteMover(int direcao) {
   if (direcao != -1 && direcao != 1) return;
@@ -4853,6 +4897,7 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_NESTE: nesteAberto = 1; nesteT = epT; nesteE = epE; break;
     case PLR_CAPITULOS: capAbrir(); break;
     case PLR_MARCAR: mtAbrir(); break;   // KALIDORA (19/12)
+    case PLR_MAIS: maisAbrir(); break;   // R7 (lista 6)
     case PLR_PULACAP: {
       MkvCap c[MKV_MAX_CAPS]; int nc, i;
       if (repetiu) return 0;   // OK segurado nao atravessa o filme
@@ -4928,6 +4973,7 @@ void player_evento(const SDL_Event *e) {
   if (nesteAberto) { nesteAberto = 0; return; }
   if (capTecla(k)) return;   // KALIDORA (08/12, B4)
   if (mtTecla(k)) return;    // KALIDORA (19/12): marcar minutagem
+  if (maisTecla(k)) return;  // R7 (lista 6): "Mais opcoes"
 
   // DIGITAR O NUMERO DO CANAL (M7): 1-9 (e o 0 com digitacao em curso) montam o
   // numero; 1,5 s sem tecla ou OK confirma; Voltar cancela so o numero.
@@ -6001,6 +6047,7 @@ static const char *iconeBotao(int i) {
     case PLR_PULACAP:   return "pl_skip-forward";
     case PLR_VOLTACAP:  return "pl_skip-back";
     case PLR_MARCAR:    return "pl_timer";   // KALIDORA (19/12): o marcador e dos Capitulos
+    case PLR_MAIS:      return "aj_ellipsis";
     default:            return epE > 0 ? "pl_list-video" : "pl_film";
   }
 }
@@ -6018,8 +6065,47 @@ static const char *rotuloBotao(int i) {
     case PLR_PULACAP:   return "Pr\xc3\xb3ximo cap\xc3\xadtulo";
     case PLR_VOLTACAP:  return "Cap\xc3\xadtulo anterior";
     case PLR_MARCAR:    return "Marcar minutagem";
+    case PLR_MAIS:      return "Mais op\xc3\xa7\xc3\xb5""es";
     default:            return ehCanal() ? "Guia" : epE > 0 ? "Epis\xc3\xb3""dios" : "Relacionados";
   }
+}
+
+// R7 (lista 6): o corpo do "Mais opcoes" e as teclas dele.
+static void corpoMais(GfxRect r, float a, void *u) {
+  PlrAcao l[PLR_NBTNS];
+  int n = transporteMontar(l, 2), i;
+  float x = r.x + 20.0f, w = r.w - 40.0f, y = r.y + 14.0f;
+  (void)u;
+  if (maisFoco >= n) maisFoco = n - 1;
+  for (i = 0; i < n; i++) {
+    int f = i == maisFoco, tinta = f ? plrui_tinta() : 243;
+    float kt = tinta / 255.0f, al = l[i].habilitada ? 1.0f : 0.4f;
+    GfxRect c = { x - 8.0f, y, w + 16.0f, 44.0f };
+    if (f) plrui_pilula_foco(c, a);
+    gfx_icone((GfxRect){ x + 8.0f, y + 10.0f, 24.0f, 24.0f }, iconeBotao(l[i].id), kt, kt, kt, a * al);
+    { TxtLinha t = txt_linha(f ? TXT_ILHA_PERGUNTA : TXT_ILHA_TEXTO, i18n(rotuloBotao(l[i].id)),
+                             tinta, tinta, tinta, (int)(255 * al));
+      txt_desenhar_alpha(t, x + 46.0f, y + (44.0f - t.h) * 0.5f, a); }
+    y += 48.0f;
+  }
+}
+static int ativarBotao(int i, int repetiu);
+static int maisTecla(SDL_Keycode k) {
+  PlrAcao l[PLR_NBTNS];
+  int n;
+  if (!maisAberto) return 0;
+  n = transporteMontar(l, 2);
+  if (n <= 0) { maisAberto = 0; return 0; }
+  if (k == SDLK_UP) { if (maisFoco > 0) maisFoco--; return 1; }
+  if (k == SDLK_DOWN) { if (maisFoco < n - 1) maisFoco++; return 1; }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    int id = l[maisFoco < n ? maisFoco : n - 1].id;
+    maisAberto = 0;
+    ativarBotao(id, 0);
+    return 1;
+  }
+  maisAberto = 0;   // Voltar ou qualquer outra tecla fecha
+  return 1;
 }
 
 static void corLegenda(int i,int *r,int *g,int *b){
@@ -6486,6 +6572,10 @@ static void desenharAcoesEpisodioCorpo(void){
   // defeito de fundo; sobrou uma.
   (void)prox;
   if(!trecho){skipFoco=0;return;}
+  // A36 (lista 6): com o cartao do proximo episodio no ar, a pilula "Pular
+  // creditos" sai: eram dois botoes brancos iguais disputando o OK. O cartao ja
+  // oferece as duas saidas (ficar / assistir o proximo).
+  if(posplay_visivel()){skipFoco=0;return;}
   {
     // PULAR ABERTURA/RESUMO/CREDITOS (Glass UI): pilula de verdade no material
     // da ilha, na margem de 96 (era 64). Com o OSD escondido ela fica sozinha
@@ -7587,6 +7677,21 @@ static void player_desenhar_(Uint32 agora) {
     pd.w = MT_CORPO_W; pd.h = mtAltura(); pd.corpo = corpoMarcar;
     plrilha_pedir(&pd);
   }
+  // R7 (lista 6): o "Mais opcoes".
+  if (maisAberto && (!aberto || saindo)) maisAberto = 0;
+  if (maisAberto) {
+    PlrAcao l[PLR_NBTNS];
+    int n = transporteMontar(l, 2);
+    PlrIlhaPedido pd;
+    if (n <= 0) maisAberto = 0;
+    else {
+      memset(&pd, 0, sizeof pd);
+      pd.icone = "aj_ellipsis"; pd.texto = i18n("Mais op\xc3\xa7\xc3\xb5""es");
+      pd.semFim = 1; pd.aberta = 1; pd.video = 1;
+      pd.w = 560.0f; pd.h = 28.0f + 48.0f * (float)n; pd.corpo = corpoMais;
+      plrilha_pedir(&pd);
+    }
+  }
   // Ajuste fino: o video vai ao tempo ajustado quando ele para de apertar.
   if (mtBuscaEm && (!mtAberto || saindo)) mtBuscaEm = 0;
   if (mtBuscaEm && (Sint32)(SDL_GetTicks() - mtBuscaEm) >= 0) {
@@ -8383,6 +8488,11 @@ void player_shot_minutagem(int modo, int lin, int col, int ajuste) {
   minutagem_definir_nao_possui(MT_RECAP, 1);
   minutagem_marcar(MT_EN_INI, 2810);
   mtAberto = 1; mtAtalho = 0; mtLin = lin; mtCol = col; mtAjuste = ajuste;
+}
+// R7: a fileira com o "Mais opcoes" em foco (e o menu dele aberto).
+void player_shot_mais(int abrirMenu) {
+  tocando = 0; pausaPessoa = 1;
+  botao = PLR_MAIS; maisFoco = 0; maisAberto = abrirMenu;
 }
 // O aviso da ilha que esta no ar ("" sem aviso): a nota do HDR10 (dvtela.h).
 const char *player_shot_toast_texto(Uint32 agora) { return toastAte > agora ? toastTexto : ""; }

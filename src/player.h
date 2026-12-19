@@ -363,6 +363,7 @@ void player_shot_foco(int botao, int barra);
 void player_shot_toast(Uint32 agora, const char *texto, const char *icone, int ambar, int modo);
 void player_shot_esconder(void);
 void player_shot_minutagem(int modo, int lin, int col, int ajuste);
+void player_shot_mais(int abrirMenu);   // R7 (lista 6)
 const char *player_shot_toast_texto(Uint32 agora);
 void player_shot_carregando(int sim);
 void player_shot_buscando(int sim);

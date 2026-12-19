@@ -6554,7 +6554,17 @@ static void desenhaPainelTemporada(float aSec) {
   // Dono (13/12, LDPlayer): "o poster destaque pode ficar maior" — desce ate a
   // base dos cartazes da fileira; a legenda fica na linha dos nomes.
   const float bigH = fmaxf(A31_BIG_H, postTop + A31_PH - yK), bigW = bigH * 2.0f / 3.0f;
-  const GfxRect big = { dir - bigW, yK, bigW, bigH };
+  // B17 (lista 6, 19/12): o relogio cobria o topo do poster. O poster (e a
+  // legenda) descem so o necessario para ficar logo abaixo da pilula, sem
+  // encostar, no mesmo tamanho e ainda alinhado a direita com ela.
+  float desce = 0.0f;
+  { float ix, iy, iw, ih, base;
+    if (ilha_rect(&ix, &iy, &iw, &ih) && ih > 1.0f)
+      base = (iy + ih) * gfx_escala_txt() / gfx_escala();      // pilula: do espaco dela para o da tela
+    else base = (NV_CHROME_TOP + NV_CHROME_H) * gfx_escala_txt() / gfx_escala();
+    base += 16.0f;
+    if (base > 104.0f) desce = fminf(base - 104.0f, 60.0f); }
+  const GfxRect big = { dir - bigW, yK + desce, bigW, bigH };
   // Alta resolucao (w500, sobra para o tamanho dele na TV) para o grande; a
   // fileira usa a versao leve. Os VIZINHOS ja sao pedidos agora, para trocar
   // de temporada sem esperar a imagem grande.
@@ -7838,7 +7848,7 @@ static void desenhaListaColecao(float a) {
   // colecoes deixa o fundo sempre frost ou blur, ta feio assim", 04/10/2026).
   // Ajustes > Fundo = Frost fica Frost; qualquer outro vira a arte borrada da
   // colecao (fundo.c: a arte desfocada), e sem a arte ainda cai no Frost.
-  { int modo = fundo_modo() == FUNDO_FROST ? FUNDO_FROST : FUNDO_BORRADA;
+  { int modo = fundo_modo() == FUNDO_FROST || fundo_modo() == FUNDO_PRETO ? fundo_modo() : FUNDO_BORRADA;
     if (modo == FUNDO_BORRADA && (!fundo[0] || !tf))
       modo = FUNDO_FROST;
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a);
@@ -8883,7 +8893,7 @@ static void carFundo(void) {
   GLuint texAtual = arteAtual ? tex_obter_hero(arteAtual) : 0;
   int k, modo = fundo_modo();
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
-  int especial = !comTrailer && (modo == FUNDO_FROST ||
+  int especial = !comTrailer && (modo == FUNDO_FROST || modo == FUNDO_PRETO ||
       (modo == FUNDO_BORRADA && texAtual && !arteDetalheEhPoster(idx)));
   // A FOLHA FECHA EM UM TERCO DA ABERTURA (e abre so no ultimo terco da
   // volta): e quando ela fica opaca que a home deixa de ser desenhada, e home +
@@ -9067,7 +9077,7 @@ static void detalheFundo(float s) {
   }
   // Frost independe da textura; a arte e apenas a camada opcional do topo.
   if (modo == FUNDO_ARTE || comTrailer ||
-      (modo != FUNDO_FROST && (artePoster || !tex))) {
+      (modo != FUNDO_FROST && modo != FUNDO_PRETO && (artePoster || !tex))) {
     desenhaArteDetalhe(alvo, tex, arte, artePoster,
                        tex ? aEntrada * (1.0f - 0.85f * pg) : 1.0f, pg);
     return;

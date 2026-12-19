@@ -19,6 +19,9 @@ void rede_resposta_limpar(RedeResposta *resposta) {
   (void)resposta; abort();
 }
 
+// A36 (lista 6): o cartao le o Encerramento marcado (minutagem.h); aqui nao ha marcas.
+double minutagem_valor(int campo) { (void)campo; return 0; }
+int minutagem_nao_possui(int trecho) { (void)trecho; return 0; }
 static CatItem titulo;
 static CatEp episodios[2];
 static int preparar = 1, atualT = 1, atualE = 1, velocidade = 100;
@@ -235,7 +238,7 @@ int main(void) {
   for (int i = 0; i < 30; i++) quadro(1145, 1);
   assert(pedidos == 1);
   // O fluxo real fecha/abre o player ANTES de addons_buscar do proximo.
-  quadro(1150, 1); dispensar(SDLK_RETURN);
+  quadro(1150, 1); dispensar(SDLK_RIGHT); dispensar(SDLK_RETURN);   /* A36: foco nasce em Ficar */
   { int t, e; assert(posplay_pediu_episodio(&t, &e) && t == 1 && e == 2); }
   posplay_fechar(); posplay_fechar();
   buscarTitulo("tt42:1:2", "series");
@@ -325,7 +328,7 @@ int main(void) {
     free(l); }
   quadro(1150, 1);
   { int antesCancelar = cancelamentos556;
-    dispensar(SDLK_RETURN);
+    dispensar(SDLK_RIGHT); dispensar(SDLK_RETURN);   /* A36 */
     assert(cancelamentos556 == antesCancelar); }
   { int t, e; assert(posplay_pediu_episodio(&t, &e) && t == 0 && e == 2); }
   buscarTitulo("tt42:0:2", "series");

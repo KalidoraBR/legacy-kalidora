@@ -27,6 +27,7 @@
 #include "iconeapp.h"
 #include "logoapp.h"
 #include "registro.h"
+#include "plrbotoes.h"
 #include "entrada_texto.h"
 #include "addonsui.h"
 #include "pluginsui.h"
@@ -4328,6 +4329,8 @@ void app_evento(const SDL_Event *e) {
       !registro_aberto()) { stream_folha_evento(e); return; }
 #endif
   if (registro_evento(e)) return;
+  // R7 (lista 6): o editor "Botoes do player", modal por cima dos Ajustes.
+  if (plrbotoes_editor_evento(e)) return;
   // O painel de envio do registro (Ajustes > Enviar registro, ou o "Enviar
   // agora" do painel): modal, come o teclado enquanto aberto.
   if (registro_envio_evento(e)) return;
@@ -7568,6 +7571,8 @@ void app_desenhar(Uint32 agora) {
   if (!registro_aberto()) diagnostico_intro_desenhar(agora);
   // O MEDIDOR DE DESEMPENHO (Ajustes > Desempenho desta TV) nao e mais camada
   // propria: e conteudo da ilha do relogio (ilha.c, plrilha.c; desempenho.h).
+  CAMADA_SE(plrbotoes_editor_aberto());
+  plrbotoes_editor_desenhar();   // R7 (lista 6)
   CAMADA_SE(registro_aberto());
   registro_desenhar();
   // A ilha do relogio fica acima do painel de registro, no canto de sempre.

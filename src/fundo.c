@@ -425,6 +425,9 @@ static void frostTela(GfxRect r, float raioPx, float a) {
 }
 void fundo_desenhar_modo(int modo, GfxRect r, float raioPx, const char *c, float a) {
   if (r.w < 1 || r.h < 1 || a <= 0.003f) return;
+  // R8: com o tema Preto, quem pede o Frost fixo (os Ajustes, a Novidades, a
+  // reserva do detalhe sem arte) tambem recebe o preto: o tema e do app inteiro.
+  if (modo == FUNDO_PRETO || (modo == FUNDO_FROST && gfx_tema_preto)) { gfx_cor(r, raioPx / r.h, 0, 0, 0, a); return; }
   if (modo == FUNDO_FROST) {
     frostTela(r, raioPx, a);
     return;

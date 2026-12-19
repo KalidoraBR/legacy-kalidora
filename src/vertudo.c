@@ -2567,7 +2567,7 @@ static void fundoColecao(float a) {
   GLuint t=0;
   const char *art=collection?(collection->editorial&&collection->detailHero[0]
                               ?collection->detailHero:col_banner(collection)):"";
-  int modo=fundo_modo()==FUNDO_FROST?FUNDO_FROST:FUNDO_BORRADA;
+  int modo=fundo_modo()==FUNDO_FROST||fundo_modo()==FUNDO_PRETO?fundo_modo():FUNDO_BORRADA;
   if(art&&art[0])t=tex_obter_hero(art);   /* a Borrada desfoca esta textura */
   if(modo==FUNDO_BORRADA&&!t)modo=FUNDO_FROST;
   fundo_desenhar_modo(modo,tela,0.0f,art,a);

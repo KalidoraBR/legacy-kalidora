@@ -50,7 +50,7 @@ int main(void) {
   posplay_atualizar(.016f, 14000, 2322, 2574, 1, 0, 1);
   posplay_atualizar(.016f, 300000, 2574, 2574, 1, 0, 1);
   assert(posplay_visivel() && !pedir());
-  assert(tecla(SDLK_RETURN) == 1 && pedir());
+  assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36 */ && pedir());
   ajustes_shot_valor("proximoAutoLocal", 0);
   ajustes_shot_valor("proximoContagemLocal", 5);
   puts("posplay #470: countdown starts with card, dismiss and autoplay off preserved");
@@ -70,7 +70,7 @@ int main(void) {
   posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);
   assert(!posplay_visivel());
   posplay_recuar(); assert(posplay_visivel() && !pedir());
-  assert(tecla(SDLK_RETURN) == 1);
+  assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36 */);
   posplay_recuar(); posplay_aguardar_busca(1);
   assert(pedir() && !pedir()); // OK manual sobrevive ao cancelamento automatico
 
@@ -92,7 +92,7 @@ int main(void) {
   posplay_recuar();
   posplay_atualizar(.016f, 18000, 3514, 3600, 1, 0, 1);
   assert(posplay_visivel() && !pedir());
-  assert(tecla(SDLK_RETURN) == 1 && pedir());
+  assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1   /* A36 */ && pedir());
   // Pedido ja consumido nao pode ressuscitar o cartao ao cancelar uma busca.
   abrirContagem();
   posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);

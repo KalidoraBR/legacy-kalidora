@@ -2842,7 +2842,21 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
 }
 
+// R8 (lista 6): TEMA PRETO. Superficies escuras com puxada de azul (os
+// paineis, cartoes e menus #1A1C21, #2B2D34...) viram um cinza NEUTRO um pouco
+// mais escuro, sem azul. Cor clara ou saturada (acento, foco, avisos) passa
+// igual: so mexe no que e escuro (canal maior < 0,32).
+int gfx_tema_preto;
+void gfx_tema_neutro(float *r, float *g, float *b) {
+  float mx = *r > *g ? (*r > *b ? *r : *b) : (*g > *b ? *g : *b);
+  float mn = *r < *g ? (*r < *b ? *r : *b) : (*g < *b ? *g : *b);
+  float v;
+  if (!gfx_tema_preto || mx >= 0.32f || mx - mn < 0.008f) return;
+  v = (0.2126f * *r + 0.7152f * *g + 0.0722f * *b) * 0.72f;
+  *r = *g = *b = v;
+}
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
+  gfx_tema_neutro(&cr, &cg, &cb);
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, ca);
 }
 // SOMBRA SOB UM PAINEL OPACO, SEM O MIOLO. A mancha (GFX_SOMBRA) de uma ilha
@@ -3379,6 +3393,7 @@ void gfx_mascara_opaca(GfxRect r, float raioPx) {
 // gfx_sombra_vazada). Na C9 do dono o miolo da ilha (0,82 tela) era a maior
 // camada MISTURADA por quadro dos Ajustes. Sem as condicoes, gfx_cor de sempre.
 void gfx_cor_painel(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
+  gfx_tema_neutro(&cr, &cg, &cb);
   GfxRect r0 = r;   // gfx_cor/gfx_rect aplicam a transformacao e a escala sozinhos
   float m, sub[4], ex, ey, area, x0, y0, x1, y1;
   int sx0, sy0, sx1, sy1;
@@ -4068,6 +4083,8 @@ void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a
       vidPend.scrT[0] = vidPend.scrB[0] = 0x12 / 255.0f;
       vidPend.scrT[1] = vidPend.scrB[1] = 0x14 / 255.0f;
       vidPend.scrT[2] = vidPend.scrB[2] = 0x18 / 255.0f;
+      if (gfx_tema_preto) vidPend.scrT[0] = vidPend.scrB[0] = vidPend.scrT[1] = vidPend.scrB[1] =
+                          vidPend.scrT[2] = vidPend.scrB[2] = 0x0e / 255.0f;
       vidPend.scrT[3] = 0.90f * al; vidPend.scrB[3] = 1.06f * al;
     } else {
       vidPend.scrT[0] = vidPend.scrB[0] = 0x1a / 255.0f;

@@ -386,7 +386,9 @@ object NvPlayer {
 
     private class CargaPlayer(val minMs: Int, maxMs: Int, val bytes: Int, preparando: Boolean) :
         DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-            minMs, maxMs, 2_500, 5_000, bytes, false, 0, false) {
+            // KALIDORA (18/12): 15 s de back buffer a partir do quadro-chave, como o
+            // Kalyflix: voltar 10 s depois de uma pausa sai do que ja esta na memoria.
+            minMs, maxMs, 2_500, 5_000, bytes, false, 15_000, true) {
         @Volatile var adotada = !preparando
         @Volatile var cancelada = false
         // At most 1/16 of the heap (1/32 on low-RAM, where the active player
@@ -1250,14 +1252,16 @@ object NvPlayer {
         val totalMem = am?.let { a -> android.app.ActivityManager.MemoryInfo().also { a.getMemoryInfo(it) }.totalMem } ?: 0L
         val poucaRam = (am != null && (am.isLowRamDevice || am.memoryClass <= 128 ||
                         (totalMem in 1L..(3L shl 30)))).also { poucaRamAparelho = it }
-        val tetoBuffer = if (poucaRam) (heap / 8).coerceIn(24L shl 20, 48L shl 20).toInt()
-                         else (heap / 4).coerceIn(32L shl 20, 96L shl 20).toInt()
+        // KALIDORA (18/12): teto maior para a pausa ficar no buffer (o back buffer
+        // de 15 s tambem mora aqui). Medido na TV pelo PSS.
+        val tetoBuffer = if (poucaRam) (heap / 5).coerceIn(24L shl 20, 96L shl 20).toInt()
+                         else (heap / 4).coerceIn(32L shl 20, 128L shl 20).toInt()
         // preset = MiB from Settings (0 Auto). ExoPlayer holds it in the Java heap: never past heap/3.
         // Auto with a high declared bitrate: 48 MB is ~7 s of a 52.8 Mbps remux
         // (TCL rebuffered every 12-30 s). Aim at 30 s of it, never past heap/5
         // and 80 MB on low RAM (the 575 MB PSS kill), heap/3 and 192 MB otherwise.
         val porBitrate = kbps.toLong() * 1000 / 8 * 30
-        val tetoAlto = if (poucaRam) minOf(heap / 5, 80L shl 20) else minOf(heap / 3, 192L shl 20)
+        val tetoAlto = if (poucaRam) minOf(heap / 5, 96L shl 20) else minOf(heap / 3, 192L shl 20)
         val autoBytes = porBitrate.coerceAtMost(tetoAlto).coerceAtLeast(tetoBuffer.toLong()).toInt()
         val (minMs, maxMs, bytes) = if (preset > 0)
             Triple(50_000, 150_000, minOf(preset.toLong() shl 20, heap / 3).toInt())

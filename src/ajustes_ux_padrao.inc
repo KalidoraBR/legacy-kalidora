@@ -375,4 +375,5 @@
   0, 0, 0, 0, 0, 0, /* KALIDORA: official Nuvio account (read-only) actions */
   0, /* KALIDORA: bring plugins from official Nuvio (action) */
   0, /* KALIDORA: keep in step with official Nuvio (action) */
-  0, /* KALIDORA (12/12): reload HLS/DASH source on play after a long pause (Android): On */
+  1, /* KALIDORA (18/12): reload HLS/DASH source on play after a long pause (Android): Off —
+        play after a pause continues from the kept buffer, like the Kalyflix */

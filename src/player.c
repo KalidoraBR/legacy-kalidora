@@ -7688,6 +7688,15 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
     ponteiro_alvo_arrastavel();
   }
   { float bufFrac = (!ehCanal() && duracaoSeg > 0.0f) ? anim_clamp(video_buffer_fim() / duracaoSeg, 0.0f, 1.0f) : 0.0f;
+    // KALIDORA (18/12, dono): BARRA DE BUFFER no VOD, como no YouTube. O
+    // video_buffer_fim so responde no ao vivo; no filme/serie o player manda
+    // 1x/s quantos segundos ha carregados a frente (VideoStats.bufferSeg).
+    if (bufFrac <= 0.0f && !ehCanal() && duracaoSeg > 0.0f) {
+      VideoStats vs;
+      video_estatisticas(&vs);
+      if (vs.bufferSeg > 0.0)
+        bufFrac = anim_clamp(frac + (float)(vs.bufferSeg / duracaoSeg), 0.0f, 1.0f);
+    }
     // OS CORTES DO TheIntroDB (abertura, resumo, creditos) que o player ja
     // tem: onde cada trecho comeca e acaba, discretos sobre o trilho.
     // KALIDORA (13/12, dono): e o COMECO DE CADA CAPITULO do arquivo (MKV do

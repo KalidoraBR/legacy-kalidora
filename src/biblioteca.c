@@ -65,6 +65,7 @@
 #include "biblioteca.h"
 #include "home.h"
 #include "posterprov.h"
+#include "posterloc.h"
 #include "contalib.h"
 #include "salvos.h"
 #include "artemetahub.h"
@@ -264,7 +265,7 @@ static int bibTinta2(void) { return 205; }
 #define BIB_POSTER_H     (330.0f * gfx_poster_k())
 #define BIB_CARD_GAP      26.0f
 #define BIB_TIT_GAP       10.0f
-#define BIB_LINHA_PASSO  (BIB_POSTER_H * (1.0f + BIB_FOCO_ESCALA * 0.5f) + BIB_TIT_GAP + 14.0f + 52.0f + 2.8f)
+#define BIB_LINHA_PASSO  (BIB_POSTER_H * (1.0f + BIB_FOCO_ESCALA * 0.5f) + BIB_TIT_GAP + 14.0f + 64.0f + 2.8f)
 #define BIB_FOCO_ESCALA    0.08f
 // Onde a grade comeca em cada estado: o mesmo y, com ou sem lista aberta — as
 // acoes da lista ocupam a faixa dos filtros.
@@ -519,7 +520,7 @@ static float alturaLinha(void) {
   if (exibicao == VIS_LISTA) return estado() == EST_LISTAS ? BIB_LL_H : BIB_LIN_H;
   if (estado() == EST_LISTAS) return BIB_LC_H;
   // poster + 10 + o titulo em ate duas linhas (o focado abre a segunda)
-  return BIB_POSTER_H + BIB_TIT_GAP + 14.0f + 52.0f;
+  return BIB_POSTER_H + BIB_TIT_GAP + 14.0f + 64.0f;   // KALIDORA (18/12): 52 -> 64, nome maior
 }
 static float passoLinha(void) {
   if (exibicao == VIS_LISTA) return estado() == EST_LISTAS ? BIB_LL_PASSO : BIB_LIN_PASSO;
@@ -1075,7 +1076,7 @@ static void menuNaCelula(int i) {
       int nc = colunas(), r = i / nc, c = i % nc;
       float x = bibX() + c * passoColuna() + (BIB_CARD_W - w) * 0.5f;
       float y = gradeY() + r * passoLinha() - scrollY + (BIB_POSTER_H - h) * 0.5f;
-      const char *arte = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
+      const char *arte = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, posterloc_url(ci->imdb, ci->tipo, ci->poster));
       ctx_abrir_cartaz(idx, (GfxRect){ x, y, w, h }, arte);
     } else ctx_abrir(idx);
   }
@@ -1512,7 +1513,7 @@ static void txtEsc(TxtLinha l, float x, float y, float esc, float a) {
 #define BIB_ESC_VAL  1.0f   /* TXT_HERO_SEC, 18 bold */
 #define BIB_ESC_MODO (20.5f / NV_FT_ROW_TITULO)
 #define BIB_ESC_N    (17.5f / NV_FT_CAPTION2)
-#define BIB_ESC_TIT  (19.5f / NV_FT_HERO_META)
+#define BIB_ESC_TIT  (23.5f / NV_FT_HERO_META)   /* KALIDORA (18/12): 19,5 -> 23,5, o dono achou miudo na TV */
 
 // O SELETOR SEGMENTADO DOS MODOS (.seg do mockup, o mesmo das Fontes e do
 // Social): conteiner pilula com 5 de recuo, cada modo com 20 de recuo e a
@@ -1814,7 +1815,7 @@ static void desenhaCartaz(const CatItem *ci, GfxRect base, float f, float a,
   float bw = base.w * esc, bh = base.h * esc;
   GfxRect card = { base.x - (bw - base.w) * 0.5f, base.y - (bh - base.h) * 0.5f, bw, bh };
   float raio = raioPx(14.0f * esc, card.w, card.h);
-  const char *arte = ci ? posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
+  const char *arte = ci ? posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, posterloc_url(ci->imdb, ci->tipo, ci->poster)) : NULL;
   if (arte && !arte[0]) arte = NULL;
   // O teto de decodificacao sai da largura pedida: a do cartaz EM FOCO (238),
   // para a arte nao amolecer quando ele sobe.
@@ -1858,8 +1859,9 @@ static void desenhaCartaz(const CatItem *ci, GfxRect base, float f, float a,
     if (f > 0.5f) {
       // Em foco: 18/600 branco (o Bold de 18, sem reducao), em ate duas
       // linhas — "Killers of the Flower Moon" inteiro, como no mockup.
-      txt_bloco_corta(TXT_HERO_SEC, ci->titulo, 255, 255, 255, base.x, ty, base.w,
-                      22.0f, a, 2);
+      // KALIDORA (18/12): 18 -> 25 (TXT_BODY), linha 29: legivel do sofa.
+      txt_bloco_corta(TXT_BODY, ci->titulo, 255, 255, 255, base.x, ty, base.w,
+                      29.0f, a, 2);
     } else {
       TxtLinha tl = txt_linha_corta(TXT_HERO_META, ci->titulo, 156, 156, 156, 255,
                                     base.w / BIB_ESC_TIT);
@@ -2073,7 +2075,7 @@ static void desenhaLinhaTitulo(const CatItem *ci, float y, float f, float a) {
   float xProgDir = xNotaIni - BIB_COL_PROG_GAP;
   GfxRect mini = { r.x + BIB_LIN_PAD, y + (BIB_LIN_H - BIB_LIN_MINI_H) * 0.5f,
                    BIB_LIN_MINI_W, BIB_LIN_MINI_H };
-  const char *arte = ci ? posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
+  const char *arte = ci ? posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, posterloc_url(ci->imdb, ci->tipo, ci->poster)) : NULL;
   if (arte && !arte[0]) arte = NULL;
   GLuint tex = arte ? tex_obter_larg(arte, BIB_LIN_MINI_W) : 0;
   float raioMini = raioPx(8.0f, mini.w, mini.h);

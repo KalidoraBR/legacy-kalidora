@@ -298,7 +298,7 @@ void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
   gfx_cor((GfxRect){ x, yy, w, h }, 0.5f, 1, 1, 1, 0.20f * a);
   if (buf > frac + 0.002f) {
     if (buf > 1.0f) buf = 1.0f;
-    gfx_cor((GfxRect){ x, yy, w * buf, h }, 0.5f, 1, 1, 1, 0.30f * a);
+    gfx_cor((GfxRect){ x, yy, w * buf, h }, 0.5f, 1, 1, 1, 0.45f * a);   // KALIDORA: mais clara (era 0.30)
   }
   // Mesmo o primeiro pixel aparece: o raio 0,5 vale para qualquer largura >= h.
   if (w * frac > 0.5f) {

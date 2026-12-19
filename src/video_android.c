@@ -1240,6 +1240,10 @@ void video_pausar(int p) {
   pausaVista = 0; pausaPedida = p ? 1 : 0;
   if (nv_recon_ativa(&recon)) reconPausado = pausaPedida;
   if (recarregarPausa >= 0) recarregarPausa = pausaPedida;
+  // KALIDORA (18/12): o prazo de "download parado" (NV_RECON_PRAZO_MS) so conta
+  // tocando. Se o buffer estava baixo quando pausou, o relogio recomeca no play;
+  // senao uma pausa longa virava reconexao na hora, sem a conexao ter caido.
+  if (voltou && bufferando) bufferDesde = SDL_GetTicks();
   kInt(mPausar, pausaPedida);
   if (!voltou || parado < RECARGA_PAUSA_MS) return;
   pthread_mutex_lock(&travaRetomada); live = liveProgressoValido; pthread_mutex_unlock(&travaRetomada);

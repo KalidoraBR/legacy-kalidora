@@ -226,7 +226,7 @@ static void cwRestamPedir(int idx, const char *imdb) {
 #define CW_MAPA_EPS 1500
 #define CW_MAPA_RENOVA 21600
 static struct {
-  char imdb[64]; int n; time_t quando;
+  char imdb[64]; int n, nLista; time_t quando;
   unsigned short t[CW_MAPA_EPS], e[CW_MAPA_EPS];
   int min[CW_MAPA_EPS];   // estreia em minutos desde 1970; INT_MIN = sem data
 } cwMapa[CW_RESTAM_N];
@@ -239,7 +239,10 @@ static int cwMapaAchar(const char *imdb) {
 static int cwMapaGuardar(const char *imdb, int idx, int n) {
   int k = cwMapaAchar(imdb), i, m = 0;
   time_t agora = time(NULL);
-  if (k >= 0 && agora - cwMapa[k].quando < 60) return k;
+  // KALIDORA (18/12, Digimon): a primeira lista que chega e a do Cinemeta (so a
+  // temporada 1, 54 ep.); a do add-on (104) vem segundos depois. Lista de outro
+  // tamanho entra na hora, sem esperar o minuto.
+  if (k >= 0 && agora - cwMapa[k].quando < 60 && cwMapa[k].nLista == n) return k;
   if (k < 0) { k = cwMapaProx; cwMapaProx = (cwMapaProx + 1) % CW_RESTAM_N; }
   for (i = 0; i < n && m < CW_MAPA_EPS; i++) {
     const CatEp *ep = cat_episodio(idx, i);
@@ -251,7 +254,7 @@ static int cwMapaGuardar(const char *imdb, int idx, int n) {
     m++;
   }
   snprintf(cwMapa[k].imdb, sizeof cwMapa[k].imdb, "%s", imdb);
-  cwMapa[k].n = m; cwMapa[k].quando = agora;
+  cwMapa[k].n = m; cwMapa[k].nLista = n; cwMapa[k].quando = agora;
   return m > 0 ? k : -1;
 }
 // Devolve quantos faltam (-1 = ainda nao se sabe) e, em *lanc, a estreia do
@@ -287,6 +290,21 @@ static int cwRestantes(const CatItem *ci, int seguir, long long *lanc) {
   // add-on em 16 temporadas): o episodio do card nao existe na lista e passa do
   // fim da temporada dele. Ai conta pela POSICAO: o N-esimo episodio da serie
   // (temporada 1 em diante, na ordem da lista) e o do card.
+  // KALIDORA (18/12, Digimon T2): temporada do card que a lista nem tem (lista
+  // curta do Cinemeta) nao e "0 restantes", e "ainda nao sei". Pede de novo.
+  { int maxT = 0;
+    for (i = 0; i < cwMapa[k].n; i++) if (cwMapa[k].t[i] > maxT) maxT = cwMapa[k].t[i];
+    if (ci->temporada > 1 && ci->temporada > maxT) {
+      static char avisado[64];
+      if (strcmp(avisado, id)) {
+        snprintf(avisado, sizeof avisado, "%s", id);
+        printf("[cw] restam %s T%dE%d: temporada fora da lista (%d ep., ate T%d); esperando a lista completa\n",
+               id, ci->temporada, ci->episodio, cwMapa[k].n, maxT);
+        fflush(stdout);
+      }
+      cwRestamPedir(idx, id);
+      return -1;
+    } }
   { int existe = 0, maxNaTemp = 0;
     for (i = 0; i < cwMapa[k].n; i++)
       if (cwMapa[k].t[i] == ci->temporada) {
@@ -335,18 +353,35 @@ contado:
   return total;
 }
 // Quadradinho (R5) e etiqueta roxa (R6): mesma altura e letra do selo.
+// KALIDORA (18/12, dono: "muito miudinho pra tela"): os selos do card de
+// Continuar assistindo (contagem, A seguir, Restantes, Novo episodio, Nova
+// temporada) usam letra 25 (TXT_BODY) e altura 36, em vez de 21/28 do selo
+// comum (badges.c), que continua igual nas outras telas.
+#define CW_SELO_TXT TXT_BODY
+#define CW_SELO_H   36.0f
 static float cwQuadro(float x, float y, const char *texto, float r, float g, float b, float fa) {
-  TxtLinha l = txt_linha(TXT_CAPTION2, texto, 245, 245, 248, 255);
-  float w = (float)l.w + 16.0f;
-  if (w < BADGE_H) w = BADGE_H;
-  gfx_cor((GfxRect){ x, y, w, BADGE_H }, 0.25f, r, g, b, fa);
-  txt_desenhar_alpha(l, x + (w - (float)l.w) * 0.5f, y + (BADGE_H - (float)l.h) * 0.5f, 1.0f);
+  TxtLinha l = txt_linha(CW_SELO_TXT, texto, 245, 245, 248, 255);
+  float w = (float)l.w + 20.0f;
+  if (w < CW_SELO_H) w = CW_SELO_H;
+  gfx_cor((GfxRect){ x, y, w, CW_SELO_H }, 0.25f, r, g, b, fa);
+  txt_desenhar_alpha(l, x + (w - (float)l.w) * 0.5f, y + (CW_SELO_H - (float)l.h) * 0.5f, 1.0f);
   return w;
 }
 static float cwQuadroLargura(const char *texto) {
-  TxtLinha l = txt_linha(TXT_CAPTION2, texto, 245, 245, 248, 255);
-  float w = (float)l.w + 16.0f;
-  return w < BADGE_H ? BADGE_H : w;
+  TxtLinha l = txt_linha(CW_SELO_TXT, texto, 245, 245, 248, 255);
+  float w = (float)l.w + 20.0f;
+  return w < CW_SELO_H ? CW_SELO_H : w;
+}
+// O selo neutro ("A seguir", "25min Restantes", "Estreia ...") no tamanho
+// novo: mesmas cores do BADGE_NEUTRO (badges.c), pilula.
+static float cwSeloLargura(const char *texto) {
+  TxtLinha l = txt_linha(CW_SELO_TXT, texto, 0, 0, 0, 255);
+  return (float)l.w + 28.0f;
+}
+static void cwSelo(float x, float y, const char *texto) {
+  TxtLinha l = txt_linha(CW_SELO_TXT, texto, 235, 235, 235, 255);
+  gfx_cor((GfxRect){ x, y, (float)l.w + 28.0f, CW_SELO_H }, 0.5f, 0.10f, 0.11f, 0.13f, 0.85f);
+  txt_desenhar_alpha(l, x + 14.0f, y + (CW_SELO_H - (float)l.h) * 0.5f, 1.0f);
 }
 // KALIDORA (Lista 4, R6): o roxo da nota do A19 (detail.c).
 #define CW_ROXO_R 0.42f
@@ -425,10 +460,10 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     else if (h && m) snprintf(selo, sizeof selo, i18n("%dh %dmin Restantes"), h, m);
     else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);
     else snprintf(selo, sizeof selo, i18n("%dmin Restantes"), m);
-    float bw = badge_largura(selo);
+    float bw = cwSeloLargura(selo);
     if (bw <= largura) {
       seloX = r.x + r.w - pad - bw;
-      badge_desenhar(seloX, r.y + pad, selo, BADGE_NEUTRO, 1.0f);
+      cwSelo(seloX, r.y + pad, selo);
     }
   }
   if (restam > 0) {

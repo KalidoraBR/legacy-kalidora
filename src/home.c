@@ -69,6 +69,7 @@ static void heroTempoInicio(int indice) {
 #include "extras.h"
 #include "diretor.h"
 #include "descoberta.h"
+#include "ilha.h"
 #include "dados.h"
 #include "tendencia.h"
 #include <strings.h>
@@ -2606,6 +2607,39 @@ static void home_evento_(const SDL_Event *e) {
     toqueHomeRetomarFoco();
   }
 #endif
+
+  // KALIDORA (18/12, dono): SEGURAR CIMA num card do Continuar assistindo
+  // atualiza a fileira (desc_refazer_continuar: conta, Trakt, Simkl). O toque
+  // que comeca o "segurar" ja subiu o foco; quando chega a repeticao da tecla
+  // (o controle segurado) o foco volta ao card, a fileira e refeita e as
+  // repeticoes seguintes sao engolidas ate soltar. Toque curto segue igual.
+  if ((e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) && !heroCinema.oculta) {
+    enum { SEGURA_MS = 350 };
+    static int seguraArmado, seguraFeito;
+    static Uint32 seguraEm;
+    static Foco seguraFoco;
+    if (e->type == SDL_KEYUP) {
+      if (e->key.keysym.sym == SDLK_UP) seguraArmado = 0;
+    } else if (e->key.keysym.sym != SDLK_UP) {
+      seguraArmado = 0;
+    } else if (!e->key.repeat) {
+      seguraArmado = home_foco_retomada();
+      seguraFeito = 0;
+      if (seguraArmado) { seguraEm = SDL_GetTicks(); seguraFoco = foco; }
+    } else if (seguraArmado) {
+      if (!seguraFeito && SDL_GetTicks() - seguraEm >= SEGURA_MS) {
+        seguraFeito = 1;
+        foco = seguraFoco;
+        focoHero = 0;
+        printf("[home] segurar cima no Continuar assistindo: atualizando a fileira\n");
+        fflush(stdout);
+        desc_refazer_continuar();
+        ilha_avisar("cw-atualizar", ILHA_INFO, "aj_rotate-cw",
+                    i18n("Atualizando Continuar assistindo\xe2\x80\xa6"), 2500u, 0);
+      }
+      return;
+    }
+  }
 
   // KALIDORA (R3): DOIS TOQUES RAPIDOS PARA CIMA num card do Continuar
   // assistindo abrem a pagina daquele titulo. O primeiro toque faz o de sempre

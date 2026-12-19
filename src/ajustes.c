@@ -766,7 +766,8 @@ typedef enum {
   AJ_NV_PLUGINS,
   AJ_NV_SEGUIR,
   // KALIDORA (12/12): ao dar play depois de uma pausa longa, recarrega a fonte
-  // em pedacos (HLS/DASH) no mesmo ponto. LOCAL, so Android, padrao Ligado.
+  // em pedacos (HLS/DASH) no mesmo ponto. LOCAL, so Android. Padrao Desligado
+  // desde 18/12: o play continua do buffer guardado, como no Kalyflix.
   AJ_RECARREGA_PAUSA,
   AJ_N
 } OpcaoId;
@@ -2464,6 +2465,10 @@ static const int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
 };
 static int performanceAutoVersao, vidroOpacVersao;
+// KALIDORA (18/12): "Recarregar apos pausa" passou a nascer Desligado. Quem ja
+// tinha Ligado gravado (o padrao antigo) passa para Desligado UMA vez; depois
+// disso a escolha da pessoa vale.
+static int recarregaPausaVersao;
 static const int performanceAuto[] = {
   AJ_AMPLIACAO_ALGO, AJ_AMPLIAR_UI, AJ_RESOLUCAO, AJ_GPU_EFEITOS,
   AJ_ANIM, AJ_VIDRO, AJ_VIDRO_FOSCO, AJ_VIDRO_QUALIDADE
@@ -3705,7 +3710,7 @@ int ajustes_hero_expandido(void) { return lig(AJ_HERO_EXPANDIDO); }
 int ajustes_ep_destaque(void) { return valor[AJ_EP_ESTILO] != 1; }
 int ajustes_traduz_criticas(void) { return lig(AJ_TRADUZ_CRITICAS); }
 int ajustes_legenda_ass_app(void) { return lig(AJ_LEG_ASS_APP); }
-int ajustes_recarrega_pausa(void) { return lig(AJ_RECARREGA_PAUSA); }   // KALIDORA, padrao Ligado   // KALIDORA, padrao Ligado
+int ajustes_recarrega_pausa(void) { return lig(AJ_RECARREGA_PAUSA); }   // KALIDORA, padrao Desligado (18/12)
 int ajustes_fonte_srv_primeiro(void) { return lig(AJ_FONTE_SRV_PRIMEIRO); }   // KALIDORA, padrao Desligado
 int ajustes_ia_auto(void) { return lig(AJ_IA_AUTO); }                   // KALIDORA (R2)
 int ajustes_ia_servico(void) { return valor[AJ_IA_SERVICO] == 1 ? 1 : 0; }
@@ -4890,6 +4895,7 @@ void ajustes_dir(const char *dir) {
   int viuLingua[3] = { 0, 0, 0 };
   int escalaVersao = 0;
   performanceAutoVersao = vidroOpacVersao = 0;
+  recarregaPausaVersao = 1;   // sem ajustes.txt ja nasce no padrao novo
   for (unsigned i = 0; i < sizeof performanceAuto / sizeof *performanceAuto; i++)
     valor[performanceAuto[i]] = valorPadrao[performanceAuto[i]];
   /* viuLingua: [AJ_LEG_LINGUA, AJ_LEG_LINGUA2, AJ_AUD_LINGUA] vistos no
@@ -4921,6 +4927,7 @@ void ajustes_dir(const char *dir) {
   notaFontes[0] = -1;
   valor[AJ_NT_ORDEM] = 0;
   f = fopen(caminho, "r");
+  if (f) recarregaPausaVersao = 0;   // o arquivo diz a versao (ausente = 0)
   if (!f) {
     efeitos720Migrar(0);
     // Nunca gravou nada: o idioma nasce automatico (o padrao de valor[]).
@@ -4994,6 +5001,7 @@ void ajustes_dir(const char *dir) {
     if (!strcmp(chave, "escalaTextoVersaoLocal")) { escalaVersao = v; continue; }
     if (!strcmp(chave, "vidroOpacVersaoLocal")) { vidroOpacVersao = v; continue; }
     if (!strcmp(chave, "performanceAutoVersaoLocal")) { performanceAutoVersao = v; continue; }
+    if (!strcmp(chave, "recarregaPausaVersaoLocal")) { recarregaPausaVersao = v; continue; }
     // "resolucao_ui" (ate a 2.0.1) virou "resolucaoUi" com Automatica na
     // frente: ver res_migrar. A chave nova, quando existe, vence.
     if (!strcmp(chave, "resolucao_ui")) { resAntiga = v; continue; }
@@ -5113,6 +5121,14 @@ void ajustes_dir(const char *dir) {
   fclose(f);
   efeitos720Migrar(1);
   if (escalaVersao < 1) gravar();
+  if (recarregaPausaVersao < 1) {
+    if (valor[AJ_RECARREGA_PAUSA] == 0) {
+      valor[AJ_RECARREGA_PAUSA] = 1;
+      printf("[ajustes] recarregar apos pausa: Ligado -> Desligado (padrao novo)\n");
+    }
+    recarregaPausaVersao = 1;
+    gravar();
+  }
   // "DINAMICA ESTILIZADA" SAIU (03/10/2026): a base tingida virou o Fundo
   // Frost, que vale para qualquer acento. Quem a tinha abre em Da arte + Frost
   // — a mesma cor viva, o mesmo fundo de um matiz so — e o arquivo e regravado.
@@ -5352,6 +5368,7 @@ static int gravar(void) {
   fprintf(f, "escalaTextoVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);
+  fprintf(f, "recarregaPausaVersaoLocal %d\n", recarregaPausaVersao);
   if (memoriaEscolhida) fprintf(f, "texturasEscolhaLocal 1\n");
   if (bibliotecaFonteEscolhida) fprintf(f, "bibliotecaFonteEscolhidaLocal 1\n");
   { int erro = ferror(f);
@@ -7956,7 +7973,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
     case AJ_TRADUZ_CRITICAS: return "Traduz para o idioma do app as críticas do Trakt que aparecem ao pausar. O original aparece primeiro e a tradução entra no lugar. Grátis pelo MyMemory (cerca de 5 mil letras por dia); com a chave da DeepL, usa a DeepL. Cada crítica é traduzida uma vez só e fica guardada nesta TV.";
-    case AJ_RECARREGA_PAUSA: return "Ligado (padrão): ao dar play depois de mais de 2 minutos pausado, as fontes que chegam em pedaços (como Plex e algumas de add-ons) recarregam no mesmo ponto, sem aviso. Evita o \"Conexão caiu\" alguns segundos depois do play. Desligado: volta a tocar como antes.";
+    case AJ_RECARREGA_PAUSA: return "Desligado (padrão): ao dar play depois de uma pausa, o vídeo continua do que já estava carregado, sem recarregar a fonte. Só reconecta se o carregado acabar e a conexão cair de verdade. Ligado: ao dar play depois de mais de 2 minutos pausado, as fontes que chegam em pedaços (HLS/DASH, como Plex e algumas de add-ons) recarregam no mesmo ponto.";
     case AJ_LEG_ASS_APP: return "Legendas ASS embutidas no vídeo (comuns em animes) aparecem com as cores, posições, fontes e letreiros do arquivo, desenhadas pelo app. Desligado: o player do Android mostra só o texto, sem estilo, como antes. Vale a partir do próximo vídeo.";
     case AJ_IA_AUTO: return "Quando o vídeo não tem legenda em português (nem nos addons nem embutida), traduz para o português uma legenda de outro idioma enquanto você assiste, começando do ponto em que está. Ordem da origem: embutida no vídeo, do servidor de mídia (Jellyfin) e em inglês de addon. Desligado: só traduz quando você escolher no menu de legendas.";
     case AJ_IA_SERVICO: return "Qual IA faz a tradução. Gemini (Google) tem chave gratuita e traduz melhor. Groq também é gratuito, mas a tradução costuma ser mais fraca.";

@@ -377,3 +377,4 @@
   0, /* KALIDORA: keep in step with official Nuvio (action) */
   1, /* KALIDORA (18/12): reload HLS/DASH source on play after a long pause (Android): Off —
         play after a pause continues from the kept buffer, like the Kalyflix */
+  0, /* KALIDORA (19/12): Banco de Minutagens web-app link (action; lives in minutagem.txt) */

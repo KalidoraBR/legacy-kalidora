@@ -109,6 +109,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 #include "relogio.h"
 #include "intro.h"
 #include "capmkv.h"
+#include "minutagem.h"   /* KALIDORA (19/12): marcar minutagem no player */
 #include "proximo.h"
 #include "creditosauto.h"
 #include "credfonte.h"
@@ -238,7 +239,9 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 // IDs estaveis: a ordem visual e de navegacao vem de transporteAcoes.
 // Na serie, Anterior/Proximo ficam ao lado do Play; o restante conserva a ordem.
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
-       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_CAPITULOS, PLR_PULACAP, PLR_VOLTACAP, PLR_NBTNS };
+       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_CAPITULOS, PLR_PULACAP, PLR_VOLTACAP,
+       PLR_MARCAR,   /* KALIDORA (19/12): marcar minutagem (minutagem.h) */
+       PLR_NBTNS };
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
 static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
@@ -3600,6 +3603,141 @@ static int capTecla(SDL_Keycode k) {
   return 1;
 }
 
+// --- MENU "MARCAR MINUTAGEM" (KALIDORA, 19/12, dono) --------------------------
+// Com o episodio PAUSADO, o botao do cronometro (pl_timer, e nao o marcador
+// pl_bookmark, que ja e dos Capitulos) abre esta lista: OK num tempo marca
+// onde o video esta; Esquerda apaga a linha; "Enviar" manda tudo ao Banco de
+// Minutagens (minutagem.h), que confirma no celular. Voltar fecha.
+// So aparece em episodio de serie que o app ainda NAO sabe a abertura
+// (TheIntroDB, IntroDB, AniSkip ou capitulo do arquivo): onde o botao de
+// pular abertura ja funciona, nao ha o que marcar.
+enum { MTL_ENVIAR = MT_N, MTL_LIMPAR, MTL_N };
+static int mtAberto, mtFoco;
+static const char *mtRotulo(int i) {
+  switch (i) {
+    case MT_AB_INI: return "In\xc3\xad""cio da abertura";
+    case MT_AB_FIM: return "Fim da abertura";
+    case MT_RE_INI: return "In\xc3\xad""cio do recap";
+    case MT_RE_FIM: return "Fim do recap";
+    case MT_EN_INI: return "In\xc3\xad""cio do encerramento";
+    case MT_EN_FIM: return "Fim do encerramento";
+    case MTL_ENVIAR: return "Enviar ao banco de minutagem";
+    default: return "Apagar marca\xc3\xa7\xc3\xb5""es";
+  }
+}
+// O episodio que esta tocando, para as marcas serem DELE (trocar zera).
+static void mtSincronizar(void) {
+  const CatItem *c = item();
+  int tt = 0, te = 0;
+  long tmdb;
+  if (!c || ehCanal() || epT < 0 || epE <= 0) return;
+  tmdb = tmdbDoTocando(&tt, &te);
+  if (tmdb <= 0) { tmdb = c->tmdb > 0 ? c->tmdb : 0; tt = te = 0; }
+  minutagem_episodio(c->imdb, tmdb, tt, te, epT, epE, c->titulo);
+}
+// O app ja sabe onde a abertura deste episodio esta?
+static int mtAberturaConhecida(void) {
+  IntroTrecho tr[8];
+  int n = intro_trechos(tr, 8), i;
+  for (i = 0; i < n; i++) if (tr[i].tipo == INTRO_ABERTURA) return 1;
+  return 0;
+}
+static int mtDisponivel(void) {
+  if (ehCanal() || epT < 0 || epE <= 0 || saindo || erroFonte) return 0;
+  if (mtAberto) return 1;
+  if (tocando || !pausaPessoa) return 0;
+  mtSincronizar();
+  return minutagem_qtd() > 0 || !mtAberturaConhecida();
+}
+static void corpoMarcar(GfxRect r, float a, void *u) {
+  float x = r.x + 20.0f, w = r.w - 40.0f, y = r.y + 14.0f;
+  int i;
+  (void)u;
+  for (i = 0; i < MTL_N; i++) {
+    char t[48];
+    int foco = i == mtFoco;
+    if (i == MTL_ENVIAR) y += 10.0f;   // as duas acoes separadas dos tempos
+    if (foco) gfx_cor((GfxRect){ x - 8.0f, y - 4.0f, w + 16.0f, 40.0f }, 0.5f, 1, 1, 1, 0.16f * a);
+    t[0] = 0;
+    if (i < MT_N) {
+      double v = minutagem_valor(i);
+      if (v >= 0.0) plrui_tempo(t, sizeof t, v);
+      else snprintf(t, sizeof t, "%s", "\xe2\x80\x94");   // travessao: nao marcado
+    } else if (i == MTL_ENVIAR) {
+      if (minutagem_enviando()) snprintf(t, sizeof t, "%s", i18n("Enviando\xe2\x80\xa6"));
+      else if (minutagem_enviado()) snprintf(t, sizeof t, "%s", i18n("Enviado"));
+    }
+    { TxtLinha lt = txt_linha(TXT_ILHA_TEXTO, t, 243, 242, 239, foco ? 235 : 150);
+      TxtLinha ln = txt_linha_corta(foco ? TXT_ILHA_PERGUNTA : TXT_ILHA_TEXTO, i18n(mtRotulo(i)),
+                                    243, 242, 239, foco ? 255 : 200, w - lt.w - 24.0f);
+      // A cor do tipo, a mesma da barra: abertura azul, recap ambar, encerramento roxo.
+      if (i < MT_N) {
+        static const float cor[3][3] = { { 0.31f, 0.61f, 1.0f }, { 1.0f, 0.75f, 0.20f }, { 0.72f, 0.48f, 1.0f } };
+        const float *k = cor[i / 2];
+        gfx_cor((GfxRect){ x, y + 11.0f, 10.0f, 10.0f }, 0.5f, k[0], k[1], k[2], a);
+        txt_desenhar_alpha(ln, x + 22.0f, y + (32.0f - ln.h) * 0.5f, a);
+      } else txt_desenhar_alpha(ln, x, y + (32.0f - ln.h) * 0.5f, a);
+      txt_desenhar_alpha(lt, x + w - lt.w, y + (32.0f - lt.h) * 0.5f, a); }
+    y += 40.0f;
+  }
+}
+static void mtAbrir(void) {
+  int i;
+  mtSincronizar();
+  mtFoco = 0;
+  // Abre no primeiro tempo que falta: marcou o inicio, o OK seguinte e o fim.
+  for (i = 0; i < MT_N; i++) if (minutagem_valor(i) < 0.0) { mtFoco = i; break; }
+  mtAberto = 1;
+}
+static void mtEnviar(void) {
+  int r = minutagem_enviar(duracaoSeg);
+  if (r == -2) player_toast(i18n("Marque pelo menos um tempo antes de enviar."), 3000);
+  else if (r == -1)
+    player_toast_ex(i18n("Coloque o link do banco de minutagem em Ajustes, Contas e servi\xc3\xa7os."),
+                    5000, "pl_triangle-alert", 1);
+  else if (r == 0) player_toast(i18n("Ainda enviando o anterior."), 2500);
+  else { mtAberto = 0; player_toast_ex(i18n("Enviando ao banco de minutagem\xe2\x80\xa6"), 2500, "pl_timer", 0); }
+}
+// 1 = a tecla era do menu.
+static int mtTecla(SDL_Keycode k) {
+  if (!mtAberto) return 0;
+  if (k == SDLK_UP) { if (mtFoco > 0) mtFoco--; return 1; }
+  if (k == SDLK_DOWN) { if (mtFoco < MTL_N - 1) mtFoco++; return 1; }
+  if (k == SDLK_LEFT) { if (mtFoco < MT_N) minutagem_apagar(mtFoco); return 1; }
+  if (k == SDLK_RIGHT) return 1;
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    mtSincronizar();
+    if (mtFoco < MT_N) {
+      double p = video_pos();
+      if (!isfinite(p) || p < 0.0) p = posSeg;
+      minutagem_marcar(mtFoco, p);
+      // Marcou o inicio: desce para o fim do mesmo trecho.
+      if (!(mtFoco & 1) && minutagem_valor(mtFoco + 1) < 0.0) mtFoco++;
+    } else if (mtFoco == MTL_ENVIAR) mtEnviar();
+    else minutagem_limpar();
+    return 1;
+  }
+  mtAberto = 0;   // Voltar ou qualquer outra tecla fecha
+  return 1;
+}
+// Os trechos marcados sobre a barra de progresso, na cor de cada tipo.
+static void mtDesenharBarra(float bx, float y, float bw, float a) {
+  static const float cor[3][3] = { { 0.31f, 0.61f, 1.0f }, { 1.0f, 0.75f, 0.20f }, { 0.72f, 0.48f, 1.0f } };
+  int k;
+  if (duracaoSeg <= 0.0f || a <= 0.01f || !minutagem_qtd()) return;
+  for (k = 0; k < 3; k++) {
+    double ini = minutagem_valor(k * 2), fim = minutagem_valor(k * 2 + 1);
+    float x0, x1;
+    if (ini < 0.0 && fim < 0.0) continue;
+    if (ini < 0.0) ini = fim;
+    if (fim < ini) fim = ini;
+    x0 = bx + bw * anim_clamp((float)(ini / duracaoSeg), 0.0f, 1.0f);
+    x1 = bx + bw * anim_clamp((float)(fim / duracaoSeg), 0.0f, 1.0f);
+    if (x1 - x0 < 4.0f) x1 = x0 + 4.0f;
+    gfx_cor((GfxRect){ x0, y - 12.0f, x1 - x0, 5.0f }, 0.5f, cor[k][0], cor[k][1], cor[k][2], a);
+  }
+}
+
 typedef struct { int id, habilitada; } PlrAcao;
 static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
 static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
@@ -3620,6 +3758,8 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   a[n++] = (PlrAcao){PLR_FONTES, 1};
   // KALIDORA (08/12, B4): so quando o arquivo trouxe capitulos (2 ou mais).
   if (!ehCanal() && capmkv_lista(NULL, 0) > 1) a[n++] = (PlrAcao){PLR_CAPITULOS, 1};
+  // KALIDORA (19/12): so pausado, e so sem abertura conhecida (mtDisponivel).
+  if (serie && mtDisponivel()) a[n++] = (PlrAcao){PLR_MARCAR, 1};
   if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
   if (serie) a[n++] = (PlrAcao){PLR_NESTE, 1};
   return n;
@@ -4485,6 +4625,7 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_FONTES: pedFontes = 1; break;
     case PLR_NESTE: nesteAberto = 1; nesteT = epT; nesteE = epE; break;
     case PLR_CAPITULOS: capAbrir(); break;
+    case PLR_MARCAR: mtAbrir(); break;   // KALIDORA (19/12)
     case PLR_PULACAP: {
       MkvCap c[MKV_MAX_CAPS]; int nc, i;
       if (repetiu) return 0;   // OK segurado nao atravessa o filme
@@ -4559,6 +4700,7 @@ void player_evento(const SDL_Event *e) {
   pausao_activity();
   if (nesteAberto) { nesteAberto = 0; return; }
   if (capTecla(k)) return;   // KALIDORA (08/12, B4)
+  if (mtTecla(k)) return;    // KALIDORA (19/12): marcar minutagem
 
   // DIGITAR O NUMERO DO CANAL (M7): 1-9 (e o 0 com digitacao em curso) montam o
   // numero; 1,5 s sem tecla ou OK confirma; Voltar cancela so o numero.
@@ -5631,6 +5773,7 @@ static const char *iconeBotao(int i) {
     case PLR_CAPITULOS: return "pl_bookmark";
     case PLR_PULACAP:   return "pl_skip-forward";
     case PLR_VOLTACAP:  return "pl_skip-back";
+    case PLR_MARCAR:    return "pl_timer";   // KALIDORA (19/12): o marcador e dos Capitulos
     default:            return epE > 0 ? "pl_list-video" : "pl_film";
   }
 }
@@ -5647,6 +5790,7 @@ static const char *rotuloBotao(int i) {
     case PLR_CAPITULOS: return "Cap\xc3\xadtulos";
     case PLR_PULACAP:   return "Pr\xc3\xb3ximo cap\xc3\xadtulo";
     case PLR_VOLTACAP:  return "Cap\xc3\xadtulo anterior";
+    case PLR_MARCAR:    return "Marcar minutagem";
     default:            return ehCanal() ? "Guia" : epE > 0 ? "Epis\xc3\xb3""dios" : "Relacionados";
   }
 }
@@ -7202,6 +7346,24 @@ static void player_desenhar_(Uint32 agora) {
     plrilha_pedir(&pd);
   }
 
+  // KALIDORA (19/12): o menu de marcar minutagem e a resposta do banco.
+  if (mtAberto && (!aberto || saindo || ehCanal())) mtAberto = 0;
+  if (mtAberto) {
+    PlrIlhaPedido pd;
+    mtSincronizar();
+    memset(&pd, 0, sizeof pd);
+    pd.icone = "pl_timer"; pd.texto = i18n("Marcar minutagem");
+    pd.semFim = 1; pd.aberta = 1; pd.video = 1;
+    pd.w = 640.0f; pd.h = 38.0f + 40.0f * (float)MTL_N; pd.corpo = corpoMarcar;
+    plrilha_pedir(&pd);
+  }
+  { int r = minutagem_resultado();
+    if (r == MT_RES_OK)
+      player_toast_ex(i18n("Chegou no banco de minutagem. Confirme no celular."), 4500, "pl_check", 0);
+    else if (r == MT_RES_FALHOU)
+      player_toast_ex(i18n("N\xc3\xa3o deu para enviar ao banco de minutagem. Confira o link e a internet."),
+                      5000, "pl_triangle-alert", 1); }
+
   // --- avisos do player: a PILULA DA ILHA que abre (plrilha.h) --------------
   // Era uma pilula de 128 px cheia de acento no meio da tela (o acento como
   // decoracao). Agora o aviso abre a pilula do canto para 64, com o icone do
@@ -7715,7 +7877,8 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
         caps[nCaps++] = (float)(cm[i].inicio / duracaoSeg);
       for (i = 0; i < nCaps; i++) if (caps[i] <= 0.0f || caps[i] >= 1.0f) caps[i--] = caps[--nCaps];
     }
-    plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, caps, nCaps, a); }
+    plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, caps, nCaps, a);
+    if (!ehCanal() && epE > 0) { mtSincronizar(); mtDesenharBarra(bx, yBarra, bw, a); } }   // KALIDORA (19/12)
 
   // --- O TITULO: o LOGO, e o texto so na falta dele -------------------------
   // (O dono tinha pedido texto em 2026-09; o mockup aprovado em 03/10 volta ao

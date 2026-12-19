@@ -284,6 +284,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_NV_SAIR: return "aj_log-out";
     case AJ_NV_PLUGINS: return "aj_cloud";
     case AJ_NV_SEGUIR: return "aj_cloud";
+    case AJ_MINUTAGEM_URL: return "aj_clock";
     case AJ_SALVOS_DEST: return "aj_plug";
     case AJ_CW_FONTE: return "aj_plug";
     case AJ_CW_PROXIMO: return "aj_plug";

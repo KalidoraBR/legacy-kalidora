@@ -91,6 +91,7 @@
 #include "fundo.h"
 #include "p2p.h"
 #include "curadoria.h"
+#include "minutagem.h"   /* KALIDORA (19/12): link do Banco de Minutagens */
 #include "p2pmotor.h"
 #include "pessoas.h"
 #include "recomenda.h"
@@ -769,6 +770,10 @@ typedef enum {
   // em pedacos (HLS/DASH) no mesmo ponto. LOCAL, so Android. Padrao Desligado
   // desde 18/12: o play continua do buffer guardado, como no Kalyflix.
   AJ_RECARREGA_PAUSA,
+  // KALIDORA (19/12): o link do App da Web do Banco de Minutagens, para onde o
+  // botao "Marcar minutagem" do player manda os tempos (minutagem.h). ACAO: um
+  // endereco; mora em minutagem.txt (dados), por aparelho, como a curadoria.
+  AJ_MINUTAGEM_URL,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1941,6 +1946,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Trazer plugins do Nuvio"),
   ACAO("Manter igual ao Nuvio"),
   ESC("Recarregar a fonte após pausa longa", V_LIGA, 2), // local: recarregaPausaLocal
+  ACAO("Link do banco de minutagem"),   // KALIDORA (19/12): minutagem.txt
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2290,6 +2296,8 @@ static const char *CHAVE[] = {
   "-nvPlugins",
   "-nvSeguir",
   "recarregaPausaLocal",
+  // O link mora em minutagem.txt (dados), por aparelho: "-" nunca vai para a conta.
+  "-minutagemUrl",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -7458,6 +7466,7 @@ static const char *textoLeitura(int op) {
   if (op >= AJ_PX_ENTRAR && op <= AJ_PX_SAIR) return pxTexto(op);
   if (op == AJ_P2P_URL) return p2pEndereco[0] ? p2pEndereco : i18n("Não configurado");
   if (op == AJ_CURADORIA_URL) return curadoria_url()[0] ? curadoria_url() : i18n("Não configurado");
+  if (op == AJ_MINUTAGEM_URL) return minutagem_url()[0] ? i18n("Configurado") : i18n("Não configurado");
   if (op == AJ_P2P_TESTAR) return p2pTesteTexto();
   if (op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) return pstTexto(op);
   if (debIdx(op) >= 0) return debValor(op);
@@ -8263,6 +8272,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_P2P_LIMITE: return "Quanto do armazenamento da TV o P2P pode usar enquanto toca; Automático usa até metade do espaço livre. Se o vídeo for maior, ele continua tocando e a TV guarda só o trecho perto de onde você está (em pendrive FAT ou exFAT, ele para no limite).";
     case AJ_P2P_DESTINO: return "Onde o motor P2P guarda o cache temporário enquanto toca. Interno usa o armazenamento da TV; Pendrive USB tenta um pendrive conectado e, se não houver ou falhar, volta para o interno. Não é download offline.";
     case AJ_P2P_TESTAR: return "Pergunta ao servidor se ele responde e qual a versão. Funciona mesmo com o P2P desligado, para conferir o endereço antes de ligar.";
+    case AJ_MINUTAGEM_URL: return "O link do App da Web da sua planilha do Banco de Minutagens (o mesmo que o app do celular usa em Ajustes › Google Sheets). Com ele, o botão do cronômetro no player, com o episódio pausado, manda abertura, recap e encerramento para o banco, que pergunta no celular se está certo. Vazio desliga.";
     case AJ_CURADORIA_URL: return "A fileira Herói mostra um único cartão do tamanho da fileira. Com este endereço, o título vem da curadoria do Nuvio Legacy (um JSON com imdb e texto); sem resposta, o primeiro título da fileira. Vazio desliga.";
     case AJ_POSTER_PROV: return "Troca os cartazes retrato por um pronto de um serviço externo, com notas, selos 4K/HDR e faixa Top 10 no próprio cartaz. SpatialPosters (instância pública ou a sua), RPDB (com chave) ou um modelo de URL seu. Só cartazes de card: o destaque e os fundos não mudam. Se o serviço não responde, volta ao cartaz normal.";
     case AJ_POSTER_INST: return "Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.";
@@ -10273,6 +10283,14 @@ static void eventoTela(const SDL_Event *e) {
                         64, ST_ALFA_PORTAL, p2pEndereco[0] ? p2pEndereco : NULL);
       return;
     }
+    if (focoOp == AJ_MINUTAGEM_URL) {   // KALIDORA (19/12)
+      stCampo = focoOp;
+      teclado_abrir_com("Link do banco de minutagem",
+                        "Cole o link do App da Web (termina em /exec). Use Digitar pelo celular. Vazio apaga.",
+                        299, CUR_ALFA_URL, minutagem_url()[0] ? minutagem_url() : NULL);
+      teclado_permitir_vazio(1);
+      return;
+    }
     if (focoOp == AJ_CURADORIA_URL) {
       stCampo = focoOp;
       teclado_abrir_com("Endereço da curadoria", "Endereço de um JSON com uma recomendação de filme. Vazio apaga.",
@@ -10402,6 +10420,10 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       else if (stCampo == AJ_URL_M3U_ADD || stCampo == AJ_URL_XMLTV_ADD)
         urlAdicionar(stCampo == AJ_URL_M3U_ADD ? LTV_URL_M3U : LTV_URL_XMLTV, teclado_texto());
       else if (stCampo == AJ_P2P_URL)         ajustes_definir_p2p_url(teclado_texto());
+      else if (stCampo == AJ_MINUTAGEM_URL) {   // KALIDORA (19/12)
+        int e = minutagem_definir_url(teclado_texto());
+        uxNotificar(e ? "Ajuste salvo nesta TV." : "endereço inválido");
+      }
       else if (stCampo == AJ_CURADORIA_URL) {
         int e = curadoria_definir_url(teclado_texto());
         uxNotificar(e ? "Ajuste salvo nesta TV." : "endereço inválido");

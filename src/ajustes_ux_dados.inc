@@ -289,6 +289,7 @@ static const char *uxSinonimos(int op) {
     case AJ_NV_ENTRAR: case AJ_NV_SAIR: return "nuvio oficial conta vincular desvincular login sync sincronizar leitura";
     case AJ_NV_PERFIL: return "nuvio oficial perfil conta";
     case AJ_NV_SEGUIR: return "nuvio oficial manter igual seguir automatico sincronizar addons plugins espelhar";
+    case AJ_MINUTAGEM_URL: return "banco de minutagem minutagens abertura recap encerramento marcar tempo planilha introdb apps script link";
     case AJ_NV_PLUGINS: return "nuvio oficial plugins repositorio scrapers importar trazer somar";
     case AJ_NV_ADD_SOMAR: case AJ_NV_ADD_TROCAR: case AJ_NV_ADD_RESTAURAR: return "nuvio oficial addons add-ons importar trazer somar substituir restaurar copia";
     case AJ_RECARREGA_PAUSA: return "recarregar fonte pausa longa conexao caiu reconectando plex hls pedacos voltar play";

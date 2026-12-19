@@ -3663,7 +3663,8 @@ static int mtTrechosApp(double ini[MT_TRECHOS], double fim[MT_TRECHOS]) {
 static int mtDisponivel(void) {
   if (ehCanal() || epT < 0 || epE <= 0 || saindo || erroFonte) return 0;
   if (mtAberto) return 1;
-  if (tocando || !pausaPessoa) return 0;
+  // SEMPRE na fileira, tocando ou pausado (dono, 19/12: "o botao nao aparece"
+  // — ele procurava com o video tocando). Abrir o menu pausa o video.
   mtSincronizar();
   minutagem_fixas_buscar();   // a minutagem fixa ja vai chegando (uma vez)
   return 1;
@@ -3745,8 +3746,10 @@ static float mtAltura(void) {
   int l[MTL_TOTAL], n = mtLinhas(l);
   return 20.0f + MTL_ALT * (float)n + 16.0f + 38.0f;
 }
+static void alternarTocando(void);
 static void mtAbrir(void) {
   int i;
+  if (tocando) alternarTocando();   // marcar e com o quadro parado
   mtSincronizar();
   minutagem_fixas_buscar();
   mtFoco = 0;
@@ -3857,7 +3860,7 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   a[n++] = (PlrAcao){PLR_FONTES, 1};
   // KALIDORA (08/12, B4): so quando o arquivo trouxe capitulos (2 ou mais).
   if (!ehCanal() && capmkv_lista(NULL, 0) > 1) a[n++] = (PlrAcao){PLR_CAPITULOS, 1};
-  // KALIDORA (19/12): so pausado, e so sem abertura conhecida (mtDisponivel).
+  // KALIDORA (19/12): em todo episodio de serie (mtDisponivel).
   if (serie && mtDisponivel()) a[n++] = (PlrAcao){PLR_MARCAR, 1};
   if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
   if (serie) a[n++] = (PlrAcao){PLR_NESTE, 1};

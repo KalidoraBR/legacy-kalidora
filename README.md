@@ -32,6 +32,10 @@ no dia a dia.
 
 ## Novidades
 
+### 2.5.0: Ajustes com animação em todas as opções
+
+Todas as opções de Ajustes ganharam uma animação própria que mostra o que fazem: legendas, tela inicial, página do título, aparência, esta TV, fontes, TV ao vivo e sobre.
+
 ### 2.4.2: Lista 6, marcar minutagem e pausa sem recarga
 
 Marcar minutagem no player, botões do player personalizáveis, cartão novo do próximo episódio, fundo Preto, animações novas em Ajustes, pausa sem recarga com barra de carregamento e home mais rápida.

@@ -1864,8 +1864,14 @@ static void formatarTitulo(const char *nome, const char *tipo, char *dst, size_t
 // URL e COPIADA na largada e o corpo so e entregue a quem pedir exatamente
 // aquela URL. Um addon trocado no meio simplesmente nao acha o seu corpo aqui
 // e baixa como antes — mais lento, nunca errado.
-#define MANI_MAX  12
-#define MANI_FIOS  4
+// A38 (lista 6, 19/12): 12 -> 32 e 4 -> 8. Com 25 addons na conta do dono so
+// os 12 primeiros eram largados em paralelo; os outros 13 baixavam UM DE CADA
+// VEZ dentro do laco de leitura (lerManifesto -> rede_baixar de 20 s). Medido
+// na TV: 24,3 s -> 30,3 s so nessa fila, a maior parte da montagem da home.
+// A cache de corpos tem o mesmo teto por corpo (MANI_CACHE_BYTES); manifesto
+// tipico tem < 30 KB, entao 32 deles ficam perto de 1 MB.
+#define MANI_MAX  32
+#define MANI_FIOS  8
 static struct {
   char  url[NV_ADDON_PEDIDO_MAX];   // <base>/manifest.json inteiro (addonurl.h)
   char  base[NV_ADDON_URL_MAX];
@@ -9042,6 +9048,42 @@ static int preCede(const char *id) {
   return 1;
 }
 
+// A39: baixa as temporadas do TMDB em fios (no maximo TMDB_TEMP_FIOS juntos).
+// corpos[i] = resposta da temporada temps[i] (NULL = falhou). Volta quando
+// todas terminaram.
+#define TMDB_TEMP_MAX  64
+#define TMDB_TEMP_FIOS  6
+typedef struct {
+  long tmdbId; const char *chave; const int *temps; int nt;
+  char **corpos; int prox; pthread_mutex_t trava;
+} TmdbTempLote;
+static void *fioTmdbTemporada(void *u) {
+  TmdbTempLote *l = u;
+  for (;;) {
+    int i; char url[400];
+    pthread_mutex_lock(&l->trava); i = l->prox++; pthread_mutex_unlock(&l->trava);
+    if (i >= l->nt) return NULL;
+    snprintf(url, sizeof url, "%s/tv/%ld/season/%d?api_key=%s&language=%s",
+             TMDB, l->tmdbId, l->temps[i], l->chave, desc_tmdb_idioma());
+    l->corpos[i] = rede_baixar(url, 15);
+  }
+}
+static void tmdbTemporadasBaixar(long tmdbId, const char *chave, const int *temps, int nt, char **corpos) {
+  TmdbTempLote l;
+  pthread_t f[TMDB_TEMP_FIOS];
+  int nf = 0, i;
+  for (i = 0; i < nt; i++) corpos[i] = NULL;
+  if (nt <= 0) return;
+  memset(&l, 0, sizeof l);
+  l.tmdbId = tmdbId; l.chave = chave; l.temps = temps; l.nt = nt; l.corpos = corpos;
+  pthread_mutex_init(&l.trava, NULL);
+  for (i = 0; i < TMDB_TEMP_FIOS && i < nt; i++)
+    if (pthread_create(&f[nf], NULL, fioTmdbTemporada, &l) == 0) nf++;
+  if (!nf) fioTmdbTemporada(&l);   // sem fio: baixa aqui, como antes
+  for (i = 0; i < nf; i++) pthread_join(f[i], NULL);
+  pthread_mutex_destroy(&l.trava);
+}
+
 static void *buscarEps(void *u) {
   EpPedido *pedido = epPedidoAtual();
   int alvoItem = pedido ? pedido->item : epItem;
@@ -9381,22 +9423,27 @@ static void *buscarEps(void *u) {
               const CatEp *e0 = cat_episodio(alvoItem, i2);
               if (e0) tmp[i2] = *e0; else memset(&tmp[i2], 0, sizeof tmp[i2]);
             }
-            for (i2 = 0; i2 < neps; i2++) {
-              int s = tmp[i2].temporada, j2, jaFoi = 0;
-              for (j2 = 0; j2 < i2; j2++)
-                if (tmp[j2].temporada == s) { jaFoi = 1; break; }
-              if (jaFoi) continue;
-              { char u3[400];
-                char *c4;
-                snprintf(u3, sizeof u3,
-                         "%s/tv/%ld/season/%d?api_key=%s&language=%s",
-                         TMDB, tmdbId, s, chave2, desc_tmdb_idioma());
-                c4 = rede_baixar(u3, 15);
-                if (c4) {
-                  preenchidas += desc_tmdb_notas_temporada_ex(c4, tmp, neps, s, textosEp);
-                  free(c4);
+            // A39 (lista 6, 19/12): AS TEMPORADAS EM PARALELO. Era uma viagem
+            // por temporada, uma depois da outra: 12 no Arquivo X, dezenas no
+            // Power Rangers — segundos ate a nota e a sinopse dos episodios
+            // aparecerem. Agora ate TMDB_TEMP_FIOS de uma vez, a temporada do
+            // item (a que a pessoa esta vendo) primeiro; a aplicacao continua
+            // num lugar so, na ordem, e a tela e atualizada uma vez no fim.
+            { int temps[TMDB_TEMP_MAX], nt = 0, k2, atual = it->temporada;
+              char *corpos[TMDB_TEMP_MAX];
+              for (i2 = 0; i2 < neps && nt < TMDB_TEMP_MAX; i2++) {
+                int s = tmp[i2].temporada, jaFoi = 0;
+                for (k2 = 0; k2 < nt; k2++) if (temps[k2] == s) { jaFoi = 1; break; }
+                if (!jaFoi) temps[nt++] = s;
+              }
+              for (k2 = 1; k2 < nt; k2++)   // a temporada atual vai para a frente
+                if (temps[k2] == atual) { int t0 = temps[0]; temps[0] = temps[k2]; temps[k2] = t0; break; }
+              tmdbTemporadasBaixar(tmdbId, chave2, temps, nt, corpos);
+              for (k2 = 0; k2 < nt; k2++)
+                if (corpos[k2]) {
+                  preenchidas += desc_tmdb_notas_temporada_ex(corpos[k2], tmp, neps, temps[k2], textosEp);
+                  free(corpos[k2]);
                 } }
-            }
             { int marcados = 0;
               for (i2 = 0; i2 < neps; i2++)
                 if (tmp[i2].tmdbE > 0) {
@@ -9455,6 +9502,10 @@ static CatItem  vtItens[VT_MAX];
 static int      vtN;
 static char     vtBase[NV_ADDON_URL_MAX], vtTipo[8], vtCat[96], vtGenre[96];
 static int      vtPagina, vtFim, vtFioVivo, vtErro;
+// A38: "Ver tudo" abre com os itens que a fileira da home ja tem (semente) e
+// troca por eles a primeira pagina quando a rede responder. vtSemente = quantos
+// itens do vetor sao semente (0 = nenhum).
+static int      vtSemente;
 static unsigned vtGeracao;
 static NvPerfilSessao vtSessao;
 // Fonte nao-addon aberta por desc_vertudo_fonte (issue #44): vtProvedor 1 e
@@ -10050,6 +10101,10 @@ static void *fioVerTudo(void *u) {
   cap=colecaoTeto(id);
   pthread_mutex_lock(&vtTrava);
   if(generation!=vtGeracao || !descSessaoAtual()){pthread_mutex_unlock(&vtTrava);free(corpo);continue;}
+  // A38: a resposta da primeira pagina toma o lugar da semente da home (a
+  // ordem e os dados passam a ser os do catalogo). Sem resposta valida a
+  // semente fica na tela.
+  if (vtSemente && skip == 0 && corpo && strstr(corpo, "\"metas\"")) { vtN = 0; vtSemente = 0; }
   pthread_mutex_unlock(&vtTrava);
   const char *first=corpo?js_array(corpo,NULL,"metas"):NULL;
   int valid=corpo&&strstr(corpo,"\"metas\"");
@@ -10133,7 +10188,12 @@ void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *c
   snprintf(vtCat,  sizeof vtCat,  "%s", catId);
   snprintf(vtGenre,sizeof vtGenre,"%s",genre?genre:"");
   vtProvedor=0;
-  vtN = 0; vtPagina = pagina; vtFim = 0;vtErro=0;vtGeracao++;
+  vtN = 0; vtPagina = pagina; vtFim = 0;vtErro=0;vtGeracao++;vtSemente=0;
+  // A38: a primeira pagina sem filtro comeca com o que a home ja mostra.
+  if (pagina == 0 && !vtGenre[0]) {
+    int k = cat_copiar_catalogo(base, tipo, catId, vtItens, VT_MAX < 40 ? VT_MAX : 40);
+    if (k > 0) { vtN = vtSemente = k; }
+  }
   pthread_mutex_unlock(&vtTrava);
   vtDisparar();
 }

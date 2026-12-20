@@ -485,6 +485,9 @@ const CatFileira *cat_fileira(int r);   // NULL fora da faixa
 int cat_home_apenas_fixas(void);
 int cat_copiar_fileira(const char *chave, CatItem *itens, int max,
                        CatFileira *meta);
+// A38: a fileira da home que vem deste catalogo de addon (0 = nenhuma).
+int cat_copiar_catalogo(const char *base, const char *tipo, const char *catId,
+                        CatItem *saida, int max);
 
 // Refaz SO a fileira "continue_watching" (issue #38): os itens novos tomam o
 // lugar da janela dela no vetor unico, as demais fileiras deslizam no `ini` e

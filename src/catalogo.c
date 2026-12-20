@@ -2068,6 +2068,25 @@ int cat_copiar_fileira(const char *chave, CatItem *saida, int max,
   return 0;
 }
 
+// A38 (lista 6): os itens da fileira da home que vem do catalogo base/tipo/id,
+// para o "Ver tudo" abrir com eles enquanto a rede responde.
+int cat_copiar_catalogo(const char *base, const char *tipo, const char *catId,
+                        CatItem *saida, int max) {
+  int r, qtd = 0;
+  if (!base || !*base || !tipo || !catId || !*catId || !saida || max < 1) return 0;
+  catTravar();
+  for (r = 0; r < nFils; r++) {
+    CatFileira *f = &fils[r];
+    if (f->n < 1 || strcmp(f->base, base) || strcmp(f->catId, catId) || strcmp(f->tipo, tipo)) continue;
+    qtd = f->n < max ? f->n : max;
+    if (f->ini < 0 || f->ini + qtd > n || !itens) { qtd = 0; break; }
+    memcpy(saida, itens + f->ini, sizeof(CatItem) * (size_t)qtd);
+    break;
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return qtd;
+}
+
 // ACRESCENTA UM titulo ao fim do catalogo e devolve o indice dele.
 //
 // Existe para o titulo que veio de FORA: um credito na filmografia de um ator
@@ -2683,6 +2702,55 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   tProg = cat_relogio_ms();
   aplicarProgressoEm(novo, novoN, regs, nRegs);
   tProg = cat_relogio_ms() - tProg;
+  // A37 (lista 6, 19/12): A FILEIRA NAO PISCA A CADA REFACAO. Medido na TV: 4
+  // refacoes nos primeiros 18 s (cache, Trakt, montagem, ressincronia). Cada
+  // uma trocava o bloco inteiro e zerava as faixas — a mesma lista voltava com
+  // a arte de outra fonte (Cinemeta x TMDB x Trakt) ou sem ela por um quadro.
+  // 1) Mesma obra no MESMO episodio fica com a arte que ja estava na tela; obra
+  //    nova ou outro episodio so ganha o que vier vazio.
+  // 2) Lista igual a da tela (obra, episodio, progresso, textos e arte): nao
+  //    troca nada.
+  if (cw >= 0 && cwN > 0 && itens) {
+    int k, m, igual = qtd == cwN;
+    for (k = 0; k < qtd; k++) {
+      CatItem *nv = &novo[cwIni + k];
+      for (m = 0; m < cwN; m++) {
+        const CatItem *ve = &itens[cwIni + m];
+        int mesmoEp;
+        if (strcmp(nv->imdb, ve->imdb) || strcmp(nv->tipo, ve->tipo)) continue;
+        mesmoEp = nv->temporada == ve->temporada && nv->episodio == ve->episodio;
+#define CW_ESTAVEL(campo) do { if (ve->campo[0] && (mesmoEp || !nv->campo[0])) \
+          snprintf(nv->campo, sizeof nv->campo, "%s", ve->campo); } while (0)
+        CW_ESTAVEL(backdrop); CW_ESTAVEL(poster); CW_ESTAVEL(logo);
+        if (!nv->nomeEpisodio[0] && mesmoEp) CW_ESTAVEL(nomeEpisodio);
+        if (!nv->sinopseEp[0] && mesmoEp) CW_ESTAVEL(sinopseEp);
+#undef CW_ESTAVEL
+        break;
+      }
+    }
+    for (k = 0; igual && k < qtd; k++) {
+      const CatItem *nv = &novo[cwIni + k], *ve = &itens[cwIni + k];
+      igual = !strcmp(nv->imdb, ve->imdb) && !strcmp(nv->tipo, ve->tipo) &&
+              nv->temporada == ve->temporada && nv->episodio == ve->episodio &&
+              nv->progresso == ve->progresso && !strcmp(nv->titulo, ve->titulo) &&
+              !strcmp(nv->backdrop, ve->backdrop) && !strcmp(nv->poster, ve->poster) &&
+              !strcmp(nv->logo, ve->logo) && !strcmp(nv->nomeEpisodio, ve->nomeEpisodio);
+    }
+    if (igual) {
+      pthread_mutex_unlock(&pubTrava);
+      free(novo); free(regs);
+      printf("[cat] continuar assistindo igual a da tela: nada trocado (%d item(ns))\n", qtd);
+      fflush(stdout);
+      return;
+    }
+  }
+  // O que mudou fica no log, um card por campo curto (sem titulo nem link).
+  { char linha[1024]; int k, w = 0;
+    for (k = 0; k < qtd && w < (int)sizeof linha - 64; k++)
+      w += snprintf(linha + w, sizeof linha - (size_t)w, "%s%s T%dE%d %d%%", k ? " | " : "",
+                    novo[cwIni + k].imdb, novo[cwIni + k].temporada, novo[cwIni + k].episodio,
+                    novo[cwIni + k].progresso);
+    printf("[cw] fileira nova: %s\n", qtd ? linha : "(vazia)"); }
   __atomic_store_n(&n, 0, __ATOMIC_RELEASE);
   nFils = 0;
   aposentar(itens);

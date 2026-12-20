@@ -731,9 +731,13 @@ int layout_modo_mobile(void);
 // exatamente 0.051, o numero de sempre. Nao use estes tres num inicializador
 // estatico: sao lidos por quadro.
 extern float nv_cor_fundo_viva[3];   // corviva.c
-#define NV_COR_FUNDO_R   (nv_cor_fundo_viva[0])
-#define NV_COR_FUNDO_G   (nv_cor_fundo_viva[1])
-#define NV_COR_FUNDO_B   (nv_cor_fundo_viva[2])
+// R8 (lista 6): no fundo Preto a pagina e preto puro, entao as rampas do
+// destaque tambem dissolvem no preto. Antes a cor viva voltava a 0.051 e a foto
+// terminava num cinza: a borda dela aparecia contra o preto da tela.
+extern int gfx_tema_preto;           // gfx.c
+#define NV_COR_FUNDO_R   (gfx_tema_preto ? 0.0f : nv_cor_fundo_viva[0])
+#define NV_COR_FUNDO_G   (gfx_tema_preto ? 0.0f : nv_cor_fundo_viva[1])
+#define NV_COR_FUNDO_B   (gfx_tema_preto ? 0.0f : nv_cor_fundo_viva[2])
 
 // Superficie de CARD SEM ARTE (#2C2C2C). MEDIDO na referencia, que a desenha
 // solida na caixa exata do card enquanto a imagem nao chega — luminancia ~22x

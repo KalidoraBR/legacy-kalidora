@@ -32,6 +32,10 @@ no dia a dia.
 
 ## Novidades
 
+### 2.4.2: Lista 6, marcar minutagem e pausa sem recarga
+
+Marcar minutagem no player, botões do player personalizáveis, cartão novo do próximo episódio, fundo Preto, animações novas em Ajustes, pausa sem recarga com barra de carregamento e home mais rápida.
+
 ### 2.4.1: Tela de temporadas nova e correções da lista 5
 
 Pôster grande da temporada, fileira com progresso de cada temporada, botões de faixas e de grupos, episódios inteiros na tela. Correções nos episódios restantes, no logo e na duração do player e na tela de fontes.

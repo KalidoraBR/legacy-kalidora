@@ -650,6 +650,11 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "                 - clamp((t-0.46)/0.30,0.0,1.0)*0.40\n"
   "                 - clamp((t-0.76)/0.24,0.0,1.0)*0.16;\n"
   "  ah *= step(vUv.x, 0.45);\n"
+  // R8 (lista 6): no fundo Preto (uFundo preto) a rampa da esquerda e mais
+  // larga e SUAVE na ponta: a linear por partes comeca com um degrau de
+  // inclinacao na borda da foto, que contra o preto puro aparece como um corte.
+  "  if (dot(bg, vec3(1.0)) < 0.01) { float s = smoothstep(0.0, 1.0, vUv.x / 0.58);\n"
+  "    ah = pow(1.0 - s, 1.35); }\n"
   // uPar.x > 0.5 = SO AS RAMPAS, como veu com alpha: por cima do trailer que
   // toca atras do canvas no lugar da arte (trailer.h). Mesma regra do
   // GFX_DETALHE.

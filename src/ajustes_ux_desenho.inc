@@ -522,7 +522,7 @@ static void ajToqueBotoes(float direita, float yc, float a) {
 // mais larga que a do mockup das cores).
 #define AJ_REGUA_FILA 72.0f
 #define AJ_REGUA_H (4.0f * AJ_REGUA_FILA + 4.0f)
-#define AJ2_FUNDO_BAIXO 237.75f   // 4 + cartao (10 + 150,75 + 10 + 29 + 10) + 24
+#define AJ2_FUNDO_BAIXO 195.8f    // R8: 4 cartoes; 4 + cartao (10 + 108,8 + 10 + 29 + 10) + 24
 static int aj2FocoNaLista(int i) { return i == focoItem && !focoIndice && !uxCabLayout && uxIndice >= 2; }
 // A REGUA EM FILEIRAS: a ordem da TELA (ajustes.c, REGUA_*); o valor gravado
 // continua o indice de V_TEMA. ← → anda na fileira, ↑ ↓ troca de fileira na
@@ -1184,11 +1184,13 @@ static void aj2MiniFundo(int modo, float x, float y, float w, float a);
 // Os tres cartoes do Fundo dentro da linha em foco: a tela de Ajustes em
 // miniatura em cada fundo, a escolhida em superficie com o check.
 static void aj2CartoesFundo(GfxRect ln, float y, float a) {
-  static const char *const N[3] = { "Arte", "Arte borrada", "Frost" };
+  // R8 (lista 6): o Preto e o quarto cartao (antes so havia tres e ele so
+  // aparecia apertando para o lado).
+  static const char *const N[4] = { "Arte", "Arte borrada", "Frost", "Preto" };
   int i, sel = ajEditandoLinha(AJ_FUNDO) ? uxPendente : valor[AJ_FUNDO];
-  float gap = 16.0f, cw = (ln.w - 60.0f - 2 * gap) / 3.0f;
+  float gap = 14.0f, cw = (ln.w - 60.0f - 3 * gap) / 4.0f;
   y += 4.0f;
-  for (i = 0; i < 3; i++) {
+  for (i = 0; i < 4; i++) {
     float cx = ln.x + 30.0f + i * (cw + gap), mw = cw - 20.0f, mh = mw * 9.0f / 16.0f;
     TxtLinha t = ajTxtC(TXT_V2_SEG, N[i], cw - 50.0f);
 #ifdef NV_TOUCH_UI

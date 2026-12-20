@@ -445,6 +445,7 @@ static void ajcFundoTela(int i, float x, float y, float w, float h) {
   if (i == 0) { ajc_cartaz(x, y, w, h, 1, 1); ajc_veu(x, y, w, h, 2, 0.5f); }
   else if (i == 1) { ajc_ret(x, y, w, h, 9 * s, 0.42f, 0.25f, 0.24f, 1); ajc_luz(x, y, w, h, 9 * s, 40 * s, 30 * s, 110 * s, 0.85f, 0.55f, 0.4f, 0.5f);
                      ajc_luz(x, y, w, h, 9 * s, 150 * s, 90 * s, 90 * s, 0.4f, 0.3f, 0.7f, 0.5f); }
+  else if (i == 3) ajc_ret(x, y, w, h, 9 * s, 0, 0, 0, 1);   // R8: Preto puro, sem luz nem cor
   else { ajc_ret(x, y, w, h, 9 * s, 0.07f, 0.08f, 0.10f, 1);
          ajc_luz(x, y, w, h, 9 * s, w * (0.3f + 0.4f * ajc_onda(5.0f)), -10 * s, 110 * s, ar, ag, ab, 0.45f);
          ajc_luz(x, y, w, h, 9 * s, 20 * s, 100 * s, 90 * s, 0.5f, 0.6f, 0.8f, 0.2f); }
@@ -460,9 +461,10 @@ static void ajcMiniFundo(int modo, float x, float y, float w, float a) {
 }
 // Fundo: as tres opcoes (Arte, Borrada, Frost) em tres telas; a atual em foco.
 static void ajcCenaFundo(void) {
-  int i, atual = valor[AJ_FUNDO] >= 0 && valor[AJ_FUNDO] < 3 ? valor[AJ_FUNDO] : 0;
-  for (i = 0; i < 3; i++) {
-    float x = 30 + i * 200, y = 80, w = 180, h = 101;
+  // R8 (lista 6): quatro telas — Arte, Borrada, Frost e Preto.
+  int i, atual = valor[AJ_FUNDO] >= 0 && valor[AJ_FUNDO] < 4 ? valor[AJ_FUNDO] : 0;
+  for (i = 0; i < 4; i++) {
+    float x = 22 + i * 152, y = 100, w = 140, h = 79;
     ajc_tv(x, y, w, h, 1);
     ajcFundoTela(i, x + 4, y + 4, w - 8, h - 8);
     if (i == atual) ajc_foco(x, y, w, h, 12, 1);
@@ -1136,10 +1138,11 @@ static void ajcCenaIcone(int op, int sec) {
 #include "ajustes_ux_cenas_servicos.inc"
 #include "ajustes_ux_cenas_home.inc"
 #include "ajustes_ux_cenas_titulo.inc"
+#include "ajustes_ux_cenas_lote1.inc"   // lista 6: Conta e servicos + Reproducao
 
 // --- despacho ------------------------------------------------------------------------
 static void ajcCenaOpcao(int sec, int op) {
-  if (ajcNovaReproducao(sec, op) || ajcNovaCartazes(sec, op) || ajcNovaServicos(sec, op) ||
+  if (ajcNovaLote1(sec, op) || ajcNovaReproducao(sec, op) || ajcNovaCartazes(sec, op) || ajcNovaServicos(sec, op) ||
       ajcNovaHome(sec, op) || ajcNovaTitulo(sec, op)) return;
   switch (op) {
     case AJ_HOME_LAYOUT: ajcCenaLayouts(); return;

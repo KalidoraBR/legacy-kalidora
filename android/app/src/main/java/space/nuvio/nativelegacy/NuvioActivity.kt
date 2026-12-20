@@ -5,6 +5,10 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.app.PendingIntent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -43,6 +47,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.RelativeLayout
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -558,8 +563,16 @@ class NuvioActivity : SDLActivity() {
     }
 
     // Chamado pelo C (android_instalar_apk, atualizacao.c), do fio do SDL.
-    // 1 = instalador aberto, 2 = falta a permissao "instalar apps desta fonte"
-    // (abre a tela dela), 0 = falhou. Nao bloqueia: o resultado e do sistema.
+    // 1 = sessao enviada (o resultado chega por lerApkResultado), 3 = abriu o
+    // instalador do sistema (reserva, sem resultado), 2 = falta a permissao
+    // "instalar apps desta fonte" (abre a tela dela), 0 = falhou.
+    //
+    // KALIDORA (20/12): O APK VAI DIRETO PARA UMA SESSAO DO PackageInstaller.
+    // Antes ia por ACTION_VIEW ao instalador do Google, que copia o arquivo
+    // pelo FileProvider; na TV (Android 14, Google TV) essa copia morreu no
+    // meio: "FileBridge: write interrupted" no sistema e EPIPE no InstallStaging,
+    // e o app nao ficava sabendo. Escrevendo nos mesmos a sessao, a falha volta
+    // para o cartao. O ACTION_VIEW antigo fica de reserva se a sessao nem abrir.
     fun instalarApk(caminho: String): Int {
         return try {
             val arq = File(caminho)
@@ -571,17 +584,96 @@ class NuvioActivity : SDLActivity() {
                 )
                 return 2
             }
-            val uri = FileProvider.getUriForFile(this, "$packageName.atualizacao", arq)
+            apkResultado = 0
             instalando = true
+            if (instalarPorSessao(arq)) return 1
+            Log.w("nuvio", "[atualizacao] sessao do PackageInstaller falhou; usando o instalador do sistema")
+            val uri = FileProvider.getUriForFile(this, "$packageName.atualizacao", arq)
             startActivity(
                 Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-            1
+            3
         } catch (e: Exception) {
             instalando = false
             0
+        }
+    }
+
+    // 0 nada ainda, 1 falhou, 2 cancelada. Lido (e zerado) pelo C a cada 400 ms
+    // enquanto o cartao espera (android_apk_resultado).
+    @Volatile private var apkResultado = 0
+    private var receptorInstalacao: BroadcastReceiver? = null
+    private val acaoInstalacao get() = "$packageName.RESULTADO_INSTALACAO"
+
+    fun lerApkResultado(): Int {
+        val r = apkResultado
+        if (r != 0) apkResultado = 0
+        return r
+    }
+
+    private fun garantirReceptorInstalacao() {
+        if (receptorInstalacao != null) return
+        val rec = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, it: Intent) {
+                val st = it.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                val msg = it.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                Log.i("nuvio", "[atualizacao] sessao: status=$st $msg")
+                when (st) {
+                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        @Suppress("DEPRECATION")
+                        val confirmar = it.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                        if (confirmar == null) { instalando = false; apkResultado = 1; return }
+                        try {
+                            startActivity(confirmar.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (e: Exception) {
+                            Log.w("nuvio", "[atualizacao] confirmacao nao abriu: $e")
+                            instalando = false; apkResultado = 1
+                        }
+                    }
+                    PackageInstaller.STATUS_SUCCESS -> instalando = false
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> { instalando = false; apkResultado = 2 }
+                    else -> { instalando = false; apkResultado = 1 }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(this, rec, IntentFilter(acaoInstalacao), ContextCompat.RECEIVER_NOT_EXPORTED)
+        receptorInstalacao = rec
+    }
+
+    // Copia o APK para uma sessao nova e a envia. Do fio do SDL (bloqueia
+    // alguns segundos na copia). false = nem deu para abrir/escrever a sessao.
+    private fun instalarPorSessao(arq: File): Boolean {
+        val pi = packageManager.packageInstaller
+        var id = -1
+        return try {
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            params.setAppPackageName(packageName)
+            params.setSize(arq.length())
+            id = pi.createSession(params)
+            // O receptor tem de existir antes do commit: o resultado pode
+            // chegar logo (falha de cara).
+            val pronto = CountDownLatch(1)
+            runOnUiThread { try { garantirReceptorInstalacao() } finally { pronto.countDown() } }
+            pronto.await(3, TimeUnit.SECONDS)
+            pi.openSession(id).use { s ->
+                s.openWrite("base.apk", 0, arq.length()).use { out ->
+                    arq.inputStream().use { it.copyTo(out, 1 shl 16) }
+                    s.fsync(out)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val pend = PendingIntent.getBroadcast(this, id,
+                    Intent(acaoInstalacao).setPackage(packageName), flags)
+                s.commit(pend.intentSender)
+            }
+            Log.i("nuvio", "[atualizacao] sessao $id enviada (${arq.length()} bytes)")
+            true
+        } catch (e: Exception) {
+            Log.w("nuvio", "[atualizacao] sessao falhou: $e")
+            if (id >= 0) try { pi.abandonSession(id) } catch (_: Exception) {}
+            false
         }
     }
 
@@ -776,6 +868,8 @@ class NuvioActivity : SDLActivity() {
     }
 
     override fun onDestroy() {
+        receptorInstalacao?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        receptorInstalacao = null
         registroDownload.fechar()
         fontImport.fechar()
         vigia?.parar()

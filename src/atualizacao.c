@@ -230,6 +230,9 @@ static char apkUrl[512];
 static char apkHash[80];
 static char apkVer[32];
 static int  apkPerm;
+// A sessao de instalacao foi enviada e o resultado ainda nao voltou: o cartao
+// fica em "Instalar" e consulta o Android (android_apk_resultado).
+static int  apkEsperando;
 #endif
 
 // INSTALAR DE DENTRO DO APP so existe no webOS, e a razao e de plataforma:
@@ -910,7 +913,11 @@ static int fioInstalarApk(void *arg) {
   dados_despedida_fim();
   r = android_instalar_apk(arq);
   SDL_LockMutex(mtx);
+  // KALIDORA (20/12): 1 = sessao enviada; o resultado vem depois (falha ou
+  // cancelamento chegam por android_apk_resultado, e o sucesso mata o
+  // processo). 3 = abriu o instalador do sistema (reserva), que nao avisa.
   if (r == 0) estado = AT_FALHOU;
+  else if (r == 1) apkEsperando = 1;   // segue AT_INSTALANDO, etapa "Instalar"
   else { estado = AT_PARADO; apkPerm = (r == 2); }
   SDL_UnlockMutex(mtx);
   if (r == 2) {   // so a tela de permissao abriu: nada foi instalado, desfaz a despedida
@@ -1217,6 +1224,28 @@ void atualizacao_atualizar(float dt, Uint32 agora) {
   // passa para a ilha do relogio enquanto o cartao estiver fechado (mockup
   // v2-upd-ilha: icone, a frase da etapa, o trilho e a porcentagem); pronto,
   // vira um aviso curto.
+#ifdef NV_ANDROID
+  // RESULTADO DA SESSAO DE INSTALACAO: falha marca "Instalar" em vermelho;
+  // cancelada (Voltar na confirmacao) volta ao botao para tentar de novo.
+  if (apkEsperando) {
+    static Uint32 proxConsulta;
+    if ((Sint32)(agora - proxConsulta) >= 0) {
+      int res = android_apk_resultado();
+      proxConsulta = agora + 400u;
+      if (res) {
+        char d[600];
+        apkEsperando = 0;
+        SDL_LockMutex(mtx);
+        estado = res == 1 ? AT_FALHOU : AT_PARADO;
+        SDL_UnlockMutex(mtx);
+        // Nada foi instalado: desfaz a despedida "fim" gravada antes.
+        if (dados_caminho(d, sizeof d, "despedida.txt")) unlink(d);
+        printf("[atualizacao] sessao de instalacao: %s\n", res == 1 ? "falhou" : "cancelada");
+        fflush(stdout);
+      }
+    }
+  }
+#endif
   { static int estAnt;
     int est; float pct; char passo[48];
     if (mtx) SDL_LockMutex(mtx);

@@ -317,8 +317,24 @@ int android_instalar_apk(const char *caminho) {
   if (js) (*env)->DeleteLocalRef(env, js);
   if (cls) (*env)->DeleteLocalRef(env, cls);
   (*env)->DeleteLocalRef(env, act);
-  printf("[atualizacao] android: instalador %s\n", r == 1 ? "aberto" : r == 2 ? "pede permissao" : "falhou");
+  printf("[atualizacao] android: instalador %s\n", r == 1 ? "sessao enviada" : r == 3 ? "aberto (instalador do sistema)" : r == 2 ? "pede permissao" : "falhou");
   fflush(stdout);
+  return r;
+}
+
+int android_apk_resultado(void) {
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = (jobject)SDL_AndroidGetActivity();
+  jclass cls;
+  jmethodID m;
+  int r = 0;
+  if (!env || !act) return 0;
+  cls = (*env)->GetObjectClass(env, act);
+  m = cls ? (*env)->GetMethodID(env, cls, "lerApkResultado", "()I") : NULL;
+  if (m) r = (int)(*env)->CallIntMethod(env, act, m);
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); r = 0; }
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
   return r;
 }
 

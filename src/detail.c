@@ -110,6 +110,9 @@ static int detalheRetrato(void) {
 static float larguraTextoHero(void) {
   return detalheRetrato() ? fminf(NV_DETW2_TEXTO_W, NV_TELA_W - 192.0f) : NV_DETW2_TEXTO_W;
 }
+// KALIDORA (20/12, sugestao 3): a sinopse numa coluna de 820 px (era a mesma
+// de 1040 da linha de apoio): linha mais curta, olho volta mais facil.
+static float larguraSinopse(void) { return fminf(larguraTextoHero(), 820.0f); }
 static float larguraLogoHero(void) {
   return detalheRetrato() ? fminf(NV_DETW_LOGO_MAXW, larguraTextoHero()) : NV_DETW_LOGO_MAXW;
 }
@@ -5056,7 +5059,7 @@ static void heroWeb(float a, float desloc) {
   float temRetom = 0.0f;
   float hSin = 0.0f;
   if (sin) hSin = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
-                            larguraTextoHero(), NV_DETW2_LD_SIN, 0.0f,
+                            larguraSinopse(), NV_DETW2_LD_SIN, 0.0f,
                             ajustes_sin_detalhe_linhas()));
   // DADO A CAMINHO: sinopse e meta chegam da rede depois que a pagina abre.
   // Enquanto o pedido esta em voo desenha-se o ESQUELETO do texto no lugar e
@@ -5239,7 +5242,8 @@ static void heroWeb(float a, float desloc) {
       // (ver idioma.h), entao traduzir so no desenho deixava "Retomar T1E1" em
       // portugues com a interface em ingles — o issue #12. O T/E tambem muda:
       // em ingles a abreviacao e S/E.
-      { snprintf(rot, sizeof rot, i18n("%s T%dE%d"),
+      // KALIDORA (20/12): "Próximo · T1 · E32", o formato do resto do app.
+      { snprintf(rot, sizeof rot, i18n("%s · T%d · E%d"),
                  i18n(de == 2 ? "Retomar" : "Próximo"), t, e);
         retomando = de == 2; }
     else { snprintf(rot, sizeof rot, "%s",
@@ -5517,21 +5521,29 @@ static void heroWeb(float a, float desloc) {
     }
     if (f < 1.0f) {   // o que saiu esvanece por baixo do que entra
       if (sinAnt[0]) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sinAnt, 255, 255, 255, NV_DETW2_X, ySin,
-                               larguraTextoHero(), NV_DETW2_LD_SIN, a * (1.0f - f),
+                               larguraSinopse(), NV_DETW2_LD_SIN, a * (1.0f - f),
                                ajustes_sin_detalhe_linhas()));
       else esqueletoSinopse(NV_DETW2_X, ySin, a * (1.0f - f));
     }
+    // KALIDORA (20/12, sugestao 3): degrade escuro de baixo para cima atras do
+    // texto, para a sinopse nao brigar com cena clara. Some com a vinheta
+    // (Ajustes > Vinheta = 0) e fora da pagina.
+    if (nivel == 0 && (sin || sinAnt[0])) {
+      float y0 = ySin - 220.0f;
+      gfx_veu_css((GfxRect){ 0.0f, y0, NV_TELA_W, NV_TELA_H - y0 }, 0, 0.0f, 1.0f,
+                  0.32f * a * ajustes_detalhe_veu());
+    }
     if (sin && nivel == 0 && focoSinopse) {   // KALIDORA: foco da sinopse
       float hs = SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
-                       larguraTextoHero(), NV_DETW2_LD_SIN, 0.0f, ajustes_sin_detalhe_linhas()));
-      GfxRect fr = { NV_DETW2_X - 22.0f, ySin - 10.0f, larguraTextoHero() + 44.0f, hs + 22.0f };
+                       larguraSinopse(), NV_DETW2_LD_SIN, 0.0f, ajustes_sin_detalhe_linhas()));
+      GfxRect fr = { NV_DETW2_X - 22.0f, ySin - 10.0f, larguraSinopse() + 44.0f, hs + 22.0f };
       float ar, ag, ab;
       ajustes_acento(&ar, &ag, &ab);
       gfx_cor(fr, 22.0f / fminf(fr.w, fr.h), 1.0f, 1.0f, 1.0f, 0.10f * a * f);
       gfx_cor((GfxRect){ fr.x, fr.y + 12.0f, 4.0f, fr.h - 24.0f }, 0.5f, ar, ag, ab, a * f);
     }
     if (sin) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, NV_DETW2_X, ySin,
-                       larguraTextoHero(), NV_DETW2_LD_SIN, a * f,
+                       larguraSinopse(), NV_DETW2_LD_SIN, a * f,
                        ajustes_sin_detalhe_linhas()));
     else if (esqSin) esqueletoSinopse(NV_DETW2_X, ySin, a * f); }
 

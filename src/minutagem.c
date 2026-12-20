@@ -13,6 +13,8 @@
 #define MT_ARQ "minutagem.txt"
 #define MT_URL_MAX 600
 #define MT_FIXAS_MAX 600
+#define MT_ENV_ARQ "minutagem-enviadas.txt"
+#define MT_ENV_MAX 400
 
 // --- o episodio e as marcas (so a thread do app mexe) -----------------------
 static char epImdb[64], epSerie[160];
@@ -446,6 +448,75 @@ static int codificar(char *dst, size_t n, const char *s) {
   return 1;
 }
 
+// KALIDORA (20/12, dono: "subi abertura e recap, depois voltei e subi o
+// encerramento; no app so tinha o encerramento"): o banco grava cada envio
+// como o episodio inteiro, entao o segundo envio apagava o primeiro. O app
+// guarda o que ja mandou de cada episodio (minutagem-enviadas.txt) e cada
+// envio novo leva junto os trechos de antes que nao foram marcados de novo.
+// Um trecho marcado agora sempre vale mais que o guardado.
+static double envM[MT_N];
+static int envN[MT_TRECHOS];
+#ifndef MINUTAGEM_TESTE
+static int enviadaLer(const char *imdb, int t, int e, double m[MT_N], int nn[MT_TRECHOS]) {
+  char *txt = dados_ler(MT_ENV_ARQ), *lin, *prox;
+  int achou = 0;
+  if (!txt) return 0;
+  for (lin = txt; lin && *lin && !achou; lin = prox) {
+    char id[64];
+    int lt, le, k, n2[MT_TRECHOS];
+    double m2[MT_N];
+    prox = strchr(lin, '\n');
+    if (prox) *prox++ = 0;
+    if (sscanf(lin, "%63s %d %d %lf %lf %lf %lf %lf %lf %d %d %d", id, &lt, &le,
+               &m2[0], &m2[1], &m2[2], &m2[3], &m2[4], &m2[5], &n2[0], &n2[1], &n2[2]) != 12) continue;
+    if (strcmp(id, imdb) || lt != t || le != e) continue;
+    for (k = 0; k < MT_N; k++) m[k] = m2[k];
+    for (k = 0; k < MT_TRECHOS; k++) nn[k] = n2[k];
+    achou = 1;
+  }
+  free(txt);
+  return achou;
+}
+static void enviadaGravar(const char *imdb, int t, int e, const double m[MT_N], const int nn[MT_TRECHOS]) {
+  char *velho = dados_ler(MT_ENV_ARQ), *novo, *lin, *prox;
+  size_t cap = (velho ? strlen(velho) : 0) + 256, k = 0;
+  int linhas = 1;
+  if (!imdb || !imdb[0] || !(novo = (char *)malloc(cap))) { free(velho); return; }
+  k += (size_t)snprintf(novo, cap, "%s %d %d %.0f %.0f %.0f %.0f %.0f %.0f %d %d %d\n", imdb, t, e,
+                        m[0], m[1], m[2], m[3], m[4], m[5], nn[0], nn[1], nn[2]);
+  for (lin = velho; lin && *lin && linhas < MT_ENV_MAX; lin = prox) {
+    char id[64];
+    int lt, le;
+    prox = strchr(lin, '\n');
+    if (prox) *prox++ = 0;
+    if (sscanf(lin, "%63s %d %d", id, &lt, &le) != 3) continue;
+    if (!strcmp(id, imdb) && lt == t && le == e) continue;   // a linha nova ja esta no topo
+    k += (size_t)snprintf(novo + k, cap - k, "%s\n", lin);
+    linhas++;
+  }
+  dados_gravar(MT_ENV_ARQ, novo);
+  free(novo);
+  free(velho);
+}
+#endif
+// As marcas do envio: as atuais e, por trecho que nao foi tocado agora, o
+// que ja tinha ido ao banco deste episodio.
+static void juntarEnviadas(void) {
+  int k;
+  memcpy(envM, marca, sizeof envM);
+  memcpy(envN, nao, sizeof envN);
+#ifndef MINUTAGEM_TESTE
+  { double m[MT_N]; int nn[MT_TRECHOS];
+    if (!enviadaLer(epImdb, epT, epE, m, nn)) return;
+    for (k = 0; k < MT_TRECHOS; k++) {
+      if (envM[2 * k] >= 0.0 || envM[2 * k + 1] >= 0.0 || envN[k]) continue;
+      envM[2 * k] = m[2 * k]; envM[2 * k + 1] = m[2 * k + 1]; envN[k] = nn[k];
+    } }
+#else
+  (void)k;
+#endif
+}
+
 static const char *const NOMES[MT_N] = { "ai", "af", "ri", "rf", "ei", "ef" };
 static const char *const NOMES_NAO[MT_TRECHOS] = { "an", "rn", "en" };
 
@@ -453,6 +524,7 @@ int minutagem_montar_url(char *dst, size_t n, const char *base, double durSeg) {
   char imdb[200], serie[500];
   int k, i;
   if (!dst || !n || !base || !*base) return 0;
+  juntarEnviadas();
   if (!codificar(imdb, sizeof imdb, epImdb) || !codificar(serie, sizeof serie, epSerie)) return 0;
   k = snprintf(dst, n, "%s%saction=receber_do_player&origem=Legacy&imdb=%s&serie=%s&t=%d&e=%d",
                base, strchr(base, '?') ? "&" : "?", imdb, serie, epT, epE);
@@ -462,15 +534,18 @@ int minutagem_montar_url(char *dst, size_t n, const char *base, double durSeg) {
     if (epTE > 0) k += snprintf(dst + k, n - (size_t)k, "&tt=%d&te=%d", epTT, epTE);
   }
   for (i = 0; i < MT_N && (size_t)k < n; i++)
-    if (marca[i] >= 0.0) k += snprintf(dst + k, n - (size_t)k, "&%s=%.0f", NOMES[i], marca[i]);
+    if (envM[i] >= 0.0) k += snprintf(dst + k, n - (size_t)k, "&%s=%.0f", NOMES[i], envM[i]);
   for (i = 0; i < MT_TRECHOS && (size_t)k < n; i++)
-    if (nao[i]) k += snprintf(dst + k, n - (size_t)k, "&%s=1", NOMES_NAO[i]);
+    if (envN[i]) k += snprintf(dst + k, n - (size_t)k, "&%s=1", NOMES_NAO[i]);
   if ((size_t)k < n && durSeg > 0.0 && isfinite(durSeg))
     k += snprintf(dst + k, n - (size_t)k, "&dur=%.0f", floor(durSeg));
   return (size_t)k < n;
 }
 
-typedef struct { char *url; unsigned geracao; } MtPedido;
+typedef struct {
+  char *url; unsigned geracao;
+  char imdb[64]; int t, e; double m[MT_N]; int nn[MT_TRECHOS];   // o que guardar se gravar
+} MtPedido;
 
 #ifndef MINUTAGEM_TESTE
 static void *fioFn(void *u) {
@@ -490,6 +565,7 @@ static void *fioFn(void *u) {
   fflush(stdout);
   free(corpo);
   pthread_mutex_lock(&trava);
+  if (ok) enviadaGravar(p->imdb, p->t, p->e, p->m, p->nn);
   resultado = ok ? MT_RES_OK : MT_RES_FALHOU;
   resultadoGeracao = (int)p->geracao;
   fioVivo = 0;
@@ -519,6 +595,10 @@ int minutagem_enviar(double durSeg) {
   }
   p->url = u;
   p->geracao = geracao;
+  snprintf(p->imdb, sizeof p->imdb, "%s", epImdb);
+  p->t = epT; p->e = epE;
+  memcpy(p->m, envM, sizeof p->m);
+  memcpy(p->nn, envN, sizeof p->nn);
 #ifdef MINUTAGEM_TESTE
   free(u); free(p);
   return 1;

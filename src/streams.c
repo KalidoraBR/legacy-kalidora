@@ -68,7 +68,9 @@
 // player-mockup de 03/10): 820 de largura, a 40 das bordas, raio 36 — a
 // mesma folha dos Episodios no player.
 #include "telefoneui.h"
-#define FOLHA_W        telefoneui_largura(820.0f, NV_TELA_W, FOLHA_MARGEM)
+// KALIDORA (20/12, dono: "ainda acho dificultoso ler"): a folha cresce de
+// 820 para 1040 px; o nome das fontes parava cortado em "Realeza Majestosa...".
+#define FOLHA_W        telefoneui_largura(1040.0f, NV_TELA_W, FOLHA_MARGEM)
 #define FOLHA_MARGEM    40.0f
 #define FOLHA_RAIO_IL   36.0f
 #define FOLHA_PAD_E     48.0f  // da borda da folha ao cartao da linha
@@ -3699,8 +3701,9 @@ static int linhaAnt = -1, focoVisto = -1;
 // foco abre (mola abreFoco) e mostra todas, ate FOLHA_ADDON_LINHAS. Com 5
 // linhas em todas as fontes a lista caberia em 3 telas; assim ela continua
 // densa e a que se esta lendo abre inteira.
-#define FOLHA_ADDON_FECHADA 2
-#define FOLHA_ADDON_LD     28.0f
+// KALIDORA (20/12): texto do addon maior (24 px) e 3 linhas sempre a vista.
+#define FOLHA_ADDON_FECHADA 3
+#define FOLHA_ADDON_LD     34.0f
 static void linhaLimpa(char *d, size_t tam, const char *ini, size_t n) {
   size_t k = 0;
   while (n && (*ini == ' ' || *ini == '\t')) { ini++; n--; }
@@ -4281,7 +4284,7 @@ static float alturaLinha(int i, int automatica, float abertura) {
   if (ajustes_fonte_texto_addon()) {
     int nl = textoAddonDa(i)->nl;
     float vis = nl > FOLHA_ADDON_FECHADA ? FOLHA_ADDON_FECHADA + (nl - FOLHA_ADDON_FECHADA) * abertura : (float)nl;
-    h = 20 + 40 + vis * FOLHA_ADDON_LD + 18 + (temMarca(i, automatica) ? FOLHA_MARCA_H : 0);
+    h = 20 + 44 + vis * FOLHA_ADDON_LD + 18 + (temMarca(i, automatica) ? FOLHA_MARCA_H : 0);
     if (h < 96) h = 96;
   } else {
     // The connection line opens with the focused row even without a file name.
@@ -5872,10 +5875,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   // Com a hora na mesma linha, a ajuda para antes dela.
   if (ajuda) txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,ajuda,160,160,158,255,rw-FOLHA_TXT-(folhaRelogio?190.0f:0.0f)),tx,oy+70,anim);
   else { float cw = 0, ch = 0;
-    if (contexto[0]) {
-      // Kicker do Glass UI: 15/700 em caixa alta espacada, cinza 45%.
-      cw = plrui_kicker(contexto,tx,oy+74,243,242,239,anim*.45f) + 22.0f; ch = 18.0f;
-    }
+    // KALIDORA (20/12, dono: "apague o nome em cima da palavra Fontes, acho
+    // que nao faz sentido"): o kicker com "T1:E32 · Serie" saiu; o titulo ja
+    // esta na tela atras da folha.
+    (void)ch;
     // AINDA HA ADDON RESPONDENDO, com fonte ja na lista (#221): a lista vai
     // crescer, e quem escolhe agora escolhe entre o que chegou. Na linha do
     // contexto, no acento, para nao disputar com o titulo nem com a ajuda.
@@ -6188,17 +6191,17 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         if(k>=FOLHA_ADDON_FECHADA){ if(abr<.02f) break; ak = anim*abr; }
         // A primeira linha do addon costuma ser a de numeros (tamanho, taxa):
         // um degrau mais clara. As outras no cinza da especificacao.
-        int c = k==0 ? (sel?215:180) : (sel?170:130);
+        int c = k==0 ? (sel?235:200) : (sel?205:165);
         float px=tx, maxw=k==0?txtW:tr-tx, ly=cy+k*FOLHA_ADDON_LD;
         for(int pc=0;pc<ls[k].n && maxw-(px-tx)>30;pc++){
           if(ls[k].ic[pc]){
             // O icone na altura do texto, na mesma tinta; so vale se couber.
-            gfx_icone((GfxRect){px,ly+3,22,22},ls[k].ic[pc],c/255.0f,c/255.0f,c/255.0f,ak);
-            px+=22+8;
+            gfx_icone((GfxRect){px,ly+4,24,24},ls[k].ic[pc],c/255.0f,c/255.0f,c/255.0f,ak);
+            px+=24+9;
           }
           if(ls[k].tx[pc][0] && maxw-(px-tx)>30){
-            int base=k==0?215:170;
-            TxtLinha lp=txt_linha_corta(TXT_PG_FIM,ls[k].tx[pc],base,base,base,255,maxw-(px-tx));
+            int base=k==0?235:205;
+            TxtLinha lp=txt_linha_corta(TXT_HERO_META_G,ls[k].tx[pc],base,base,base,255,maxw-(px-tx));
             txt_desenhar_tom(lp,px,ly,(float)c/base,(float)c/base,(float)c/base,ak);
             px+=lp.w+18;
           }

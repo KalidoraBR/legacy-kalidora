@@ -715,6 +715,39 @@ static int ilhaDicas(GfxRect *ilha, float buttonX, const char *button) {
   return 1;
 }
 
+// KALIDORA (20/12, dono: "quando a sinopse e grande ela roda automaticamente
+// pra o texto restante aparecer"): a janela continua com 2 linhas; se o texto
+// passa disso, ele sobe devagar dentro dela ate a ultima linha, para, e volta
+// ao comeco. Texto curto fica parado como antes.
+#define PP_SIN_ESPERA  2500u   // parado no comeco e no fim (ms)
+#define PP_SIN_VEL     22.0f   // px por segundo subindo
+#define PP_SIN_VOLTA   600u    // a volta ao comeco (ms)
+static void sinopseRolando(const char *sin, float x, float y, float w, float a, Uint32 agora) {
+  static const char *ultSin;
+  static Uint32 t0, ultVisto;
+  float hTudo = txt_bloco(TXT_ILHA_SUB_L, sin, 243, 242, 239, x, y, w, PP_LD_SIN, 0.0f, 0);
+  float hJan = txt_bloco(TXT_ILHA_SUB_L, sin, 243, 242, 239, x, y, w, PP_LD_SIN, 0.0f, 2);
+  float sobra = hTudo - hJan, off = 0.0f;
+  if (sobra < 1.0f) {
+    txt_bloco_corta(TXT_ILHA_SUB_L, sin, 243, 242, 239, x, y, w, PP_LD_SIN, a * 0.70f, 2);
+    return;
+  }
+  // Recomeca do topo a cada cartao novo (outro texto ou o cartao reaberto).
+  if (sin != ultSin || !t0 || (Uint32)(agora - ultVisto) > 500u) { ultSin = sin; t0 = agora; }
+  ultVisto = agora;
+  { Uint32 sobe = (Uint32)(sobra / PP_SIN_VEL * 1000.0f);
+    Uint32 ciclo = PP_SIN_ESPERA + sobe + PP_SIN_ESPERA + PP_SIN_VOLTA;
+    Uint32 t = (Uint32)(agora - t0) % ciclo;
+    if (t < PP_SIN_ESPERA) off = 0.0f;
+    else if (t < PP_SIN_ESPERA + sobe) off = sobra * (float)(t - PP_SIN_ESPERA) / (float)sobe;
+    else if (t < 2 * PP_SIN_ESPERA + sobe) off = sobra;
+    else { float k = (float)(t - 2 * PP_SIN_ESPERA - sobe) / (float)PP_SIN_VOLTA;
+           k = k * k * (3.0f - 2.0f * k); off = sobra * (1.0f - k); } }
+  gfx_recorte(x, y - 2.0f, w, hJan + 4.0f);
+  txt_bloco(TXT_ILHA_SUB_L, sin, 243, 242, 239, x, floorf(y - off), w, PP_LD_SIN, a * 0.70f, 0);
+  gfx_sem_recorte();
+}
+
 static void posplay_desenharCorpo_(Uint32 agora, float baseY);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void posplay_desenhar(Uint32 agora, float baseY) {
@@ -804,7 +837,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
         txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 6.0f; }
       if (chEp[0]) { const char *s0 = desc_sinopse_ep(chEp); if (s0 && s0[0]) sin = s0; }
       if (!sin[0] && px) sin = px->sinopse;
-      if (sin[0]) txt_bloco_corta(TXT_ILHA_SUB_L, sin, 243, 242, 239, tx, ty, tw, PP_LD_SIN, a * 0.70f, 2);
+      if (sin[0]) sinopseRolando(sin, tx, ty, tw, a, agora);
       { float by = ilha.y + ilha.h - PP_S_PAD - 60.0f;
         if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
           float wb = fmaxf(plrui_botao_largura("Continuar assistindo", "pl_play-f"),

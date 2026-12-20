@@ -459,7 +459,14 @@ static void confirmarNota(int nota) {
   if (strchr(c.alvo, ':') && c.rec > 0) recresp_responder(c.rec, reacao_nota_para_reacao(nota), NULL);
   IlhaAcao acao = {0};
   c.nota = nota; c.notaA = nota; c.varredura = 0;
-  acao.icone = "aj_star"; acao.frase = i18n("Avaliação salva"); acao.titulo = c.titulo;
+  // KALIDORA (20/12): o aviso diz a nota dada ("Avaliação salva: 4,0").
+  { static char frase[64];
+    char nt[16];
+    snprintf(nt, sizeof nt, "%.1f", nota / 2.0);
+    for (char *q = nt; *q; q++) if (*q == '.') *q = ',';
+    snprintf(frase, sizeof frase, "%s: %s", i18n("Avaliação salva"), nt);
+    acao.frase = frase; }
+  acao.icone = "aj_star"; acao.titulo = c.titulo;
   acao.tipo = ILHA_INFO; acao.desfazer = desfazerNota;
   ilhaacao_feita(&acao);
 }

@@ -6553,18 +6553,23 @@ static void desenhaPainelTemporada(float aSec) {
   const float yK = 104.0f + sobe;
   // Dono (13/12, LDPlayer): "o poster destaque pode ficar maior" — desce ate a
   // base dos cartazes da fileira; a legenda fica na linha dos nomes.
-  const float bigH = fmaxf(A31_BIG_H, postTop + A31_PH - yK), bigW = bigH * 2.0f / 3.0f;
-  // B17 (lista 6, 19/12): o relogio cobria o topo do poster. O poster (e a
-  // legenda) descem so o necessario para ficar logo abaixo da pilula, sem
-  // encostar, no mesmo tamanho e ainda alinhado a direita com ela.
-  float desce = 0.0f;
-  { float ix, iy, iw, ih, base;
-    if (ilha_rect(&ix, &iy, &iw, &ih) && ih > 1.0f)
-      base = (iy + ih) * gfx_escala_txt() / gfx_escala();      // pilula: do espaco dela para o da tela
-    else base = (NV_CHROME_TOP + NV_CHROME_H) * gfx_escala_txt() / gfx_escala();
-    base += 16.0f;
-    if (base > 104.0f) desce = fminf(base - 104.0f, 60.0f); }
-  const GfxRect big = { dir - bigW, yK + desce, bigW, bigH };
+  const float bigH0 = fmaxf(A31_BIG_H, postTop + A31_PH - yK);
+  // B17 (lista 6, 19/12, 2a volta): o relogio ainda cobria o topo do poster
+  // (foto do dono na TV). A BASE fica onde estava (a legenda nao desce para
+  // cima da fileira de episodios) e o TOPO comeca logo abaixo da pilula do
+  // relogio: o poster fica um pouco menor, ainda alinhado a direita.
+  // A pilula, medida na foto, termina em ~116 na tela de 1080; ilha_rect nem
+  // sempre esta no espaco da tela, entao vale o maior dos dois, com folga.
+  float topo = yK;
+  { float ix, iy, iw, ih, base = NV_CHROME_TOP + NV_CHROME_H;
+    if (ilha_rect(&ix, &iy, &iw, &ih) && ih > 1.0f) {
+      float b1 = iy + ih, b2 = (iy + ih) * gfx_escala_txt() / gfx_escala();
+      base = fmaxf(base, fmaxf(b1, b2));
+    }
+    base = fmaxf(base, 118.0f) + 18.0f;
+    if (base > topo) topo = base; }
+  const float bigH = bigH0 - (topo - yK), bigW = bigH * 2.0f / 3.0f;
+  const GfxRect big = { dir - bigW, topo, bigW, bigH };
   // Alta resolucao (w500, sobra para o tamanho dele na TV) para o grande; a
   // fileira usa a versao leve. Os VIZINHOS ja sao pedidos agora, para trocar
   // de temporada sem esperar a imagem grande.

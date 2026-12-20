@@ -1139,10 +1139,11 @@ static void ajcCenaIcone(int op, int sec) {
 #include "ajustes_ux_cenas_home.inc"
 #include "ajustes_ux_cenas_titulo.inc"
 #include "ajustes_ux_cenas_lote1.inc"   // lista 6: Conta e servicos + Reproducao
+#include "ajustes_ux_cenas_lote2.inc"   // as demais categorias
 
 // --- despacho ------------------------------------------------------------------------
 static void ajcCenaOpcao(int sec, int op) {
-  if (ajcNovaLote1(sec, op) || ajcNovaReproducao(sec, op) || ajcNovaCartazes(sec, op) || ajcNovaServicos(sec, op) ||
+  if (ajcNovaLote1(sec, op) || ajcNovaLote2(sec, op) || ajcNovaReproducao(sec, op) || ajcNovaCartazes(sec, op) || ajcNovaServicos(sec, op) ||
       ajcNovaHome(sec, op) || ajcNovaTitulo(sec, op)) return;
   switch (op) {
     case AJ_HOME_LAYOUT: ajcCenaLayouts(); return;

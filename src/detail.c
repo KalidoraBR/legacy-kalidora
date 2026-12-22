@@ -70,6 +70,7 @@ static TituloTempo detalheTempo;
 #include "trocaarte.h"
 #include "telefoneui.h"
 #include "detmais.h"
+#include "nlui.h"
 #include "catalogo.h"
 #include "continuar.h"   // KALIDORA: o proximo que o card anuncia
 #include "artehero.h"
@@ -732,6 +733,11 @@ static int nAbasInfo(void);
 static float estAltura(void);
 static float yItem(int r, int c);
 static int epApple(void);
+// LAYOUT NOVO (Netflix, em teste): estado; o desenho esta em nlHero/nlEpisodios.
+static int nlAtivo(void);
+static float nlEpA;   // 0..1: a tela de episodios por cima
+static float nlFocoY = -1.0f, nlFocoA;
+static int nlAleat;   // tela de episodios: o foco esta em "Episodio aleatorio"
 static float epExtraAltura(void);
 static float epAppleExtra(void);
 static float notasBloco(void);
@@ -1740,6 +1746,7 @@ static void abrirInterno(const HomeItem *it) {
   amtui_fechar();
   detmais_zerar();
   heroReiniciar();
+  nlAleat = 0; nlEpA = 0.0f; nlFocoY = -1.0f;
   t = 0.0f; pg = 0.0f; scrollY = 0.0f; velY = 0.0f; abaInfo = 0; pessoaAberta = 0;
 #ifdef NV_TOUCH_UI
   memset(&toqueDetalhe, 0, sizeof toqueDetalhe);
@@ -2511,6 +2518,7 @@ static float epThumbH(void) {
 }
 static float epCardW(void) { return (epModerna() ? NV_DETP_EP_W * epEscala() : 420.0f) * gfx_poster_k(); }
 static float epCardH(void) {
+  if (nlAtivo()) return 0.0f;   // layout novo: a fileira nao existe na pagina
   if (!epModerna()) return ANC(464.0f);
   if (epDestaque()) return epThumbH();
   return epThumbH() + NV_DETP_EPM_SIN_DY +
@@ -2524,7 +2532,9 @@ static int epSinLinhas(void) { return epModerna() ? NV_DETP_EPM_SIN_LINHAS : 4; 
 // Titulo do episodio: um degrau abaixo na escala de sempre na Moderna (#205) —
 // Standard uses the original compact Apple TV title style.
 static TxtEstilo epTituloEstilo(void) { return epModerna() ? TXT_CALLOUT : TXT_DET_META2; }
-static float epAppleExtra(void) { return epCardH() - ANC(414.0f); }
+static float epAppleExtra(void) {
+  return epCardH() - ANC(414.0f) - (nlAtivo() ? ANC(NV_DETP_EP_Y - NV_DETP_TEMP_Y) : 0.0f);
+}
 // Bloco das Notas na serie (cabecalho + fileira + vao), que empurra abas e
 // elenco; 0 enquanto as notas nao chegaram.
 // Topo do cabecalho: fundo dos cartoes de episodio + o vao antes das notas (60,
@@ -2554,7 +2564,7 @@ static float notasBloco(void) {
 static float epExtraAltura(void) { return epAppleExtra() + notasBloco(); }
 static float epTempY(void) { return ANC(NV_DETP_TEMP_Y); }
 // +24: more air between the season tabs and the episode cards (owner, 19/10).
-static float epRowY(void) { return ANC(NV_DETP_EP_Y + 24.0f - (epModerna() ? 40.0f : 0.0f)); }
+static float epRowY(void) { if (nlAtivo()) return epTempY(); return ANC(NV_DETP_EP_Y + 24.0f - (epModerna() ? 40.0f : 0.0f)); }
 static float epAbasY(void) { return ANC(NV_DETP_ABA_Y) + epExtraAltura(); }
 static float epElencoY(void) { return ANC(NV_DETP_EL_Y) + epExtraAltura(); }
 static float serieGrupo(int r) {
@@ -2899,6 +2909,16 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   d[DMAIS_RECOMENDAR] = temRecomendar();
   { const char *sin = sinopseDe(idx);
     d[DMAIS_SINOPSE] = sin && sin[0]; }
+  d[DMAIS_FONTES] = d[DMAIS_ASSISTIDO] = d[DMAIS_ALEATORIO] = d[DMAIS_LEMBRAR] = d[DMAIS_AMIGOS] = 0;
+  if (ajustes_layout_novo() && !carro && !detalheRetrato()) {   // nlAtivo(), definida abaixo
+    AmigosTitulo am;
+    d[DMAIS_TRAILER] = 0;   // tem linha propria na lista
+    d[DMAIS_FONTES] = 1;
+    d[DMAIS_ASSISTIDO] = !ehSerie();
+    d[DMAIS_ALEATORIO] = temAleatorio();
+    d[DMAIS_LEMBRAR] = temLembrar();
+    d[DMAIS_AMIGOS] = amigosDoTitulo(&am);
+  }
 }
 static int temMais(void) {
   int d[DMAIS_N], i;
@@ -2911,13 +2931,22 @@ static int temNota(void) {
   const CatItem *ci = cat_item(idx);
   return ci && !strncmp(ci->imdb, "tt", 2);
 }
+// LAYOUT NOVO: as acoes numa lista vertical (o desenho esta em nlHero).
+#define NL_MAX 8
+static int nlAtivo(void) { return ajustes_layout_novo() && !carro && !detalheRetrato(); }
+static int nlLista(int out[NL_MAX]);
+static int nlSecEps(int r);
+static int nlEpsAberta(void);
+static void nlAbrirEpisodios(void);
+static int nlTeclaEps(SDL_Keycode k);
 static int nBotoesTodos(void) {
+  if (nlAtivo()) { int l[NL_MAX]; return nlLista(l); }
   return (ehSerie() ? 3 : 4) + (temInicio() ? 1 : 0) + (temLembrar() ? 1 : 0)
          + (temMais() ? 1 : 0) + (temNota() ? 1 : 0) + (temAleatorio() ? 1 : 0);
 }
 
 static int acoesAgrupadas(void) {
-  if (detalheRetrato()) return 0;
+  if (detalheRetrato() || nlAtivo()) return 0;
   return carro || ajustes_home_layout() == HOME_LAYOUT_DINAMICA ||
          ajustes_home_layout() == HOME_LAYOUT_MODERNA;
 }
@@ -2937,8 +2966,21 @@ static int nBotoes(void) {
 // consumir o pedido.
 enum { ACAO_PRIMARIO = 0, ACAO_LISTA = 1, ACAO_ASSISTIDO = 2, ACAO_FONTES = 3,
        ACAO_INICIO = 4, ACAO_RECOMENDAR = 5, ACAO_LEMBRAR = 6, ACAO_ARTE = 7,
-       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10, ACAO_NOTA = 11, ACAO_ALEATORIO = 12 };
+       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10, ACAO_NOTA = 11, ACAO_ALEATORIO = 12,
+       ACAO_EPISODIOS = 13 /* so no layout novo */ };
+static int nlLista(int out[NL_MAX]) {
+  int n = 0;
+  out[n++] = ACAO_PRIMARIO;
+  if (ehSerie()) out[n++] = ACAO_EPISODIOS;
+  if (temInicio()) out[n++] = ACAO_INICIO;
+  if (temTrailer()) out[n++] = ACAO_TRAILER;
+  out[n++] = ACAO_LISTA;
+  if (temNota()) out[n++] = ACAO_NOTA;
+  if (temMais()) out[n++] = ACAO_MAIS;
+  return n;
+}
 static int acaoEm(int n) {
+  if (nlAtivo()) { int l[NL_MAX], q = nlLista(l); return n >= 0 && n < q ? l[n] : ACAO_PRIMARIO; }
   if (n == 0) return ACAO_PRIMARIO;
   // O aleatorio e sempre o ULTIMO da linha (com a linha aberta).
   if (temAleatorio() && n == nBotoesTodos() - 1) return ACAO_ALEATORIO;
@@ -3119,6 +3161,35 @@ static void abrirCredito(void) {
 
 // O QUE A ILHA "MAIS OPCOES" ESCOLHEU (detmais.h). Eram os ramos dos quatro
 // circulares que sairam da linha; o comportamento de cada um e o mesmo.
+static void ultimoEpisodio(int *t, int *e);
+static void alternarLembrete(void) {
+  const CatItem *ci = cat_item(idx);
+  if (!ci || !ci->imdb[0]) return;
+  if (!strcmp(ci->tipo, "movie")) agenda_filme_alternar(ci->imdb, ci->titulo, ci->poster);
+  else agenda_alternar_lembrete(ci->imdb);
+  lembreteEm = SDL_GetTicks();
+}
+static void abrirAmigos(void) {
+  AmigosTitulo at;
+  int ut, ue;
+  if (!amigosDoTitulo(&at)) return;
+  ultimoEpisodio(&ut, &ue);
+  amtui_abrir(&at, ut, ue, tituloDe(idx));
+}
+// Desce do topo para a primeira fileira que aceita foco, na coluna lembrada.
+static void descerSecoes(void) {
+  int o;
+  sincronizarEpisodioPadrao();
+  for (o = 0; o < N_ORDEM; o++) {
+    int r = ordemSecoes()[o], alvo;
+    if (secaoColunas(r) <= 0 || nlSecEps(r)) continue;
+    alvo = foco.colunaLembrada[r];
+    if (alvo >= secaoColunas(r)) alvo = secaoColunas(r) - 1;
+    if (alvo < 0) alvo = 0;
+    foco.fileira = r; foco.coluna = alvo; nivel = 1;
+    return;
+  }
+}
 static void executarMais(int dm) {
   if (dm == DMAIS_SINOPSE) {
     const CatItem *ci = cat_item(idx);
@@ -3139,6 +3210,18 @@ static void executarMais(int dm) {
     // recebe o D-pad ate fechar.
     const CatItem *ci = cat_item(idx);
     if (ci) recenviar_abrir(ci);
+  } else if (dm == DMAIS_FONTES) {
+    pedFontes = 1;
+  } else if (dm == DMAIS_ASSISTIDO) {
+    const CatItem *ci = cat_item(idx);
+    pedAssistido = 1;
+    snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", ci ? ci->imdb : "");
+  } else if (dm == DMAIS_ALEATORIO) {
+    tocarAleatorio();
+  } else if (dm == DMAIS_LEMBRAR) {
+    alternarLembrete();
+  } else if (dm == DMAIS_AMIGOS) {
+    abrirAmigos();
   }
 }
 
@@ -3419,6 +3502,10 @@ static void detail_evento_(const SDL_Event *e) {
         reacao_detalhe_abrir(cat_item(idx));
       } else if (acao == ACAO_ALEATORIO) {
         tocarAleatorio();
+      } else if (acao == ACAO_EPISODIOS) {
+        nlAbrirEpisodios();
+      } else if (acao == ACAO_TRAILER) {
+        tocarTrailerCheio(0);
       } else {
         pedFontes = 1;
       }
@@ -3445,6 +3532,9 @@ static void detail_evento_(const SDL_Event *e) {
       abrirListaColecao();
     } else if (foco.fileira == SEC_PROGTEMP) {
       progAbrirTemporada(foco.coluna);
+    } else if (foco.fileira == SEC_TEMPORADAS && nlSecEps(SEC_TEMPORADAS) && nlAleat) {
+      nlAleat = 0;
+      tocarAleatorio();
     } else if (foco.fileira == SEC_TEMPORADAS && tempLinha && tempChipsN() > 0) {
       // A31: OK num botao de faixa ou de grupo.
       tempChipEscolher(chipCol);
@@ -3603,6 +3693,16 @@ static void detail_evento_(const SDL_Event *e) {
     else { saindo = 1; pediuMenu = 0; }   // Voltar nao abre um menu pedido antes
     return;
   }
+  if (nivel == 0 && nlAtivo()) {
+    // LAYOUT NOVO: a lista e vertical. CIMA/BAIXO andam nela; BAIXO na ultima
+    // desce para as fileiras; ESQUERDA pede o menu.
+    int l[NL_MAX], n = nlLista(l);
+    focoSinopse = focoAmigos = 0;
+    if (k == SDLK_DOWN) { if (botao < n - 1) botao++; else if (!e->key.repeat) descerSecoes(); return; }
+    if (k == SDLK_UP && botao > 0) { botao--; return; }
+    if (k == SDLK_LEFT) { pediuMenu = 1; return; }
+    if (k == SDLK_RIGHT) return;
+  }
   if (nivel == 0) {
     // Up opens the existing rating card; rated titles can edit their stars.
     // CIMA na ilha de amigos volta ao botao em que estava; BAIXO entra nas secoes;
@@ -3678,6 +3778,7 @@ static void detail_evento_(const SDL_Event *e) {
   // Nao e mais preciso: secaoN devolve a contagem DA ABA ATIVA, entao a fileira
   // ou tem colunas de verdade (e o foco pousa no que esta desenhado) ou tem
   // zero, e focus_mover pula sozinho.
+  if (nlTeclaEps(k)) return;
   // A31 (Lista 5): a fileira de temporadas tem DUAS linhas quando ha botoes
   // (faixas ou grupos): cartazes em cima, botoes embaixo. O foco continua na
   // mesma fileira; `tempLinha` diz em qual das duas ele esta.
@@ -3949,7 +4050,7 @@ static void revalidarIdx(void) {
 
 // O foco esta numa fileira da PRIMEIRA tela? Na serie, temporadas e episodios
 // ficam no heroi (mockup "detalhe-retomar"): a pagina fica no topo, com a arte.
-static int focoNoTopo(void) { return 0; }
+static int focoNoTopo(void) { return nlEpsAberta(); }   // layout novo: a tela de episodios nao rola a pagina
 
 #ifdef NV_TOUCH_UI
 static void trailerDetalheTela(void) {
@@ -4489,6 +4590,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // web — `target.closest(".movie-cast-track, ...")`.
     float maxY = docFim - NV_TELA_H;
     alvoY = conteudoSec[foco.fileira] - NV_TELA_H * alvoSec[foco.fileira];
+    // Layout novo: o titulo da secao encosta no alto (nao sobra faixa preta).
+    if (nlAtivo()) alvoY = fmaxf(alvoY, topoSec[foco.fileira] - 72.0f);
     // AS FRASES SAO UMA LISTA ALTA DENTRO DE UMA FILEIRA SO, e a rolagem desta
     // pagina so sabe mirar o TOPO da fileira focada. Com seis citacoes o painel
     // passa da altura da tela e as ultimas ficariam abaixo da dobra, escolhidas
@@ -5709,6 +5812,234 @@ static void heroWeb(float a, float desloc) {
 }
 #pragma pop_macro("NV_DETW2_X")
 
+
+// ---------------------------------------------------------------------------
+// LAYOUT NOVO, a pagina do titulo (KALIDORA, 22/12, dono: "quero deixar com a
+// cara da Netflix"). Ajustes > Layout da home > "Netflix (teste)".
+//
+// A arte encosta no canto de cima a direita e some para o preto a esquerda e
+// embaixo: assim nenhum rosto fica atras do texto e a regra serve para qualquer
+// titulo. A coluna da esquerda tem o LOGO, uma linha de dados, a sinopse curta,
+// os generos e as acoes numa lista VERTICAL com nome; a linha em foco e branca.
+// So o topo muda: da primeira fileira para baixo a pagina e a de sempre.
+// ---------------------------------------------------------------------------
+#define NL_X        96.0f
+#define NL_TEXTO_W  fminf(640.0f, NV_TELA_W * 0.38f)   // na escala grande, sem entrar na arte
+#define NL_LOGO_W   560.0f
+#define NL_LOGO_H   196.0f
+#define NL_SIN_LD   37.0f
+#define NL_SIN_LIN  4
+#define NL_LINHA_W  620.0f
+// A altura util muda com Ajustes > Tamanho da interface (85% = 1270, 150% = 720):
+// o bloco desce ou sobe com ela, em vez de deixar um vazio embaixo da lista.
+static float nlSobra(void)    { return NV_TELA_H - 1080.0f; }
+static float nlLogoBase(void) { return 268.0f + nlSobra() * 0.43f; }
+static float nlLinhaH(void)   { return anim_clamp(NV_TELA_H * 0.071f, 52.0f, 66.0f); }
+static void nlHero(float a, float desloc) {
+  const float NL_LOGO_BASE = nlLogoBase(), NL_META_Y = NL_LOGO_BASE + 40.0f,
+              NL_SIN_Y = NL_META_Y + 34.0f, NL_LINHA = nlLinhaH();
+  const CatItem *ci = cat_item(idx);
+  char ano[32], dur[64];
+  int durMin, ac[NL_MAX], n = nlLista(ac), i, retomando = 0;
+  const char *sin = sinopseDe(idx);
+  float sobe = (1.0f - a) * 26.0f + desloc, yLista, y;
+  Uint32 agora = SDL_GetTicks();
+  // A lista fica ancorada: comeca no mesmo lugar em todo titulo, e so sobe
+  // quando nao caberia inteira.
+  yLista = NV_TELA_H - 56.0f - NL_LINHA * (float)n;
+  if (yLista > 620.0f + nlSobra() * 0.52f) yLista = 620.0f + nlSobra() * 0.52f;
+  if (a <= 0.005f || !ci) { morphLogo.w = 0.0f; return; }
+  partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
+  { char cru[64]; snprintf(cru, sizeof cru, "%s", dur);
+    durMin = minutosDe(cru);
+    desc_duracao_txt(cru, dur, sizeof dur); }
+
+  // --- logo (ou o nome, quando o titulo nao tem logo) ---
+  { const char *arq = logoDe(idx);
+    GLuint tex = arq ? tex_obter_logo_larg_qualquer(arq, NL_LOGO_W) : 0;
+    const char *nome = mostrarNomeLogo(ci, tex ? arq : NULL, tex != 0, desc_tmdb_idioma())
+                       ? tituloDe(idx) : NULL;
+    morphLogo.w = 0.0f;
+    titulo_tempo_logo(&detalheTempo, "detalhe", arq, tex, 0);
+    if (a > 0.05f) titulo_tempo_info(&detalheTempo, "detalhe", ci, 0);
+    if (tex) {
+      float asp = tex_aspecto(arq), w, h;
+      GfxRect r;
+      if (asp <= 0.0f) asp = 2.5f;
+      logo_caixa_item(ci, LOGO_TELA_TITULO, asp, NL_LOGO_W, NL_LOGO_H, &w, &h);
+      if (h > NL_LOGO_BASE - 40.0f) { w *= (NL_LOGO_BASE - 40.0f) / h; h = NL_LOGO_BASE - 40.0f; }
+      r = (GfxRect){ NL_X, NL_LOGO_BASE - h + sobe, w, h };
+      morphLogo = r;
+      gfx_tex_aspect_atual = 0.0f;
+      if (w > 0.0f && h > 0.0f)
+        gfx_rect(r, tex, tex_marca_escura(arq) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      titulo_tempo_logo(&detalheTempo, "detalhe", arq, tex, a > 0.05f);
+    } else if (nome && nome[0]) {
+      float h = txt_bloco(TXT_NOV_TITULO, nome, 255, 255, 255, -1, 0, NL_TEXTO_W, 60.0f, 0.0f, 2);
+      txt_bloco(TXT_NOV_TITULO, nome, 255, 255, 255, NL_X, NL_LOGO_BASE - h + sobe, NL_TEXTO_W, 60.0f, a, 2);
+    } }
+
+  // --- dados: ano, classificacao, temporadas ou duracao, notas ---
+  { float x = NL_X, yc = NL_META_Y + sobe;
+    char temp[48] = "";
+    if (ano[0]) {
+      TxtLinha l = txt_linha(TXT_DET_META_FORTE, ano, 235, 235, 235, 255);
+      txt_desenhar_alpha(l, x, yc - l.h * 0.5f, a);
+      x += l.w + 18.0f;
+    }
+    if (ci->classificacao[0]) {
+      TxtLinha l = txt_linha(TXT_G20B, ci->classificacao, 235, 235, 235, 255);
+      GfxRect s = { x, yc - 16.0f, l.w + 20.0f, 32.0f };
+      gfx_anel(s, 0.16f, 1.5f, 1.0f, 1.0f, 1.0f, 0.55f * a);
+      txt_desenhar_alpha(l, x + 10.0f, yc - l.h * 0.5f, a);
+      x += s.w + 18.0f;
+    }
+    if (ehSerie()) {
+      int nt = nTemps();
+      if (nt > 0) snprintf(temp, sizeof temp, i18n(nt == 1 ? "%d temporada" : "%d temporadas"), nt);
+    } else snprintf(temp, sizeof temp, "%s", dur);
+    if (temp[0]) {
+      TxtLinha l = txt_linha(TXT_DET_META_FORTE, temp, 235, 235, 235, 255);
+      txt_desenhar_alpha(l, x, yc - l.h * 0.5f, a);
+      x += l.w + 22.0f;
+    }
+    { NotasPlano plano;
+      notasui_planejar(&plano, notasDados()->cru, NL_X + fminf(760.0f, NV_TELA_W * 0.38f) - x, 0.0f, NULL);
+      if (plano.n > 0) notasui_desenhar_linha(&plano, x, yc, a); } }
+
+  // --- sinopse curta (inteira em Mais opcoes > Ler sinopse) ---
+  y = NL_SIN_Y;
+  { int lin = ajustes_sin_detalhe_linhas();
+    int cabe = (int)((yLista - 14.0f - NL_SIN_Y) / sinopse_entrelinha(TXT_DET_SIN, NL_SIN_LD));
+    if (lin <= 0 || lin > NL_SIN_LIN) lin = NL_SIN_LIN;
+    if (lin > cabe) lin = cabe < 1 ? 1 : cabe;
+    if (sin && sin[0])
+      y += SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_DET_SIN, sin, 226, 226, 226, NL_X, y + sobe,
+                       NL_TEXTO_W, NL_SIN_LD, a, lin));
+    else if (desc_episodios_carregando(idx) || extras_carregando()) {
+      esqueletoSinopse(NL_X, y + sobe, a);
+      y += NL_SIN_LD * 3.0f;
+    } }
+
+  // --- generos e a agenda ("Próximo episódio em 3 dias"), se couberem ---
+  { char g[260] = "", ag[200] = "";
+    const char *cru = generoDe(idx), *p = cru ? strstr(cru, "\xc2\xb7") : NULL;
+    int k = 0;
+    while (p && k < 3) {   // o primeiro campo e o tipo ("Programa de TV")
+      const char *fim;
+      size_t t;
+      p += 2; while (*p == ' ') p++;
+      fim = strstr(p, "\xc2\xb7");
+      t = fim ? (size_t)(fim - p) : strlen(p);
+      while (t && p[t - 1] == ' ') t--;
+      if (t) { size_t j = strlen(g);
+               snprintf(g + j, sizeof g - j, "%s%.*s", k ? "  \xe2\x80\xa2  " : "", (int)t, p); k++; }
+      p = fim;
+    }
+    if (ehSerie() && ci->imdb[0]) agenda_frase(ci->imdb, ag, sizeof ag);
+    y += 12.0f;
+    if (g[0] && y + 30.0f <= yLista - 8.0f) {
+      TxtLinha l = txt_linha_corta(TXT_G22M, g, 160, 160, 160, 255, NL_TEXTO_W);
+      txt_desenhar_alpha(l, NL_X, y + sobe, a);
+      y += 34.0f;
+    }
+    if (ag[0] && y + 30.0f <= yLista - 8.0f) {
+      TxtLinha l = txt_linha_corta(TXT_G22M, ag, 226, 226, 226, 255, NL_TEXTO_W);
+      txt_desenhar_alpha(l, NL_X, y + sobe, a);
+    } }
+
+  // --- as acoes ---
+  if (botao >= n) botao = n - 1;
+  if (botao < 0) botao = 0;
+  { // O foco desliza de uma linha para a outra.
+    static Uint32 tick;
+    float dt = tick ? (float)(Uint32)(agora - tick) * 0.001f : 0.0f;
+    float alvo = (float)botao, foc = nivel == 0 ? 1.0f : 0.0f;
+    tick = agora;
+    if (dt > 0.1f) dt = 0.1f;
+    if (nlFocoY < 0.0f || ajustes_animacoes_reduzidas()) { nlFocoY = alvo; nlFocoA = foc; }
+    nlFocoY = anim_mola(nlFocoY, alvo, dt, NV_MOLA_FOCO);
+    nlFocoA = anim_mola(nlFocoA, foc, dt, NV_MOLA_FOCO); }
+  if (nlFocoA > 0.01f)
+    nlui_foco((GfxRect){ NL_X - 22.0f, yLista + nlFocoY * NL_LINHA + 2.0f + sobe, NL_LINHA_W, NL_LINHA - 4.0f }, a * nlFocoA);
+  for (i = 0; i < n; i++) {
+    GfxRect r = { NL_X - 22.0f, yLista + (float)i * NL_LINHA + sobe, NL_LINHA_W, NL_LINHA };
+    float f = fmaxf(0.0f, 1.0f - fabsf(nlFocoY - (float)i)) * nlFocoA;
+    int foc = f > 0.5f, c = foc ? 18 : 222;
+    float kc = (float)c / 255.0f;
+    char rot[80], tempo[32] = "";
+    const char *ic = "aj_play";
+    int pct = -1;
+    snprintf(rot, sizeof rot, "%s", "");
+    switch (ac[i]) {
+      case ACAO_PRIMARIO: {
+        int t = 0, e = 0, de = 0;
+        if (ehSerie() && episodioAlvo(&t, &e, &de) && t >= 0 && e > 0 && de >= 2) {
+          snprintf(rot, sizeof rot, i18n("%s · T%d · E%d"), i18n(de == 2 ? "Retomar" : "Próximo"), t, e);
+          retomando = de == 2;
+        } else {
+          snprintf(rot, sizeof rot, "%s", det_rotulo_primario(ci->progresso, ajustes_cw_concluido()));
+          retomando = !ehSerie();
+        }
+        if (retomando && ci->progresso > 0 && ci->progresso < 100) {
+          pct = ci->progresso;
+          if (durMin > 0) {
+            int falta = (durMin * (100 - pct) + 99) / 100;
+            desc_duracao_min(falta > 0 ? falta : 1, tempo, sizeof tempo);
+          }
+        }
+        break; }
+      case ACAO_EPISODIOS: snprintf(rot, sizeof rot, "%s", i18n("Episódios")); ic = "aj_list-video"; break;
+      case ACAO_INICIO:    snprintf(rot, sizeof rot, "%s", i18n("Assistir do começo")); ic = "aj_rotate-ccw-clock"; break;
+      case ACAO_TRAILER:   snprintf(rot, sizeof rot, "%s", i18n("Trailer")); ic = "aj_clapperboard"; break;
+      case ACAO_LISTA: { int na = biblioteca_na_lista(idx);
+        snprintf(rot, sizeof rot, "%s", i18n(na ? "Na minha lista" : "Adicionar à minha lista"));
+        ic = na ? "aj_check" : "aj_plus"; break; }
+      case ACAO_NOTA: { int nota = reacao_nota(ci->imdb);
+        if (nota > 0) {
+          char v[24];
+          snprintf(v, sizeof v, "%d.%d", nota / 2, nota % 2 * 5); plrui_decimal(v);
+          snprintf(rot, sizeof rot, "%s %s", i18n("Sua nota"), v);
+          ic = "pl_star-f";
+        } else { snprintf(rot, sizeof rot, "%s", i18n("Avaliar")); ic = "aj_star"; }
+        break; }
+      default: snprintf(rot, sizeof rot, "%s", i18n("Mais opções")); ic = "aj_ellipsis"; break;
+    }
+    gfx_icone((GfxRect){ NL_X, r.y + (r.h - 28.0f) * 0.5f, 28.0f, 28.0f }, ic, kc, kc, kc, a);
+    { TxtLinha l = txt_linha_corta(foc ? TXT_V3_LN_B : TXT_V3_LN, rot, c, c, c, 255,
+                                   NL_LINHA_W - (pct >= 0 ? 290.0f : 100.0f));
+      txt_desenhar_alpha(l, NL_X + 48.0f, r.y + (r.h - l.h) * 0.5f, a); }
+    if (pct >= 0) {   // quanto ja viu e quanto falta, na ponta da linha
+      float xd = r.x + r.w - 24.0f;
+      if (tempo[0]) {
+        TxtLinha l = txt_linha(TXT_G20M, tempo, foc ? 70 : 180, foc ? 70 : 180, foc ? 70 : 180, 255);
+        txt_desenhar_alpha(l, xd - l.w, r.y + (r.h - l.h) * 0.5f, a);
+        xd -= l.w + 14.0f;
+      }
+      nlui_barra((GfxRect){ xd - 100.0f, r.y + r.h * 0.5f - 2.5f, 100.0f, 5.0f }, (float)pct, f, a);
+    }
+    if (ac[i] == ACAO_MAIS)   // a ilha abre ao lado da lista, com a base na linha
+      maisAncora = (GfxRect){ r.x + r.w + 24.0f, r.y + r.h, 8.0f, NL_LINHA };
+    if (i == 0) player_morph_de(morphLogo, r);
+    if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDetalhe, NULL, -1, i);
+  }
+}
+// O fundo do topo: preto, e a arte no canto direito sumindo para a esquerda e
+// para baixo. Ao rolar (pg) fica so o preto.
+static void nlFundo(float s, GLuint tex, const char *arte, int poster) {
+  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float a = s * (1.0f - pg);
+  gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, anim_clamp(s * 3.0f, 0.0f, 1.0f));
+  if (!tex || a <= 0.005f) return;
+  if (poster) { desenhaArteDetalhe(tela, tex, arte, 1, a, pg); return; }
+  { GfxRect r = { NV_TELA_W * 0.33f, 0.0f, NV_TELA_W * 0.67f, NV_TELA_W * 0.67f * 9.0f / 16.0f };
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_rect(r, tex, GFX_DETALHE, 0.0f, 0, 0, 0.0f, 0, 0, 0, a);
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_veu_css((GfxRect){ r.x - 2.0f, 0.0f, r.w * 0.46f, r.h + 2.0f }, 2, 0.0f, 1.0f, a);
+    gfx_veu_css((GfxRect){ r.x - 2.0f, r.h * 0.56f, r.w + 2.0f, r.h * 0.44f + 2.0f }, 0, 0.0f, 1.0f, a); }
+}
+
 // ---------------------------------------------------------------------------
 // PAGINA: temporadas, episodios, abas de informacao, elenco
 // ---------------------------------------------------------------------------
@@ -5926,7 +6257,7 @@ static void tempExpAtualizar(void) {
   float dt = antes ? (float)(Uint32)(agoraT - antes) : 0.0f, alvo;
   antes = agoraT;
   if (dt > 100.0f) dt = 100.0f;
-  alvo = (ehSerie() && nivel >= 1 && foco.fileira == SEC_TEMPORADAS && !episodios_menu_aberto() &&
+  alvo = (ehSerie() && nivel >= 1 && foco.fileira == SEC_TEMPORADAS && !nlAtivo() && !episodios_menu_aberto() &&
           temporadasComCapa()) ? 1.0f : 0.0f;
   if (anim_politica_reduzida) tempExp = alvo;
   else {
@@ -6387,7 +6718,7 @@ static void epMiniSelos(GfxRect th, const CatEp *ep, int watched, float a) {
 static void desenhaPainelEpisodio(float aSec, Uint32 agora) {
   static Uint32 tick;
   float dt = tick ? (float)(Uint32)(agora - tick) : 0.0f;
-  int quer = epDestaque() && ehSerie() && nivel >= 1 && foco.fileira == SEC_EPISODIOS &&
+  int quer = epDestaque() && !nlAtivo() && ehSerie() && nivel >= 1 && foco.fileira == SEC_EPISODIOS &&
              !corpoSobArte() && !corpoOculto(ehSerie());
   tick = agora;
   if (dt > 100.0f) dt = 100.0f;
@@ -8434,6 +8765,7 @@ static int moverFileira(int dy) {
     // O par da mesma linha (Colecao | Frases, Ficha | Producao) e esquerda/
     // direita, nao cima/baixo.
     if (parEsq(r) == foco.fileira || parDir(r) == foco.fileira) continue;
+    if (nlSecEps(r)) continue;   // layout novo: moram na tela de episodios
     if (foco.nColunas[r] > 0) {
       int alvo = foco.colunaLembrada[r];
       foco.colunaLembrada[foco.fileira] = foco.coluna;
@@ -8456,6 +8788,305 @@ static GfxRect menuOrigem;
 static int     menuOrigemCol;
 static float   menuOrigemF, menuOrigemA;
 static void desenhaEpisodio(GfxRect r, int c, float f, float a, Uint32 agora);
+
+// ---------------------------------------------------------------------------
+// LAYOUT NOVO, a tela de EPISODIOS (projeto do dono, "Kalidora - Episodios"):
+// temporadas a esquerda e os episodios numa lista vertical a direita, com
+// miniatura, nota, duracao e resumo. Substitui as duas fileiras de sempre.
+//
+// O FOCO e o mesmo da pagina (SEC_TEMPORADAS / SEC_EPISODIOS): por isso tocar,
+// segurar OK, comentarios e "proximo episodio" continuam iguais. So as teclas
+// (nlTeclaEps) e o desenho mudam.
+// ---------------------------------------------------------------------------
+static float nlEpFoco, nlEpRol, nlTempFoco, nlTempRol;
+static int   nlEpMarca = -1;
+static int nlSecEps(int r) { return nlAtivo() && ehSerie() && (r == SEC_TEMPORADAS || r == SEC_EPISODIOS); }
+static int nlEpsAberta(void) { return nivel >= 1 && nlSecEps(foco.fileira); }
+static void nlAbrirEpisodios(void) {
+  int q;
+  sincronizarEpisodioPadrao();
+  q = epVisiveis();
+  if (q < 1 && nTemps() < 1) return;   // a lista ainda nao chegou
+  nlAleat = 0; nivel = 1;
+  foco.nColunas[SEC_EPISODIOS] = q > N_ITENS ? N_ITENS : q;
+  foco.nColunas[SEC_TEMPORADAS] = nTemps();
+  if (q > 0) {
+    foco.fileira = SEC_EPISODIOS;
+    foco.coluna = foco.colunaLembrada[SEC_EPISODIOS];
+    if (foco.coluna >= foco.nColunas[SEC_EPISODIOS]) foco.coluna = foco.nColunas[SEC_EPISODIOS] - 1;
+    if (foco.coluna < 0) foco.coluna = 0;
+  } else { foco.fileira = SEC_TEMPORADAS; foco.coluna = colTemp(temporada); }
+  nlEpMarca = -1;
+}
+static int nlTeclaEps(SDL_Keycode k) {
+  if (!nlEpsAberta()) return 0;
+  if (foco.fileira == SEC_EPISODIOS) {
+    nlAleat = 0;
+    if (k == SDLK_UP)    { if (!detail_ep_borda(-1)) focus_mover(&foco, -1, 0); return 1; }
+    if (k == SDLK_DOWN)  { if (!detail_ep_borda(1))  focus_mover(&foco, 1, 0);  return 1; }
+    if (k == SDLK_LEFT)  {
+      if (nTemps() > 0) {
+        foco.colunaLembrada[SEC_EPISODIOS] = foco.coluna;
+        foco.fileira = SEC_TEMPORADAS; foco.coluna = colTemp(temporada);
+      }
+      return 1;
+    }
+    return k == SDLK_RIGHT;
+  }
+  if (k == SDLK_UP)   { if (nlAleat) nlAleat = 0; else if (foco.coluna > 0) foco.coluna--; return 1; }
+  if (k == SDLK_DOWN) { if (foco.coluna < nTemps() - 1) foco.coluna++; else if (temAleatorio()) nlAleat = 1; return 1; }
+  if (k == SDLK_LEFT) { pediuMenu = 1; return 1; }
+  if (k == SDLK_RIGHT) {
+    int q = epVisiveis();
+    if (q > 0) {
+      nlAleat = 0;
+      foco.nColunas[SEC_EPISODIOS] = q > N_ITENS ? N_ITENS : q;
+      foco.fileira = SEC_EPISODIOS; foco.coluna = foco.colunaLembrada[SEC_EPISODIOS];
+      if (foco.coluna >= foco.nColunas[SEC_EPISODIOS]) foco.coluna = foco.nColunas[SEC_EPISODIOS] - 1;
+      if (foco.coluna < 0) foco.coluna = 0;
+    }
+    return 1;
+  }
+  return 0;
+}
+static int nlEpVisto(const CatEp *ep) {
+  const CatItem *ci = cat_item(idx);
+  return ep && ci && ci->imdb[0] && !epNaoExibido(ep) &&
+         vistoep_estado(ci->imdb, ep->temporada, ep->episodio) == 1;
+}
+static int nlEpProgresso(const CatEp *ep) {
+  const CatItem *ci = cat_item(idx);
+  if (!ep || !ci) return 0;
+  if (ci->temporada == ep->temporada && ci->episodio == ep->episodio &&
+      ci->progresso > 2 && ci->progresso < 98) return ci->progresso;
+  return nlEpVisto(ep) ? 100 : 0;
+}
+// A miniatura: as mesmas reservas e o mesmo "desfocar nao assistidos" do cartao.
+static void nlMiniatura(GfxRect th, int c, float f, float a) {
+  const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+  const CatItem *ci = cat_item(idx);
+  const char *arte = ep && ep->thumb[0] ? ep->thumb : ci && ci->backdrop[0] ? ci->backdrop : NULL;
+  GLuint tex = arte ? tex_obter_larg(arte, th.w) : 0;
+  float raio = NLUI_RAIO / th.h;
+  int pct = nlEpProgresso(ep);
+  if (!tex && ep && ep->thumb[0] && arte == ep->thumb && tex_falhou(arte) && ci) {
+    const char *res = ci->backdrop[0] ? ci->backdrop : ci->poster[0] ? ci->poster : NULL;
+    GLuint t3 = res ? tex_obter_larg(res, th.w) : 0;
+    if (t3) { arte = res; tex = t3; }
+  }
+  if (tex && ajustes_desfocar_nao_assistidos() && !nlEpVisto(ep)) {
+    GLuint tb = gfx_desfocado(tex, arte);
+    if (tb) tex = tb; else { tex = 0; arte = NULL; }
+  }
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_rect(th, tex, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
+    gfx_tex_aspect_atual = 0.0f;
+  } else if (arte && !tex_falhou(arte)) gfx_esqueleto(th, raio, 0.133f, 0.133f, 0.133f, a);
+  else gfx_cor(th, raio, 0.133f, 0.133f, 0.133f, a);
+  if (pct > 0)
+    nlui_barra((GfxRect){ th.x + 12.0f, th.y + th.h - 15.0f, th.w - 24.0f, 5.0f }, (float)pct, 0.0f, a);
+  if (f > 0.01f) {
+    GfxRect d = { th.x + th.w * 0.5f - 34.0f, th.y + th.h * 0.5f - 34.0f, 68.0f, 68.0f };
+    gfx_cor(d, 0.5f, 0.05f, 0.05f, 0.05f, 0.72f * f * a);
+    gfx_anel(d, 0.5f, 2.0f, 1.0f, 1.0f, 1.0f, 0.9f * f * a);
+    gfx_icone((GfxRect){ d.x + 21.0f, d.y + 20.0f, 28.0f, 28.0f }, "aj_play", 1, 1, 1, f * a);
+  }
+}
+// Selo da fonte + valor; devolve a largura.
+static float nlNota(float x, float yc, int fonte, int nota, float f, float a) {
+  char v[12];
+  int c = nlui_cinza(200, NLUI_TINTA2, f);
+  TxtLinha lm = txt_linha(TXT_G16B, fonte == EX_IMDB ? "IMDb" : "TMDB", 8, 19, 27, 255), lv;
+  float w = fonte == EX_TRAKT ? notasui_marca_largura(fonte, 24.0f) : lm.w + 12.0f;
+  snprintf(v, sizeof v, idioma_ponto_decimal(ajustes_idioma()) ? "%d.%d" : "%d,%d", nota / 10, nota % 10);
+  lv = txt_linha(TXT_G20M, v, c, c, c, 255);
+  if (fonte == EX_TRAKT) notasui_marca(fonte, x, yc, 24.0f, a);
+  else {
+    int im = fonte == EX_IMDB;
+    gfx_cor((GfxRect){ x, yc - 12.0f, w, 24.0f }, 4.0f / 24.0f,
+            im ? .961f : .004f, im ? .773f : .706f, im ? .094f : .894f, a);
+    txt_desenhar_alpha(lm, x + 6.0f, yc - lm.h * 0.5f, a);
+  }
+  txt_desenhar_alpha(lv, x + w + 8.0f, yc - lv.h * 0.5f, a);
+  return w + 8.0f + lv.w;
+}
+static int nlNotaTrakt(const CatEp *ep) {
+  for (int s = 0; s < extras_n_temporadas(); s++) {
+    if (extras_temporada_numero(s) != ep->temporada) continue;
+    for (int e = 0; e < extras_n_eps(s); e++)
+      if (extras_ep_numero(s, e) == ep->episodio) return extras_ep_nota(s, e);
+    break;
+  }
+  return 0;
+}
+static void nlEpisodioTexto(GfxRect r, float tx, int c, float f, float a) {
+  const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+  const CatItem *ci = cat_item(idx);
+  int c1 = nlui_cinza(NLUI_TXT, NLUI_TINTA, f), c2 = nlui_cinza(NLUI_TXT2, NLUI_TINTA2, f),
+      c3 = nlui_cinza(190, 60, f);
+  float dir = r.x + r.w - 26.0f, y = r.y + 24.0f, x = tx, ym;
+  char s[200], dur[32] = "", est[120] = "";
+  TxtLinha l;
+  if (!ep || !ci) return;
+  if (ep->duracao[0]) desc_duracao_txt(ep->duracao, dur, sizeof dur);
+  if (ep->nome[0]) snprintf(s, sizeof s, "%d. %s", ep->episodio, ep->nome);
+  else { char n[60]; snprintf(n, sizeof n, i18n("Episódio %d"), ep->episodio); snprintf(s, sizeof s, "%s", n); }
+  if (dur[0]) {
+    l = txt_linha(TXT_G20M, dur, c2, c2, c2, 255);
+    txt_desenhar_alpha(l, dir - l.w, y + 6.0f, a);
+    dir -= l.w + 24.0f;
+  }
+  l = txt_linha_corta(TXT_G28B, s, c1, c1, c1, 255, dir - tx);
+  txt_desenhar_alpha(l, tx, y, a);
+  ym = y + 56.0f;
+  { const int fontes[3] = { EX_IMDB, EX_TRAKT, EX_TMDB };
+    const int notas[3] = { ep->notaImdb, nlNotaTrakt(ep), ep->nota };
+    for (int i = 0; i < 3; i++)
+      if (notas[i] > 0 && ajustes_nota_episodio(fontes[i])) x += nlNota(x, ym, fontes[i], notas[i], f, a) + 16.0f; }
+  // O estado: a caminho, assistido, estreia; e a nota que a pessoa deu.
+  { int pct = nlEpProgresso(ep);
+    if (epNaoExibido(ep)) {
+      if (ep->data[0]) snprintf(est, sizeof est, "%s %s", i18n("Estreia"), ep->data);
+      else snprintf(est, sizeof est, "%s", i18n("Não exibido"));
+    } else if (pct == 100) snprintf(est, sizeof est, "%s", i18n("Assistido"));
+    else if (pct > 0) {
+      int min = minutosDe(ep->duracao), falta = ci->restanteMin > 0 ? ci->restanteMin
+                : min > 0 ? (min * (100 - pct) + 99) / 100 : 0;
+      if (falta > 0) { char t[32]; desc_duracao_min(falta, t, sizeof t);
+                       snprintf(est, sizeof est, i18n("Faltam %s"), t); }
+    } }
+  { char id[80]; int n;
+    snprintf(id, sizeof id, "%s:%d:%d", ci->imdb, ep->temporada, ep->episodio);
+    n = reacao_nota(id);
+    if (n > 0) {
+      char v[16]; size_t j = strlen(est);
+      snprintf(v, sizeof v, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(v);
+      snprintf(est + j, sizeof est - j, "%s%s %s", j ? "  \xe2\x80\xa2  " : "", i18n("Sua nota"), v);
+    } }
+  if (est[0]) {
+    if (x > tx) {
+      l = txt_linha(TXT_G20M, "\xe2\x80\xa2", c2, c2, c2, 255);
+      txt_desenhar_alpha(l, x - 4.0f, ym - l.h * 0.5f, a); x += l.w + 8.0f;
+    }
+    l = txt_linha_corta(TXT_G20M, est, c2, c2, c2, 255, r.x + r.w - 26.0f - x);
+    txt_desenhar_alpha(l, x, ym - l.h * 0.5f, a);
+  }
+  if (ep->sinopse[0]) {
+    float ys = ym + 20.0f, ld = 33.0f;
+    int lin = (int)((r.y + r.h - 8.0f - ys) / sinopse_entrelinha(TXT_V2_26, ld));
+    if (lin > 4) lin = 4;
+    if (lin > 0) SIN_NA_TELA(SIN_TELA_TITULO, sinopse_bloco_corta(TXT_V2_26, ep->sinopse, c3, c3, c3, tx, ys,
+                             r.x + r.w - 40.0f - tx, ld, a, lin));
+  }
+}
+static void nlEpisodios(float a0) {
+  static Uint32 tick;
+  Uint32 agora = SDL_GetTicks();
+  float dt = tick ? (float)(Uint32)(agora - tick) * 0.001f : 0.0f, alvo = nlEpsAberta() ? 1.0f : 0.0f, a;
+  const float k = NV_TELA_W / 1920.0f;
+  const CatItem *ci = cat_item(idx);
+  int red = ajustes_animacoes_reduzidas(), nt = nTemps(), i, marca;
+  tick = agora;
+  if (dt > 0.1f) dt = 0.1f;
+  nlEpA = red ? alvo : anim_mola(nlEpA, alvo, dt, NV_MOLA_TELA);
+  if (fabsf(nlEpA - alvo) < 0.004f) nlEpA = alvo;
+  a = nlEpA * a0;
+  if (a <= 0.005f || !ci) return;
+  ponteiro_camada();
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.955f * a);
+
+  // --- coluna da esquerda: logo, temporadas, aleatorio ---
+  { const char *arq = logoDe(idx);
+    GLuint tex = arq ? tex_obter_logo_larg_qualquer(arq, NL_LOGO_W) : 0;
+    float base = 196.0f * k, w, h;
+    if (tex) {
+      float asp = tex_aspecto(arq);
+      logo_caixa_item(ci, LOGO_TELA_TITULO, asp > 0.0f ? asp : 2.5f, 400.0f * k, 120.0f * k, &w, &h);
+      if (h > 140.0f * k) { w *= 140.0f * k / h; h = 140.0f * k; }
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect((GfxRect){ 96.0f * k, base - h, w, h }, tex, tex_marca_escura(arq) ? GFX_MARCA : GFX_TEXTO,
+               0, 0, 0, 0.0f, 1, 1, 1, a);
+    } else {
+      const char *n = tituloDe(idx);
+      if (n && n[0]) { h = txt_bloco(TXT_G28B, n, 255, 255, 255, -1, 0, 440.0f * k, 36.0f, 0.0f, 2);
+                       txt_bloco(TXT_G28B, n, 255, 255, 255, 96.0f * k, base - h, 440.0f * k, 36.0f, a, 2); }
+    } }
+  { float x = 72.0f * k, w = 495.0f * k, y0 = 233.0f * k, h = fmaxf(90.0f * k, 84.0f), passo = h + 8.0f;
+    int cabe = (int)((NV_TELA_H - 48.0f - y0 - passo) / passo), sel = posTemp(colTemp(temporada));
+    int naTemp = foco.fileira == SEC_TEMPORADAS && nivel >= 1;
+    float alvoR;
+    if (cabe < 1) cabe = 1;
+    if (cabe > nt) cabe = nt;
+    alvoR = anim_clamp((float)(sel - cabe / 2), 0.0f, (float)(nt - cabe));
+    if (nlEpMarca < 0 || red) { nlTempRol = alvoR; nlTempFoco = (float)sel; }
+    nlTempRol = anim_mola(nlTempRol, alvoR, dt, NV_MOLA_FOCO);
+    nlTempFoco = anim_mola(nlTempFoco, (float)sel, dt, NV_MOLA_FOCO);
+    gfx_recorte(x, y0, w, passo * (float)cabe);
+    { GfxRect r = { x, y0 + (nlTempFoco - nlTempRol) * passo, w, h };
+      if (nt > 0) { if (naTemp && !nlAleat) nlui_foco(r, a); else nlui_escolhido(r, a); } }
+    for (i = 0; i < nt; i++) {
+      GfxRect r = { x, y0 + ((float)i - nlTempRol) * passo, w, h };
+      float f = naTemp && !nlAleat && i == sel ? 1.0f : 0.0f;
+      int c1 = nlui_cinza(i == sel ? 255 : 178, NLUI_TINTA, f), c2 = nlui_cinza(150, NLUI_TINTA2, f), q;
+      char s[80];
+      TxtLinha l1, l2;
+      if (r.y + r.h < y0 - passo || r.y > y0 + passo * (float)cabe) continue;
+      rotuloTemporada(i, s, sizeof s);
+      l1 = txt_linha_corta(TXT_V3_LN_B, s, c1, c1, c1, 255, w - 48.0f);
+      q = epsTempCache(i);
+      snprintf(s, sizeof s, i18n(q == 1 ? "%d episódio" : "%d episódios"), q);
+      l2 = txt_linha(TXT_G18R, s, c2, c2, c2, 255);
+      txt_desenhar_alpha(l1, x + 24.0f, r.y + (h - l1.h - l2.h - 3.0f) * 0.5f, a);
+      txt_desenhar_alpha(l2, x + 24.0f, r.y + (h - l1.h - l2.h - 3.0f) * 0.5f + l1.h + 3.0f, a);
+      if (naTemp && i == foco.coluna) { menuOrigem = r; menuOrigemCol = i; menuOrigemF = f; menuOrigemA = a; }
+      if (a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDetalhe, NULL, SEC_TEMPORADAS, i);
+    }
+    gfx_sem_recorte();
+    if (temAleatorio()) {
+      GfxRect r = { x, y0 + passo * (float)cabe + 8.0f, w, fmaxf(66.0f * k, 60.0f) };
+      nlui_linha(r, i18n("Episódio aleatório"), "aj_shuffle", naTemp && nlAleat ? 1.0f : 0.0f, a);
+    } }
+
+  // --- a lista de episodios ---
+  { float x = 640.0f * k, w = 1190.0f * k, thW = 351.0f * k, thH = thW * 9.0f / 16.0f, pad = 18.0f * k;
+    float h = thH + pad * 2.0f, passo = h + 12.0f * k, y0 = 80.0f * k, maxR, alvoR;
+    int q = epVisiveis(), naEp = foco.fileira == SEC_EPISODIOS && nivel >= 1;
+    int sel = naEp ? foco.coluna : foco.colunaLembrada[SEC_EPISODIOS];
+    if (q > N_ITENS) q = N_ITENS;
+    if (sel >= q) sel = q - 1;
+    if (sel < 0) sel = 0;
+    if (q < 1) {
+      if (desc_episodios_carregando(idx))
+        for (i = 0; i < 4; i++)
+          gfx_esqueleto((GfxRect){ x + pad, y0 + pad + (float)i * passo, thW, thH }, NLUI_RAIO / thH,
+                        0.133f, 0.133f, 0.133f, a);
+      else { TxtLinha l = txt_linha(TXT_V3_LN, i18n("Nenhum episódio encontrado"), 178, 178, 178, 255);
+             txt_desenhar_alpha(l, x + pad, y0 + pad, a); }
+      nlEpMarca = -1;
+      return;
+    }
+    // O episodio em foco e o segundo da tela, para se ver o que vem antes.
+    maxR = fmaxf(0.0f, y0 + (float)q * passo - (NV_TELA_H - 56.0f));
+    alvoR = anim_clamp((float)(sel - 1) * passo, 0.0f, maxR);
+    marca = idx * 100000 + temporada * 64 + faixa;
+    if (marca != nlEpMarca || red) { nlEpRol = alvoR; nlEpFoco = (float)sel; nlEpMarca = marca; }
+    nlEpRol = anim_mola(nlEpRol, alvoR, dt, NV_MOLA_FOCO);
+    nlEpFoco = anim_mola(nlEpFoco, (float)sel, dt, NV_MOLA_FOCO);
+    if (naEp) nlui_foco((GfxRect){ x, y0 + nlEpFoco * passo - nlEpRol, w, h }, a);
+    for (i = 0; i < q; i++) {
+      GfxRect r = { x, y0 + (float)i * passo - nlEpRol, w, h }, th = { x + pad, r.y + pad, thW, thH };
+      float f = naEp ? anim_clamp(1.0f - fabsf(nlEpFoco - (float)i), 0.0f, 1.0f) : 0.0f;
+      if (r.y + r.h < 0.0f || r.y > NV_TELA_H) continue;
+      nlMiniatura(th, i, f, a);
+      nlEpisodioTexto((GfxRect){ r.x, r.y, r.w, r.h }, th.x + th.w + 32.0f * k, i, f, a);
+      if (naEp && i == foco.coluna) { menuOrigem = th; menuOrigemCol = i; menuOrigemF = f; menuOrigemA = a; }
+      if (a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDetalhe, NULL, SEC_EPISODIOS, i);
+    }
+    if (maxR - nlEpRol > 2.0f)
+      gfx_veu_css((GfxRect){ x - 8.0f, NV_TELA_H - 130.0f, w + 16.0f, 132.0f }, 0, 0.0f, 1.0f, a);
+  }
+}
 static void menuDeVisto(Uint32 agora) {
   if (!episodios_menu_visivel()) { episodios_menu_desenhar(); return; }
   if (menuOrigem.w > 8.0f && (foco.fileira == SEC_EPISODIOS || foco.fileira == SEC_TEMPORADAS)) {
@@ -8467,6 +9098,7 @@ static void menuDeVisto(Uint32 agora) {
   episodios_menu_desenhar();
   if (menuOrigem.w <= 8.0f) return;
   if (episodios_menu_painel()) desenhaTemporada(menuOrigem, menuOrigemCol, menuOrigemF, menuOrigemA);
+  else if (nlAtivo()) { /* layout novo: menu e comentarios ocupam a largura; nada por cima */ }
   else if (foco.fileira == SEC_EPISODIOS) {
     desenhaEpisodio(menuOrigem, menuOrigemCol, menuOrigemF,
                     menuOrigemA * anim_clamp(episodios_menu_anim(),0,1), agora);
@@ -8475,7 +9107,7 @@ static void menuDeVisto(Uint32 agora) {
 }
 
 static void desenhaSecao(int r, float a, Uint32 agora) {
-  if (corpoSobArte()) return;
+  if (corpoSobArte() || nlSecEps(r)) return;
   int n = secaoN(r);
   // Aba de informacao que nao seja "Criador e elenco": o web TROCA o conteudo
   // da secao (avaliacoes por episodio, fileira de similares, trailer). Nenhum
@@ -8684,7 +9316,7 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
 static void desenhaEsqueletoEpisodios(float a) {
   int c;
   float yt, ye;
-  if (!ehSerie() || cat_n_episodios(idx) > 0 ||
+  if (nlAtivo() || !ehSerie() || cat_n_episodios(idx) > 0 ||
       !desc_episodios_carregando(idx)) return;
   yt = epTempY() - scrollY;
   ye = epRowY() - scrollY;
@@ -9019,6 +9651,7 @@ static void reacaoPendente(float s) {
 // Alpha of the first two series rows (seasons and episodes).
 static float epLinhaAlfa(void) {
   float a2 = fase2();
+  if (nlAtivo()) return corpoAlpha(a2);   // layout novo: o topo e so do titulo
   float aTopo = a2 * (1.0f - trailercinema_t(&trailerCinema)) * (1.0f - trocaarte_visivel());
   return aTopo > corpoAlpha(a2) ? aTopo : corpoAlpha(a2);
 }
@@ -9088,6 +9721,7 @@ static void detalheFundo(float s) {
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
   // Backdrop em tela cheia: pede o teto de 1920.
   GLuint tex = arte ? tex_obter_hero(arte) : 0;
+  if (nlAtivo() && !comTrailer) { nlFundo(s, tex, arte, artePoster); return; }
   if (pg > 0.01f && !detail_cobre_tela()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, pg);
@@ -9216,10 +9850,12 @@ static void detail_desenhar_(Uint32 agora) {
           dyCar = -CAR_TEXTO_SOBE * carTxt;
           aCar = anim_clamp(1.0f - fabsf(carOff - (float)carAplicado) * 4.0f, 0.0f, 1.0f);
         }
-        heroWeb(a2 * k * f * aCar * (1.0f - painelEp) * (1.0f - tempExp), -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE + dyCar);
+        if (nlAtivo()) nlHero(a2 * k * f * (1.0f - pg) * (1.0f - nlEpA), -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE);
+        else heroWeb(a2 * k * f * aCar * (1.0f - painelEp) * (1.0f - tempExp), -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE + dyCar);
         heroDx = 0.0f;
       } else {
-        heroWeb(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);
+        if (nlAtivo()) nlHero(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);
+        else heroWeb(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);
         textogate_passo(&gateHero, txt_pendentes - pend0,
                         SDL_GetTicks());
       } }
@@ -9247,6 +9883,7 @@ static void detail_desenhar_(Uint32 agora) {
                     ? epLinhaAlfa() : corpoAlpha(a2), agora);
   desenhaPainelEpisodio(epLinhaAlfa(), agora);
   desenhaPainelTemporada(epLinhaAlfa());
+  if (nlAtivo() && ehSerie()) nlEpisodios(a2 * (1.0f - trocaarte_visivel()));
   // POR CIMA de tudo: a ficha e outra tela, nao uma secao desta.
   // O ponteiro (#99) nao alcanca a pagina por baixo de nenhuma das duas.
   if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }

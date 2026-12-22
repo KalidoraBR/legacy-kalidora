@@ -19,6 +19,8 @@
 #include "perfilcont.h"
 #include "psparede.h"
 #include "psestilos.h"
+#include "nlui.h"
+#include "telefoneui.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -535,12 +537,15 @@ static void inicialDe(const char *nome, char *dst, size_t tam) {
   dst[z] = 0;
 }
 
+// LAYOUT NOVO (KALIDORA, 22/12): fotos quadradas, pergunta no centro e a marca
+// em vermelho no canto. A escolha, o PIN e o "continuar" sao os mesmos.
+static int nlPs(void) { return nlui_ativo() && !telefoneui_ativo(); }
 static float diametro(int m) {
   float util = NV_TELA_W - 2.0f * NV_MARGEM_X;
   float d;
   if (m <= 0) return PS_AV_MAX;
   d = util / ((float)m + PS_VAO_RAZAO * (float)(m - 1));
-  return anim_clamp(d, PS_AV_MIN, PS_AV_MAX);
+  return anim_clamp(d, PS_AV_MIN, nlPs() ? 260.0f : PS_AV_MAX);
 }
 
 static float vaoDe(int m, float d) {
@@ -550,7 +555,8 @@ static float vaoDe(int m, float d) {
   { float sobra = (util - (float)m * d) / (float)(m - 1);
     // Sobrando espaco, o vao se estica ate PS_VAO_RAZAO_MAX; faltando, ele
     // encolhe ate PS_VAO_MIN. E a mesma conta nos dois sentidos.
-    float teto = d * PS_VAO_RAZAO_MAX;
+    float teto = d * (nlPs() ? .24f : PS_VAO_RAZAO_MAX);
+    if (nlPs()) g = teto;
     if (sobra > g) g = sobra > teto ? teto : sobra;
     else g = sobra; }
   return g < PS_VAO_MIN ? PS_VAO_MIN : g;
@@ -667,7 +673,8 @@ static void contDesenhar(int i, float cx, float yTopo, float f, float a, float l
   { float pr = k->c.progresso > 1.0f ? 1.0f : (k->c.progresso < 0.0f ? 0.0f : k->c.progresso);
     gfx_cor((GfxRect){ x, y, tw, PS_CONT_FIO }, 0.5f, 1, 1, 1, 0.22f * af);
     if (pr > 0.0f)
-      gfx_cor((GfxRect){ x, y, tw * pr, PS_CONT_FIO }, 0.5f, 1, 1, 1, 0.95f * af); }
+      gfx_cor((GfxRect){ x, y, tw * pr, PS_CONT_FIO + (nlPs() ? 1.0f : 0.0f) }, 0.5f, nlPs() ? NLUI_BARRA_R : 1,
+              nlPs() ? NLUI_BARRA_G : 1, nlPs() ? NLUI_BARRA_B : 1, 0.95f * af); }
 }
 
 // --- AMBIENTE DO PERFIL (2.0, variante A) ------------------------------------
@@ -1183,8 +1190,12 @@ static void disco(GfxRect a, const ContaPerfil *p, float f, float alfa,
   GLuint foto;
   corDe(p->corHex, &cr, &cg, &cb);
   corLegivel(&cr, &cg, &cb);
+  if (nlPs()) {
+    gfx_cor(a, 4.0f / a.h, 0.09f, 0.09f, 0.10f, alfa);
+    gfx_cor(a, 4.0f / a.h, cr, cg, cb, vivo * alfa);
+  } else {
   gfx_rect(a, 0, GFX_DISCO, 0, 0, 0, 0, 0.09f, 0.09f, 0.10f, alfa);
-  gfx_rect(a, 0, GFX_DISCO, 0, 0, 0, 0, cr, cg, cb, vivo * alfa);
+  gfx_rect(a, 0, GFX_DISCO, 0, 0, 0, 0, cr, cg, cb, vivo * alfa); }
   foto = p->avatarUrl[0] ? tex_obter_larg(p->avatarUrl, a.w) : 0;
   // Static avatars also end the previous focus session (#660).
   if (focado && gifDono != p) { gifReset(); gifDono = p; }
@@ -1205,6 +1216,11 @@ static void disco(GfxRect a, const ContaPerfil *p, float f, float alfa,
   if (foto) {
     // Both decoders preserve the source aspect; share the static cover crop (#621).
     gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
+    if (nlPs()) {
+      gfx_card_forcar_cover_atual = 1.0f;
+      gfx_rect(a, foto, GFX_CARD, 0, 0, 0, 4.0f / a.h, 1, 1, 1, vivo * alfa);
+      gfx_card_forcar_cover_atual = 0.0f;
+    } else
     gfx_rect(a, foto, GFX_AVATAR, 0, 0, 0, 0, 1, 1, 1, vivo * alfa);
     gfx_tex_aspect_atual = 0;
   } else {
@@ -1224,7 +1240,7 @@ static void disco(GfxRect a, const ContaPerfil *p, float f, float alfa,
 static void halo(GfxRect a, const ContaPerfil *p, float f) {
   float cr = 0.12f, cg = 0.53f, cb = 0.90f;
   int i;
-  if (f <= 0.02f) return;
+  if (f <= 0.02f || nlPs()) return;
   corDe(p->corHex, &cr, &cg, &cb);
   corLegivel(&cr, &cg, &cb);
   // UMA LUZ DIFUSA na cor do perfil, e nao os aneis concentricos ("tira esse
@@ -1255,7 +1271,8 @@ static void giro(GfxRect av, Uint32 agora, float alfa, int reduzida) {
   float ar, ag, ab;
   int k;
   if (ponto < 6.0f) ponto = 6.0f;
-  gfx_rect(av, 0, GFX_DISCO, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0.70f * alfa);
+  if (nlPs()) gfx_cor(av, 4.0f / av.h, 0, 0, 0, 0.70f * alfa);
+  else gfx_rect(av, 0, GFX_DISCO, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0.70f * alfa);
   ajustes_acento(&ar, &ag, &ab);
   for (k = 0; k < 12; k++) {
     float ang = k * 6.2831853f / 12.0f + giroAng;
@@ -1299,7 +1316,7 @@ static void desenhaPin(void) {
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
 
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    gfx_cor(tela, 0.0f, 0.02f, 0.02f, 0.025f, 0.88f * a); }
+    gfx_cor(tela, 0.0f, 0.02f, 0.02f, 0.025f, (nlPs() ? .97f : 0.88f) * a); }
   if (!p) return;
 
   // Quem esta sendo destravado, com a cara dele. Sem o avatar aqui o teclado
@@ -1349,14 +1366,16 @@ static void desenhaPin(void) {
     // o anel de 4px por fora. Esta tela fazia o contrario — pilula branca com
     // texto preto —, que e exatamente o padrao que a nota de NV_COR_FOCO em
     // layout.h descreve como o errado e manda nao repetir.
-    if (f) {
+    if (f && nlPs()) nlui_foco(r, a);
+    else if (f) {
       gfx_cor(r, NV_RAIO_PILL, NV_COR_FOCO_R, NV_COR_FOCO_G, NV_COR_FOCO_B, a);
       float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
       gfx_anel_fora(r, NV_RAIO_PILL, 0.0f, NV_ANEL_FOCO, ar, ag, ab, a);
     } else {
-      gfx_cor(r, NV_RAIO_PILL, 1.0f, 1.0f, 1.0f, 0.09f * a);
+      gfx_cor(r, nlPs() ? 4.0f / r.h : NV_RAIO_PILL, 1.0f, 1.0f, 1.0f, 0.09f * a);
     }
-    l = txt_linha(TXT_TITULO3, ROT[i], f ? 255 : 214, f ? 255 : 216, f ? 255 : 224, 255);
+    { int cf = nlPs() ? NLUI_TINTA : 255;
+    l = txt_linha(TXT_TITULO3, ROT[i], f ? cf : 214, f ? cf : 216, f ? cf : 224, 255); }
     txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a);
   }
 }
@@ -1402,6 +1421,12 @@ void perfilsel_desenhar(Uint32 agora) {
         muralDesenhar(a * (1.0f - cob) * (pinDe >= 0 ? 0.30f : 1.0f), reduzida);
     } }
 
+  if (nlPs()) {   // o fundo escolhido nos Ajustes continua, bem apagado
+    TxtLinha t = txt_linha(TXT_TITULO1, "Quem está assistindo?", 255, 255, 255, 255);
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .74f * a);
+    txt_tracking(TXT_G28B, "KALIDORA", 229, 9, 20, 80.0f, 60.0f, a, 5.0f);
+    txt_desenhar_alpha(t, (NV_TELA_W - t.w) * 0.5f, 232.0f + subida, a);
+  } else
   { TxtLinha t = txt_linha(TXT_TITULO1, "Quem está assistindo?", 255, 255, 255, 255);
     TxtLinha sombra = txt_linha(TXT_TITULO1, "Quem está assistindo?", 0, 0, 0, 230);
     txt_desenhar_alpha(sombra, (NV_TELA_W - sombra.w) * 0.5f + 2.0f,
@@ -1424,7 +1449,7 @@ void perfilsel_desenhar(Uint32 agora) {
     return;
   }
 
-  { TxtLinha s = txt_linha(TXT_CALLOUT,
+  if (!nlPs()) { TxtLinha s = txt_linha(TXT_CALLOUT,
                            "Cada perfil tem sua própria lista e seu progresso.",
                            166, 169, 180, 255);
     TxtLinha sombra = txt_linha(TXT_CALLOUT,
@@ -1470,7 +1495,8 @@ void perfilsel_desenhar(Uint32 agora) {
     // ANEL CONCENTRICO, e nao um contorno pintado por cima: um disco branco
     // atras, ligeiramente maior. E o padrao que a home ja usa no avatar social,
     // e e o unico que mantem a espessura uniforme em qualquer tamanho.
-    if (f > 0.02f) {
+    if (nlPs()) { if (f > .02f) gfx_anel_fora(av, 4.0f / av.h, 4.0f, 5.0f, 1, 1, 1, f * a); }
+    else if (f > 0.02f) {
       float e = NV_ANEL_FOCO * f;
       gfx_rect((GfxRect){ av.x - e, av.y - e, av.w + e * 2, av.h + e * 2 },
                0, GFX_DISCO, 0, 0, 0, 0, 0.97f, 0.97f, 0.99f, f * a);

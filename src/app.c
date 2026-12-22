@@ -146,6 +146,7 @@
 #include "p2p.h"
 #include "p2pmotor.h"
 #include "player.h"
+#include "minutagem.h"
 #include "dvtela.h"
 #include "legsync.h"
 #include "badges.h"
@@ -6875,6 +6876,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
 #endif
   player_atualizar(dt, agora);
+  minutagem_passo(agora);   // KALIDORA (22/12): guarda as marcas e anda a fila de envio
   // A barra por cima da pagina: o trailer do fundo fica mudo enquanto ela
   // esta aberta (detail_sob_menu). O pedido de barra da pagina e lido em
   // app_evento, no mesmo evento da ESQUERDA, e abre por cima dela.

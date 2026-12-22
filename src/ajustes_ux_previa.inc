@@ -260,15 +260,15 @@ static AjMini ajMiniPadrao(void) {
   return m;
 }
 static float ajPreviaLayout(float x, float y, float w) {
-  AjMini m = ajMiniPadrao(), o[3];
-  static const char *const N[3] = { "Moderna", "Padrão", "Dinâmica" };
-  static const char *const N2[3] = { "Moderna", "Padrão", "Dinâmica" };   // v2: o nome inteiro esta no titulo
+  AjMini m = ajMiniPadrao(), o[4];
+  static const char *const N[4] = { "Moderna", "Padrão", "Dinâmica", "Netflix" };
+  static const char *const N2[4] = { "Moderna", "Padrão", "Dinâmica", "Netflix" };   // v2: o nome inteiro esta no titulo
   int i, sel = valor[AJ_HOME_LAYOUT];
   if (ajEditandoLinha(AJ_HOME_LAYOUT)) sel = uxPendente;
-  m.lay = sel;
+  m.lay = sel == HOME_LAYOUT_NOVO ? 0 : sel;   // a home do layout novo ainda e a Moderna
   ajMiniHome(m, x, y, w);
-  for (i = 0; i < 3; i++) { o[i] = m; o[i].lay = i; }
-  return w * 9.0f / 16.0f + 16.0f + ajOpcoesMini(o, ajMiniRotuloV2 ? N2 : N, 3, sel, x, y + w * 9.0f / 16.0f + 16.0f, w);
+  for (i = 0; i < 4; i++) { o[i] = m; o[i].lay = i == HOME_LAYOUT_NOVO ? 0 : i; }
+  return w * 9.0f / 16.0f + 16.0f + ajOpcoesMini(o, ajMiniRotuloV2 ? N2 : N, 4, sel, x, y + w * 9.0f / 16.0f + 16.0f, w);
 }
 static float ajPreviaHome(float x, float y, float w) {
   ajMiniHome(ajMiniPadrao(), x, y, w);

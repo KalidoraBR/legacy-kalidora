@@ -17,6 +17,8 @@
 #include "ajustes.h"
 #include "idioma.h"
 #include "app.h"
+#include "nlui.h"
+#include "descoberta.h"
 #endif
 
 int descanso_item_serve(int temFundo, int temTitulo, int naLista, int progresso,
@@ -84,6 +86,18 @@ static void montarFila(unsigned semente) {
   for (i = filaN - 1; i > 0; i--) {
     int j = (int)(sorteio(&semente) % (unsigned)(i + 1)), t = fila[i];
     fila[i] = fila[j]; fila[j] = t;
+  }
+  // Layout novo: o que esta em andamento vem primeiro (tem episodio e sinopse dele).
+  if (nlui_ativo()) {
+    int k = 0;
+    for (i = 0; i < filaN; i++) {
+      const CatItem *c = cat_item(fila[i]);
+      if (c && (c->progresso > 0 || c->temporada > 0)) {
+        int t = fila[i], j;
+        for (j = i; j > k; j--) fila[j] = fila[j - 1];
+        fila[k++] = t;
+      }
+    }
   }
   filaRev = cat_revisao();
 }
@@ -290,6 +304,81 @@ static void primeiraFrase(const char *s, char *dst, size_t n) {
   memcpy(dst, s, k); dst[k] = 0;
 }
 
+// VITRINE DO LAYOUT NOVO (KALIDORA, 22/12, dono: "o poster com as informacoes da
+// serie e o horario no canto (...) a sinopse do episodio"). Em serie comecada: o
+// episodio, o nome e a sinopse DELE; no resto, a do titulo. A hora apaga junto
+// com cada titulo e muda um pouco de lugar (painel OLED).
+static void nlVitrine(const CatItem *c, float vis, float t, float sai, float a) {
+  float k[4], y = NV_TELA_H - 96.0f, w = 940.0f, ap;
+  char ep[200] = "", meta[256], hora[12], suf[4], data[96], chave[96];
+  const char *sin = c->sinopse, *s2;
+  int i, serie = c->temporada > 0 && c->episodio > 0;
+  GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  for (i = 0; i < 4; i++) k[i] = suave((t - 1.2f - (float)i * 0.35f) / 0.8f) * (1.0f - sai) * a;
+  gfx_tex_aspect_atual = tex_aspecto(c->backdrop);
+  gfx_card_forcar_cover_atual = 1.0f;
+  gfx_rect(r, texArte, GFX_CARD, 0, 0, 0, 0.0f, 1, 1, 1, vis);
+  gfx_card_forcar_cover_atual = 0.0f;
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_veu_css((GfxRect){ 0, 0, 1380.0f, NV_TELA_H }, 2, 1.0f, .94f, vis);
+  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 620.0f, NV_TELA_W, 620.0f }, 0, 1.0f, .94f, vis);
+  gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, 260.0f }, 1, 1.0f, .62f, vis);
+  if (serie) {
+    const char *nm;
+    desc_chave_ep(c, chave, sizeof chave);
+    nm = desc_nome_ep(chave);
+    if (!nm || !nm[0]) nm = c->nomeEpisodio;
+    snprintf(ep, sizeof ep, "T%d:E%d", c->temporada, c->episodio);
+    if (nm[0]) { size_t z = strlen(ep); snprintf(ep + z, sizeof ep - z, "  \xc2\xb7  %s", nm); }
+    s2 = desc_sinopse_ep(chave);
+    if (!s2 || !s2[0]) s2 = c->sinopseEp;
+    if (s2[0]) sin = s2;
+  }
+  metaDe(c, meta, sizeof meta);
+  // De baixo para cima: barra, sinopse, episodio, meta, logo.
+  if (c->progresso > 0 && c->progresso < 100) {
+    nlui_barra((GfxRect){ DESC_X, y - 6.0f, 520.0f, 6.0f }, (float)c->progresso, 0.0f, k[3]);
+    y -= 6.0f + 28.0f;
+  }
+  if (sin[0]) {
+    TxtEstilo es = SIN_NA_TELA(SIN_TELA_DESCANSO, sinopse_estilo(TXT_HERO_SIN));
+    float ld = (float)txt_linha(es, "Hg", 255, 255, 255, 255).h * 1.18f;
+    float h = txt_bloco_corta(es, sin, 215, 215, 215, -1.0f, 0.0f, w, ld, 0.0f, 3);
+    y -= h;
+    txt_bloco_corta(es, sin, 215, 215, 215, DESC_X, y, w, ld, k[3], 3);
+    y -= 18.0f;
+  }
+  if (ep[0]) {
+    TxtLinha l = txt_linha_corta(TXT_V2_36B, ep, 255, 255, 255, 255, w);
+    y -= (float)l.h; txt_desenhar_alpha(l, DESC_X, y, k[2]); y -= 12.0f;
+  }
+  if (meta[0]) {
+    TxtLinha l = txt_linha_corta(TXT_V2_26, meta, 175, 175, 175, 255, w);
+    y -= (float)l.h; txt_desenhar_alpha(l, DESC_X, y, k[1]); y -= 30.0f;
+  }
+  if (texLogo && (ap = tex_aspecto(c->logo)) > 0.0f) {
+    float h = 190.0f, lw = h * ap;
+    if (lw > 720.0f) { lw = 720.0f; h = lw / ap; }
+    gfx_rect((GfxRect){ DESC_X, y - h, lw, h }, texLogo, tex_marca_escura(c->logo) ? GFX_MARCA : GFX_TEXTO,
+             0, 0, 0, 0.0f, 1, 1, 1, k[0]);
+  } else {
+    TxtLinha l = txt_linha_corta(TXT_TITULO1, c->titulo, 255, 255, 255, 255, w);
+    txt_desenhar_alpha(l, DESC_X, y - (float)l.h, k[0]);
+  }
+  horaAgora(hora, sizeof hora, suf, sizeof suf, data, sizeof data, NULL);
+  { float xd = NV_TELA_W - 84.0f - (float)(filaPos % 4) * 14.0f, yt = 60.0f + (float)(filaPos % 3) * 12.0f;
+    TxtLinha lh, ld2 = txt_linha(TXT_V2_26, data, 215, 215, 215, 255);
+    char h2[20];
+    snprintf(h2, sizeof h2, "%s%s%s", hora, suf[0] ? " " : "", suf);
+    lh = txt_linha(TXT_TITULO1, h2, 255, 255, 255, 255);
+    txt_desenhar_alpha(lh, xd - (float)lh.w, yt, .88f * k[0]);
+    txt_desenhar_alpha(ld2, xd - (float)ld2.w, yt + (float)lh.h, .80f * k[0]); }
+  if (app_na_home()) {
+    TxtLinha l = txt_linha(TXT_V2_26, i18n("OK para abrir"), 190, 190, 190, 255);
+    txt_desenhar_alpha(l, NV_TELA_W - 84.0f - (float)l.w, NV_TELA_H - 96.0f - (float)l.h, k[3]);
+  }
+}
+
 static void desenharVitrine(unsigned agora, float a) {
   const CatItem *c = atual >= 0 ? cat_item(atual) : NULL;
   float t = itemT, ent, sai, vis, u;
@@ -302,6 +391,7 @@ static void desenharVitrine(unsigned agora, float a) {
   ent = suave(t / DESC_ENTRA_S);
   sai = t > DESC_ITEM_S - DESC_SAI_S ? suave((t - (DESC_ITEM_S - DESC_SAI_S)) / DESC_SAI_S) : 0.0f;
   vis = ent * (1.0f - sai) * a;
+  if (nlui_ativo()) { nlVitrine(c, vis, t, sai, a); return; }
   u = 0.0f;
   // A arte PARADA, so com o cruzamento na troca. O Ken Burns (aproximacao
   // lenta e um passo para a esquerda) tremia na TV: a capa reamostrada em

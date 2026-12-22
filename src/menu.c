@@ -13,6 +13,7 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "nlui.h"
 #include "ilha.h"
 #include "iconeapp.h"
 #include "perfis.h"
@@ -47,6 +48,7 @@ static float tvAumento(void) {
   return ajustes_home_layout() == HOME_LAYOUT_DINAMICA && gfx_escala_ui_base() <= 0.9f + 0.001f ? 1.2f : 1.0f;
 }
 static float menuEscala(void) {
+  if (ajustes_layout_novo()) return 1.0f;   // medidas do DESIGN-Kalidora em px da tela
   return NV_MENU_ESCALA_BASE * (ajustes_home_layout() == HOME_LAYOUT_MODERNA ? NV_MENU_MODERNA_AUMENTO : 1.0f) * tvAumento() * fminf(gfx_escala_ui_base(), 1.0f) * gfx_escala_txt();
 }
 #define NV_MENU_ESCALA (menuEscala())
@@ -196,6 +198,8 @@ static Uint32 buscaDesde;
 static void icone(int d, float cx, float cy, float s, float r, float g, float b, float a);
 static void corAvatar(const char *hex, float *r, float *g, float *b);
 static int  tvAtivo(void);
+static int  nlAtivo(void);
+static int  nlOrdem(int *lista);
 static int  tvOrdem(int *lista);
 #ifdef NV_TOUCH_UI
 static void tvToqueLimpar(void);
@@ -554,6 +558,13 @@ void menu_evento(const SDL_Event *e) {
   }
   // Sem rotacao nas pontas: a barra e curta e o usuario ve as quatro linhas de
   // uma vez, entao dar a volta no fim da lista le como falha, nao como atalho.
+  if (nlAtivo()) {
+    int lista[NV_MENU_FOCOS], n = nlOrdem(lista), p = 0, i;
+    for (i = 0; i < n; i++) if (lista[i] == linha) p = i;
+    if (k == SDLK_DOWN && p + 1 < n) linha = lista[p + 1];
+    else if (k == SDLK_UP && p > 0) linha = lista[p - 1];
+    return;
+  }
   if (k == SDLK_DOWN) {
     int j = linha + 1;
     while (j < MENU_N && !mostra(j)) j++;
@@ -720,6 +731,92 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
 
 // O PAINEL ESTA NA TELA? E com que forma. Fechado e assentado, com a rail
 // fixa, e a rail (e = 0); recolhida e fechada, nada.
+// ===========================================================================
+// BARRA DO LAYOUT NOVO (nlui.h): icones soltos sobre o preto, o atual com um fio
+// vermelho; aberta, os nomes ao lado e o perfil no alto. So com o layout novo.
+#define NL_ICO    34.0f
+#define NL_X      38.0f
+#define NL_TOPO  262.0f
+#define NL_PASSO  74.0f
+#define NL_AJ_Y  960.0f
+#define NL_NOME_X 102.0f
+static int nlAtivo(void) { return ajustes_layout_novo() && !topo(); }
+static const int NL_ORDEM[] = { MENU_BUSCAR, MENU_INICIO, MENU_EXPLORAR, MENU_GUIA,
+                                MENU_BIBLIOTECA, MENU_AGENDA, MENU_PERFIL, MENU_AJUSTES };
+#define NL_N ((int)(sizeof NL_ORDEM / sizeof NL_ORDEM[0]))
+static int nlOrdem(int *lista) {
+  int n = 0, i;
+  lista[n++] = MENU_RODAPE;   // o perfil fica em cima
+  for (i = 0; i < NL_N; i++) if (mostra(NL_ORDEM[i])) lista[n++] = NL_ORDEM[i];
+  return n;
+}
+static float nlY(const int *lista, int k) {
+  return lista[k] == MENU_AJUSTES ? NL_AJ_Y : lista[k] == MENU_RODAPE ? 66.0f : NL_TOPO + NL_PASSO * (float)(k - 1);
+}
+static void nlAlvos(float w) {
+  int lista[NV_MENU_FOCOS], n = nlOrdem(lista), k;
+  if (!ponteiro_ativo()) return;
+  for (k = 0; k < n; k++) {
+    float y = nlY(lista, k);
+    if (lista[k] == MENU_RODAPE && !aberto) continue;
+    ponteiro_alvo(0.0f, y - 20.0f, w, NL_PASSO, ponteiroLinha, NULL, lista[k], 0);
+  }
+}
+static void nlPerfil(float a, float f) {
+  const ContaPerfil *p = perfis_item_ativo();
+  GfxRect av = { 32.0f, 66.0f, 62.0f, 62.0f };
+  GLuint tex = p && p->avatarUrl[0] ? tex_obter_larg(p->avatarUrl, av.w) : 0;
+  int c = f > 0.5f ? 255 : 215;
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
+    gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 4.0f / av.h, 0, 0, 0, a);
+    gfx_tex_aspect_atual = 0.0f;
+  } else {
+    float r, g, b;
+    char ini[4];
+    corAvatar(p ? p->corHex : NULL, &r, &g, &b);
+    gfx_cor(av, 4.0f / av.h, r, g, b, a);
+    inicialDe(p ? p->nome : NULL, ini, sizeof ini);
+    { TxtLinha l = txt_linha(TXT_G30B, ini, 255, 255, 255, 255);
+      txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, a); }
+  }
+  if (f > 0.01f) gfx_anel_fora(av, 4.0f / av.h, 3.0f, 4.0f, 1, 1, 1, f * a);
+  { TxtLinha n = txt_linha_corta(TXT_G28B, p ? p->nome : "Sua conta", c, c, c, 255, 260.0f);
+    TxtLinha t = txt_linha_corta(TXT_CAPTION2, "Trocar de perfil", f > 0.5f ? 235 : 160, f > 0.5f ? 235 : 160,
+                                 f > 0.5f ? 235 : 160, 255, 260.0f);
+    float y0 = av.y + (av.h - n.h - t.h) * 0.5f;
+    txt_desenhar_alpha(n, 116.0f, y0, a);
+    txt_desenhar_alpha(t, 116.0f, y0 + n.h, a); }
+}
+static void nlDesenhar(int fixa) {
+  int lista[NV_MENU_FOCOS], n = nlOrdem(lista), k;
+  float e = anim_suave(desliza), a = fixa ? 1.0f : e;
+  if (!aberto && desliza < 0.002f) {
+    if (!fixa) { nlAlvos(28.0f); return; }
+    e = 0.0f;
+  }
+  if (e > 0.0f) nlui_sombra_esq(400.0f, 1000.0f, NV_TELA_H, 0.985f, e);
+  if (aberto) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
+    nlAlvos(420.0f);
+  } else if (fixa) nlAlvos(84.0f);
+  for (k = 0; k < n; k++) {
+    int id = lista[k], atual = id == destino;
+    float f = e > 0.0f ? animFoco[id] : 0.0f, y = nlY(lista, k), cy = y + NL_ICO * 0.5f, v;
+    if (id == MENU_RODAPE) { if (e > 0.004f) nlPerfil(e, f); continue; }
+    v = anim_mistura(atual ? anim_mistura(1.0f, 0.80f, e) : anim_mistura(0.55f, 0.72f, e), 1.0f, f);
+    iconeTraco(id, NL_X + NL_ICO * 0.5f, cy, NL_ICO, v, v, v, a);
+    if (atual && e < 0.996f) nlui_sublinha(NL_X, y + NL_ICO + 9.0f, NL_ICO, a * (1.0f - e));
+    if (e > 0.004f) {
+      int c = (int)(v * 255.0f + 0.5f);
+      TxtLinha t = txt_linha(f > 0.5f ? TXT_LOG_T34 : TXT_G30M, ROTULOS[id], c, c, c, 255);
+      float x = NL_NOME_X - 18.0f * (1.0f - e);
+      txt_desenhar_alpha(t, x, cy - t.h * 0.5f, e);
+      if (atual) nlui_sublinha(x, cy + 26.0f, (float)t.w, e);
+    }
+  }
+}
+
 static int railFixa(void) { return !topo() && !ajustes_rail_recolhida() && !(sobre && semRail); }
 
 // Borda direita do menu classico, em px da tela REAL (o menu e camada
@@ -734,6 +831,7 @@ float menu_barra_borda(void) {
   else if (desliza >= 0.002f || expande > 0.004f) e = limita01(expande);
   else if (railFixa()) e = 0.0f;
   else return 0.0f;
+  if (nlAtivo()) return aberto ? 420.0f : 84.0f;
   g = geoEm(e, railFixa() ? 1.0f : (aberto ? 1.0f : anim_suave(desliza)));
   return (g.x + g.w) * NV_MENU_ESCALA;
 }
@@ -758,6 +856,7 @@ static void menu_desenharCorpo_(Uint32 agora) {
   // icones. `collapseSidebar`: com a barra RECOLHIDA o web nao desenha rail
   // nenhuma; o painel so aparece quando ganha foco.
   int fixa = railFixa();
+  if (nlAtivo()) { nlDesenhar(fixa); return; }
   if (!aberto && desliza < 0.002f && expande <= 0.004f) {
     if (fixa) {
       MenuGeo g = geoEm(0.0f, 1.0f);

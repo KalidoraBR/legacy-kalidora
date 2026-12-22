@@ -1,4 +1,5 @@
 #include "continuar.h"
+#include "nlui.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "layout.h"
@@ -436,7 +437,8 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     float bw = cwQuadroLargura(rot);
     if (bw <= largura) {
       seloX = r.x + r.w - pad - bw;
-      cwQuadro(seloX, r.y + pad, rot, CW_ROXO_R, CW_ROXO_G, CW_ROXO_B, 0.95f);
+      { if (nlui_ativo()) cwQuadro(seloX, r.y + pad, rot, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, 1.0f);
+        else cwQuadro(seloX, r.y + pad, rot, CW_ROXO_R, CW_ROXO_G, CW_ROXO_B, 0.95f); }
     }
   } else
   // Um retangulo compacto, nao uma pilula. Nunca inventar status de estreia.
@@ -528,8 +530,12 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     float h = NV_CW_BAR_H * esc;
     float preenchido = largura * anim_clamp(prog / 100.f, 0, 1);
     if (preenchido < h) preenchido = h;
+    if (nlui_ativo())
+      nlui_barra((GfxRect){ r.x + pad, r.y + r.h - NV_CW_BAR_BOTTOM*esc - h, largura, h }, prog, 0.0f, 1.0f);
+    else {
     GfxRect barra = {r.x + pad, r.y + r.h - NV_CW_BAR_BOTTOM*esc - h, preenchido, h};
     gfx_cor(barra, .5f, .96f, .965f, .98f, .98f);
+    }
   }
   }
 }

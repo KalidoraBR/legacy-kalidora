@@ -1,3 +1,4 @@
+#include "nlui.h"
 #include "ctxmenu.h"
 #include "perfisessao.h"
 #include "catalogo.h"
@@ -1343,6 +1344,7 @@ static void ponteiroOrdemToque(int i, int b) {
 // vidro (gfx_vidro_folha) ou solido, uma luz larga e fraca BRANCA no canto de
 // cima (era a luz na cor do realce: o acento agora so marca estado) e sem aro.
 static void ilhaCtx(GfxRect p, float raioPx, float a) {
+  if (nlui_ativo()) { nlui_caixa(p, a); return; }   // layout novo
   const int vid = ajustes_vidro();
   float raio = raioPx / p.h;
   gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
@@ -1375,6 +1377,7 @@ static void kickerCtx(const char *t, float x, float y, float a) {
 // realce claro e clareia o escuro.
 static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f, float a,
                           float tinta) {
+  if (nlui_ativo()) { nlui_linha(r, rot, icone, f, a); return; }   // layout novo
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
   float lum = .72f + .28f * k;
   int cr = 243, cg = 242, cb = 239;
@@ -1421,6 +1424,7 @@ float ctx_menu_largura(const CtxLinha *l, int n) {
               (float)txt_largura(TXT_PG_ROTULO, l[i].rot) + 2.0f + 20.0f;
     if (p > w) w = p;
   }
+  if (nlui_ativo()) w += 56.0f;   // layout novo: a linha em foco e em negrito
   return w > CTX_W_MAX ? CTX_W_MAX : w;
 }
 float ctx_menu_altura(int n) {

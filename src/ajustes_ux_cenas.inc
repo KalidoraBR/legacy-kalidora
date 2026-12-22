@@ -176,23 +176,36 @@ static AjcHome ajcHomePadrao(void) {
 }
 
 // --- cenas ---------------------------------------------------------------------------
-// Tres diagramas de layout lado a lado; o atual no acento.
+// O layout novo (Netflix, em teste): a pagina do titulo, que e o que ele muda.
+static void ajcPaginaNova(void) {
+  int i;
+  ajc_ret(0, 0, 640, 360, 0, 0, 0, 0, 1);
+  ajc_cartaz(230, 0, 410, 230, 1, 1);
+  ajc_veu(230, 0, 260, 230, 2, 1);
+  ajc_veu(230, 120, 410, 112, 0, 1);
+  ajc_ret(32, 50, 150, 34, 5, 0.90f, 0.04f, 0.08f, 1);
+  ajc_barras(32, 104, 170, 2, 1);
+  ajc_ret(22, 184, 210, 34, 6, 1, 1, 1, 1);
+  for (i = 0; i < 4; i++)
+    ajc_ret(36, 195 + i * 40, 120 - (i % 2) * 34, 11, 5, i ? 0.8f : 0.1f, i ? 0.8f : 0.1f, i ? 0.8f : 0.1f, 1);
+}
+// Os diagramas de layout, dois por linha; o atual no acento.
 static void ajcCenaLayouts(void) {
   int i, atual = (int)(ajcValor(AJ_HOME_LAYOUT) + 0.5f);
-  for (i = 0; i < 3; i++) {
-    float x = 24 + i * 204, y = 70, w = 184, h = 103.5f;
+  for (i = 0; i < HOME_LAYOUT_OPCOES; i++) {
+    float w = 226, h = 127, x = i % 2 ? 336 : 78, y = i / 2 ? 192 : 22;
     AjcHome o = ajcHomePadrao();
     o.layout = i; o.hero = 1; o.rail = 1;
     o.focoAnda = i == atual ? o.focoAnda : -1;
     ajc_tv(x, y, w, h, 1);
     gfx_recorte(ajc_x(x + 4), ajc_y(y + 4), ajc_px(w - 8), ajc_px(h - 8));
     ajc_sub(x + 4, y + 4, (w - 8) / 640.0f);
-    ajcHome(&o);
+    if (i == HOME_LAYOUT_NOVO) ajcPaginaNova(); else ajcHome(&o);
     ajc_sub_fim();
     gfx_recorte(ajc_x(0), ajc_y(0), ajc_px(640), ajc_px(360));
     if (i == atual) ajc_foco(x, y, w, h, 12, 1);
-    ajc_ret(x + w * 0.5f - 30, y + h + 32, 60, 6, 3, i == atual ? 1 : 0.6f, i == atual ? 1 : 0.6f, i == atual ? 1 : 0.6f, i == atual ? 0.9f : 0.35f);
-    if (i == atual) ajc_acento_ret(x + w * 0.5f - 30, y + h + 32, 60, 6, 3, 1);
+    ajc_ret(x + w * 0.5f - 30, y + h + 22, 60, 6, 3, i == atual ? 1 : 0.6f, i == atual ? 1 : 0.6f, i == atual ? 1 : 0.6f, i == atual ? 0.9f : 0.35f);
+    if (i == atual) ajc_acento_ret(x + w * 0.5f - 30, y + h + 22, 60, 6, 3, 1);
   }
 }
 static void ajcCenaHome(int op) {

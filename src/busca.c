@@ -51,6 +51,7 @@
 #include "ponteiro.h"
 #include "celbotao.h"
 #include "spotpessoa.h"
+#include "nlui.h"
 #include "spotlight.h"
 #include "ctxlista.h"
 #include <string.h>
@@ -1301,6 +1302,7 @@ static void busca_evento_(const SDL_Event *e) {
 // --- Geometria das entradas da direita ---------------------------------------
 // Five columns at 100%; scaled text keeps enough stride for preserved artwork.
 static float buPasso(void) {
+  if (nlui_ativo() && !buTelefone()) return BU_CARTAZ_W + 16.0f;   // layout novo: posteres juntos, como nas outras telas
   float larg = BU_DIR - BU_RES_X;
   if (buTelefone()) {
     if (buTecladoNativo()) {
@@ -1319,6 +1321,7 @@ static float buPasso(void) {
   }
 }
 static float buCartazW(void) {
+  if (nlui_ativo() && !buTelefone()) return BU_CARTAZ_W;
   if (gfx_escala_txt() != 1.0f) {
     if (!buTelefone()) return BU_CARTAZ_W;
     float old = gfx_escala();

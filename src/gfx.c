@@ -2473,6 +2473,15 @@ void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
   memcpy(subAtual, saved, sizeof saved);
 }
 
+int gfx_plano;
+// Canto do layout novo: 4 px. Disco (canto 0,5 em peca quase quadrada) e barra
+// fina ficam como estao.
+static float planoRaio(GfxRect r, GfxModo modo, float raio) {
+  float px = modo == GFX_ANEL ? 7.0f : 4.0f;
+  if (raio <= 0.0f || r.h < 16.0f || r.w < 16.0f) return raio;
+  if (raio >= 0.44f && r.w < r.h * 1.25f && r.h < r.w * 1.25f) return raio;
+  return raio * r.h > px ? px / r.h : raio;
+}
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio,
               float cr, float cg, float cb, float ca) {
@@ -2491,6 +2500,15 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // texturas de uma cena que ainda nao entrou): todo modo multiplica o alfa
   // pelo grupo, entao nada chegaria a tela — nao gasta a GPU com isso.
   if (gfx_opacidade_grupo <= 0.0f) return;
+  if (gfx_plano) {
+    if (modo == GFX_SOMBRA || modo == GFX_HOLOFOTE || modo == GFX_PALCO_CHAO ||
+        (modo == GFX_LUZ && !assandoCanal && cr + cg + cb > 1.5f) ||
+        (modo == GFX_BRILHO_TOPO && cr + cg + cb > 1.5f)) return;
+    if (modo == GFX_COR || modo == GFX_ANEL || modo == GFX_CARD || modo == GFX_CARD_HERO || modo == GFX_VEU ||
+        modo == GFX_ARTE || modo == GFX_JANELA || modo == GFX_ESQUELETO || modo == GFX_BRILHO_TOPO ||
+        modo == GFX_VEU_CARD || modo == GFX_RETRATO)
+      raio = planoRaio(r, modo, raio);
+  }
   // BRILHO DA INTERFACE DO PLAYER: multiplica a cor, nao o alfa (esmaecer.h).
   if (gfx_osd_mult < 0.999f &&
       (modo == GFX_COR || modo == GFX_TEXTO || modo == GFX_ANEL || modo == GFX_MARCA)) {
@@ -4037,6 +4055,7 @@ void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a
   float d = dens, tela[4];
   int chapado, video, fumaca, i, contorno = ajustes_vidro_contorno();
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
+  if (gfx_plano) { gfx_cor(r, raio, 0.110f, 0.110f, 0.110f, a); return; }
   if (!vidroPronto()) {
     gfx_cor(r, raio, 0x1a / 255.0f, 0x1c / 255.0f, 0x21 / 255.0f, 0.94f * a);
     gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.22f * a);
@@ -4298,6 +4317,7 @@ void gfx_vidro_chip(GfxRect r, float raio, float fundo, float a) {
   float c = vidroTom(VIDRO_MIOLO), d = fundo * gfx_vidro_opacidade(), tela[4];
   GfxRect t = r;
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
+  if (gfx_plano) { gfx_cor(r, raio, 0.149f, 0.149f, 0.149f, a); return; }
   GFX_TR_RECT(t.x, t.y, t.w, t.h);
   if (escAtiva != 1.0f) { t.x *= escAtiva; t.y *= escAtiva; t.w *= escAtiva; t.h *= escAtiva; }
   tela[0] = t.x; tela[1] = t.y; tela[2] = t.x + t.w; tela[3] = t.y + t.h;
@@ -4392,12 +4412,13 @@ void gfx_vidro_borda(GfxRect r, float raio, float a) {
   gfx_brilho_topo(r, raio, 0.50f, 1.0f, 1.0f, 1.0f, 0.18f * a);
 }
 void gfx_vidro_aro(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) {
-  if (!ajustes_vidro_contorno()) return;
+  if (gfx_plano || !ajustes_vidro_contorno()) return;
   gfx_anel(r, raio, esp, cr, cg, cb, ca);
 }
 // Cartao/linha em repouso dentro de uma folha de vidro: um veu claro, sem aro.
 void gfx_vidro_superficie(GfxRect r, float raio, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
+  if (gfx_plano) { gfx_cor(r, raio, 0.110f, 0.110f, 0.110f, a); return; }
   gfx_cor(r, raio, 1, 1, 1, 0.05f * gfx_vidro_opacidade() * a);
 }
 // A COR DO FOCO NO VIDRO E O REALCE ESCOLHIDO. O vidro muda a SUPERFICIE (fina,
@@ -4408,6 +4429,11 @@ void gfx_vidro_superficie(GfxRect r, float raio, float a) {
 void gfx_vidro_foco(GfxRect r, float raio, float foco, float a) {
   float f = foco < 0.0f ? 0.0f : (foco > 1.0f ? 1.0f : foco), cr, cg, cb;
   if (f <= 0.01f || a <= 0.001f) return;
+  if (gfx_plano) {   // linha com texto claro: degrau cinza e contorno branco
+    gfx_cor(r, raio, 0.20f, 0.20f, 0.20f, f * a);
+    gfx_anel(r, raio, 4.0f, 1, 1, 1, f * a);
+    return;
+  }
   if (gfx_foco_placa(r, raio, f, a)) return;
   ajustes_acento(&cr, &cg, &cb);
   // "Contorno do vidro" DESLIGADO (pedido do dono, 30/09: "o contorno que eu
@@ -4451,6 +4477,7 @@ int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
 void gfx_vidro_cartao(GfxRect r, float raio, float foco, float a) {
   float f = foco < 0.0f ? 0.0f : (foco > 1.0f ? 1.0f : foco), cr, cg, cb;
   if (f <= 0.01f || a <= 0.001f) return;
+  if (gfx_plano) { gfx_anel_fora(r, raio, 3.0f, 4.0f, 1, 1, 1, f * a); return; }
   ajustes_acento(&cr, &cg, &cb);
   // "Contorno do vidro" DESLIGADO: sem fio no cartao, so um halo fraco por fora
   // (a arte cobre o interior, entao o realce fica de fora, na mesma ordem de

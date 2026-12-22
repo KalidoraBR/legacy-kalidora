@@ -255,7 +255,7 @@ static const Item TELA[] = {
     ROT("Nuvio oficial (só leitura)"),   // KALIDORA: nuviosync.c
       OPC(AJ_NV_ENTRAR), OPC(AJ_NV_PERFIL), OPC(AJ_NV_ADD_SOMAR), OPC(AJ_NV_ADD_TROCAR), OPC(AJ_NV_ADD_RESTAURAR), OPC(AJ_NV_PLUGINS), OPC(AJ_NV_SEGUIR), OPC(AJ_NV_SAIR),
     ROT("Banco de minutagem"),   // KALIDORA (19/12): minutagem.h
-      OPC(AJ_MINUTAGEM_URL),
+      OPC(AJ_MINUTAGEM_URL), OPC(AJ_MINUTAGEM_BUSCAR),
     ROT("Notificações"), OPC(AJ_ENQUETES),
 
   SEC("Esta TV", "Resolução, imagens, efeitos e diagnóstico", "aj_monitor-cog"),

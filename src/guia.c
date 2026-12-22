@@ -49,6 +49,7 @@
 #include "badges.h"   /* marcas de resolucao no heroi */
 #include "aovivo.h"
 #include "fontecache.h"
+#include "nlui.h"
 #include "ajustes.h"   /* ajustes_acento: cor do anel de foco */
 #include "ponteiro.h"
 #include "rolagemtoque.h"
@@ -133,7 +134,16 @@ static int gRetrato(void) {
 static float gTopoFim = 80.0f;
 static void gTopoMedir(void);
 static float gPreviewLargura(void);
-#define G_HERO_Y   (gRetrato() ? gTopoFim + 60.0f : 204.0f)
+// LAYOUT NOVO (KALIDORA, 22/12): titulo e contagem na primeira linha, a ficha do
+// canal, os botoes e as abas logo acima da grade. A ordem das setas e a mesma.
+static int gNl(void) { return nlui_ativo() && !gRetrato(); }
+static void gCorBarra(float *r, float *g, float *b) {   // progresso e hora atual
+  if (nlui_ativo()) { *r = NLUI_BARRA_R; *g = NLUI_BARRA_G; *b = NLUI_BARRA_B; }
+  else ajustes_acento(r, g, b);
+}
+// A linha em foco dos menus e cinza no layout novo: o texto dela e claro.
+static int gTintaLinha(void) { return nlui_ativo() ? 255 : ajustes_tinta_foco(); }
+#define G_HERO_Y   (gRetrato() ? gTopoFim + 60.0f : gNl() ? 98.0f : 204.0f)
 // PREVIEW: 800x450 e 41,7% da largura, 16:9 exato. Os MESMOS numeros furam a
 // superficie GL (desenharHero) e posicionam o plano de video (a sessao "mini
 // no guia" do player recebe estes numeros por guia_preview_rect) — um lugar
@@ -198,7 +208,7 @@ static float gPreviewLargura(void);
 // linha do cabecalho e navegacao secundaria; o que pesa na tela e o heroi.
 #define G_TOPO_Y     32.0f
 #define G_TOPO_H     (gRetrato() ? 72.0f : 48.0f)
-#define G_CHIPS_Y    (G_TOPO_Y + G_TOPO_H + 16.0f)
+#define G_CHIPS_Y    (gNl() ? 444.0f : G_TOPO_Y + G_TOPO_H + 16.0f)
 #define G_CHIP_PAD   20.0f
 #define G_CHIP_TEXTO (gRetrato() ? TXT_V2_SEG : TXT_PG_ROTULO)
 static float gPreviewLargura(void) {
@@ -5210,9 +5220,11 @@ static void desenharCard(GCanal *c, float x, float y, float foco, float a,
         GfxRect tr = { x + 14.0f, y + G_CARD_H - 52.0f, r.w - 28.0f, 4.0f };
         GfxRect an = { tr.x, tr.y, tr.w * f, tr.h };
         if (escuro) { gfx_cor(tr, 0.5f, 0, 0, 0, 0.18f * a);
-                      gfx_cor(an, 0.5f, 0.06f, 0.08f, 0.14f, a); }
+                      if (nlui_ativo()) gfx_cor(an, 0.5f, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, a);
+                      else gfx_cor(an, 0.5f, 0.06f, 0.08f, 0.14f, a); }
         else        { gfx_cor(tr, 0.5f, 1, 1, 1, 0.18f * a);
-                      gfx_cor(an, 0.5f, 0.36f, 0.64f, 1.0f, a); } }
+                      if (nlui_ativo()) gfx_cor(an, 0.5f, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, a);
+                      else gfx_cor(an, 0.5f, 0.36f, 0.64f, 1.0f, a); } }
     } else {
       TxtLinha l = escuro ? txt_linha(TXT_MINI, i18n("AO VIVO"), 150, 30, 30, 255)
                           : txt_linha(TXT_MINI, i18n("AO VIVO"), 255, 120, 120, 255);
@@ -5366,7 +5378,7 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
   float raio = G_PREVIEW_RAIO / G_PREVIEW_H;
   float ha = a * heroA;
   float x = G_INFO_X, w = G_INFO_W, y = G_HERO_Y;
-  float proxY = gRetrato() ? G_HERO_Y + G_INFO_H - 34.0f : G_PREVIEW_H - 34.0f;
+  float proxY = gRetrato() ? G_HERO_Y + G_INFO_H - 34.0f : gNl() ? 396.0f : G_PREVIEW_H - 34.0f;
   float ar, ag, ab;
   int epg, tem = 0, noAr = 0;
   EpgProg p;
@@ -5511,7 +5523,7 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
       GfxRect an = { tr.x, tr.y, tr.w * f, tr.h };
       if (ajustes_vidro()) gfx_vidro_chip(tr, 0.5f, 0.55f, a);
       else gfx_cor(tr, 0.5f, 1, 1, 1, 0.14f * a);
-      gfx_cor(an, 0.5f, ar, ag, ab, a);
+      { float br, bg, bb; gCorBarra(&br, &bg, &bb); gfx_cor(an, 0.5f, br, bg, bb, a); }
       y += 4.0f + 22.0f;
     } }
 
@@ -5553,7 +5565,7 @@ static void desenharHero(float a, time_t agoraT, time_t tFoco) {
       y += 30.0f + 20.0f;
     }
     if (txt[0]) {
-      float descFim = gRetrato() ? proxY : G_PREVIEW_H - 104.0f;
+      float descFim = gRetrato() || gNl() ? proxY : G_PREVIEW_H - 104.0f;
       int linhas = (int)((descFim - 22.0f - y) / 34.0f);
       if (linhas > 3) linhas = 3;
       if (linhas > 0)
@@ -5797,7 +5809,7 @@ static void haQuanto(long long quando, char *d, size_t n) {
 }
 
 static void desenharFontes(float a) {
-  float x0 = G_INFO_X, xm = G_INFO_X + G_INFO_W, y = gRetrato() ? G_HERO_Y + G_INFO_H - 112.0f : G_PREVIEW_H - 82.0f, h = 40.0f, x, alvo, xf = 0, wf = 0;
+  float x0 = G_INFO_X, xm = G_INFO_X + G_INFO_W, y = gRetrato() ? G_HERO_Y + G_INFO_H - 112.0f : gNl() ? 510.0f : G_PREVIEW_H - 82.0f, h = 40.0f, x, alvo, xf = 0, wf = 0;
   float xs[2 + G_MAX_LTV], ws[2 + G_MAX_LTV];
   char rot[2 + G_MAX_LTV][96];
   int i, n = fontesN(), sel = chipDoFiltro(), tf = ajustes_tinta_foco();
@@ -5822,6 +5834,7 @@ static void desenharFontes(float a) {
     float tx;
     if (r.x + r.w < x0 - 4.0f || r.x > xm + 4.0f) continue;
     if (foc) { plrui_pilula_foco(r, a); xf = r.x; wf = r.w; }
+    else if (gNl()) { if (i == sel) nlui_sublinha(r.x + G_CHIP_PAD, r.y + h - 2.0f, r.w - 2.0f * G_CHIP_PAD, a); }
     else if (i == sel) { if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a); else gfx_cor(r, 0.5f, 0.204f, 0.212f, 0.243f, a); }
     else plrui_botao_repouso(r, a);
     ct = foc ? tf : i == sel ? 245 : 168;
@@ -5859,13 +5872,17 @@ static void desenharFontes(float a) {
     }
     { TxtLinha t = txt_linha_corta(TXT_CAPTION, linha, 196, 198, 206, 255, G_INFO_W);
       GfxRect p = { x0, y - 44.0f, (float)t.w + 28.0f, 36.0f };
+      if (gNl()) {   // ao lado das abas: em cima ficam os botoes
+        t = txt_linha_corta(TXT_CAPTION, linha, 176, 176, 176, 255, G_AREA_DIR - xm - 24.0f);
+        p = (GfxRect){ G_AREA_DIR - (float)t.w - 14.0f, y + 2.0f, (float)t.w + 14.0f, 36.0f };
+      } else
       gfx_cor(p, 0.5f, 0.08f, 0.085f, 0.10f, 0.94f * a);
       txt_desenhar_alpha(t, p.x + 14.0f, p.y + (p.h - (float)t.h) * 0.5f, a); }
   }
   if (fopAberto && fopModo != FOP_FONTE && fopCanal) {
     static char it[2 + G_SUG][160];
-    int nIt = fopItens(), k, tf2 = ajustes_tinta_foco();
-    GfxRect c = { x0, G_HERO_Y + G_FONTES_H + 20.0f, 760.0f, 60.0f + (float)nIt * 58.0f };
+    int nIt = fopItens(), k, tf2 = gTintaLinha();
+    GfxRect c = { x0, (gNl() ? 204.0f : G_HERO_Y) + G_FONTES_H + 20.0f, 760.0f, 60.0f + (float)nIt * 58.0f };
     const char *tit = fopModo == FOP_CANAL ? fopCanal->nome : i18n("Escolher grade deste canal");
     if (fopModo == FOP_CANAL) {
       snprintf(it[0], sizeof it[0], "%s%s", fopCanal->fav ? "\xe2\x98\x85 " : "", i18n("Favorito"));
@@ -5915,7 +5932,7 @@ static void desenharFontes(float a) {
       txt_desenhar_alpha(t, c.x + 24.0f, c.y + 16.0f, a); }
     for (k = 0; k < FOP_N; k++) {
       GfxRect r = { c.x + 12.0f, c.y + 48.0f + (float)k * 58.0f, c.w - 24.0f, 50.0f };
-      int foc = k == fopFoco, cc = foc ? tf : 225;
+      int foc = k == fopFoco, cc = foc ? gTintaLinha() : 225;
       TxtLinha t;
       if (foc) plrui_linha_foco(r, 18.0f, a);
       t = txt_linha_corta(TXT_BODY, it[k], cc, cc, cc, 255, r.w - 28.0f);
@@ -6001,7 +6018,7 @@ static void desenharGrupos(float a) {
   gfx_recorte(c.x, listaY - 4.0f, c.w, listaH + 8.0f);
   for (i = 0; i < n; i++) {
     GfxRect r = { c.x + 16.0f, listaY + ((float)i - gpRol) * rowH, c.w - 32.0f, rowH - 4.0f };
-    int foc = i == gpFoco, cc = foc ? tf : 225;
+    int foc = i == gpFoco, escura = foc && !nlui_ativo(), cc = foc ? (nlui_ativo() ? 255 : tf) : 225;
     TxtLinha t;
     float tx = r.x + 18.0f;
     if (r.y + r.h < listaY - 4.0f || r.y > listaY + listaH + 4.0f) continue;
@@ -6015,12 +6032,12 @@ static void desenharGrupos(float a) {
     } else {
       int g = i - 2, m = gpMarca[g];
       GfxRect b = { tx, r.y + (r.h - 26.0f) * 0.5f, 26.0f, 26.0f };
-      if (m) gfx_cor(b, 0.28f, foc ? 0.10f : ar, foc ? 0.10f : ag, foc ? 0.10f : ab, a);
+      if (m) gfx_cor(b, 0.28f, escura ? 0.10f : ar, escura ? 0.10f : ag, escura ? 0.10f : ab, a);
       else {
-        gfx_cor(b, 0.28f, foc ? 0.0f : 1.0f, foc ? 0.0f : 1.0f, foc ? 0.0f : 1.0f, (foc ? 0.45f : 0.30f) * a);
+        gfx_cor(b, 0.28f, escura ? 0.0f : 1.0f, escura ? 0.0f : 1.0f, escura ? 0.0f : 1.0f, (escura ? 0.45f : 0.30f) * a);
         gfx_cor((GfxRect){ b.x + 2.0f, b.y + 2.0f, b.w - 4.0f, b.h - 4.0f }, 0.26f, 0.071f, 0.075f, 0.086f, 0.96f * a);
       }
-      if (m) gfx_cor((GfxRect){ b.x + 7.0f, b.y + 7.0f, 12.0f, 12.0f }, 0.2f, foc ? 1.0f : 0.07f, foc ? 1.0f : 0.07f, foc ? 1.0f : 0.08f, a);
+      if (m) gfx_cor((GfxRect){ b.x + 7.0f, b.y + 7.0f, 12.0f, 12.0f }, 0.2f, escura ? 1.0f : 0.07f, escura ? 1.0f : 0.07f, escura ? 1.0f : 0.08f, a);
       snprintf(tmp, sizeof tmp, "%d", F->gi[g].n);
       { TxtLinha q = txt_linha(TXT_CAPTION, tmp, foc ? cc : 150, foc ? cc : 153, foc ? cc : 162, 255);
         txt_desenhar_alpha(q, r.x + r.w - 18.0f - (float)q.w, r.y + (r.h - (float)q.h) * 0.5f, a);
@@ -6504,7 +6521,7 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
         if (atual && ps[k].fim > ps[k].ini) {
           float f = anim_clamp((float)(agoraT - ps[k].ini) / (float)(ps[k].fim - ps[k].ini), 0.0f, 1.0f);
           float ar3, ag3, ab3, bw = b.w - 28.0f;
-          ajustes_acento(&ar3, &ag3, &ab3);
+          gCorBarra(&ar3, &ag3, &ab3);
 #ifdef NV_TOUCH_UI
           if (!telefoneui_ativo() || bw > 0.0f) {
 #endif
@@ -7527,10 +7544,11 @@ void guia_desenhar(Uint32 agora) {
     else
       snprintf(sub, sizeof sub, i18n("%d canais · %d categorias · segure %s para pular seção"),
                nCanais, nCats, "\xe2\x86\x91\xe2\x86\x93");
-    { float subX = G_AREA_X;
+    { float subX = gNl() ? sx : G_AREA_X;
       TxtLinha st = txt_linha_corta(gRetrato() ? TXT_DET_META2 : TXT_ILHA_HORA, sub, 150, 153, 162, 255,
-                                    gRetrato() ? G_AREA_W : G_INFO_W);
+                                    gRetrato() ? G_AREA_W : gNl() ? G_AREA_DIR - 160.0f - sx : G_INFO_W);
       float subY = (gRetrato() ? gTopoFim : G_CHIPS_Y + G_TOPO_H) + 12.0f;
+      if (gNl()) subY = G_TOPO_Y + (G_TOPO_H - (float)st.h) * 0.5f + 4.0f;
       (void)chipsX; (void)sx;
       txt_desenhar_alpha(st, subX, subY, a); } }
 
@@ -7550,7 +7568,7 @@ void guia_desenhar(Uint32 agora) {
     int maisAcima = rolL > 1.0f;
     int passo;
     float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
+    gCorBarra(&ar, &ag, &ab);
     if (fimY > G_L_BASE) fimY = G_L_BASE;
     // Rows share the page surface and extend through the screen edges.
     desenharRegua(a, ini);
@@ -7616,7 +7634,7 @@ void guia_desenhar(Uint32 agora) {
       char hora[12];
       TxtLinha t;
       GfxRect pl;
-      int tf = ajustes_tinta_foco();
+      int tf = nlui_ativo() ? 255 : ajustes_tinta_foco();
       gfx_cor((GfxRect){ agoraX - 1.0f, G_TOPO + 30.0f, 2.0f, G_L_TOPO - 8.0f - G_TOPO - 30.0f },
               0.0f, ar, ag, ab, 0.85f * a);
       fmtHora(agoraT, hora, sizeof hora);
@@ -7726,6 +7744,8 @@ void guia_desenhar(Uint32 agora) {
              NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a);
     gfx_rect((GfxRect){0, NV_TELA_H - 110, NV_TELA_W, 110}, 0, GFX_VEU_CSS, 0, 0, 1, 0,
              NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a);
+    // Layout novo: a linha de ajuda fica no preto, sem o ultimo canal por baixo.
+    if (gNl()) gfx_cor((GfxRect){0, NV_TELA_H - 58.0f, NV_TELA_W, 58.0f}, 0, 0, 0, 0, a);
   }
 
   // (A gaveta de categorias vem depois da barra de ajuda, por cima de tudo.)
@@ -7771,7 +7791,7 @@ void guia_desenhar(Uint32 agora) {
     if (filtro == G_FILTRO_FAV && !nFavOrd) {
       TxtLinha t = txt_linha_corta(TXT_BODY, i18n("Nenhum favorito ainda. Segure OK num canal para marcar."),
                                    200, 202, 210, 255, G_INFO_W);
-      txt_desenhar_alpha(t, G_INFO_X, G_HERO_Y + G_FONTES_H + 80.0f, a);
+      txt_desenhar_alpha(t, G_INFO_X, (gNl() ? 204.0f : G_HERO_Y) + G_FONTES_H + 80.0f, a);
     }
   }
   desenharOpcoes(a);

@@ -4,6 +4,7 @@
 // hero no topo, rail fixa à esquerda e fileiras horizontais de posters. A
 // infraestrutura nativa cuida de cache assíncrono, foco e transições.
 #include "home.h"
+#include "nlui.h"
 #include "memlog.h"
 #include "perfis.h"
 #include "botoes.h"
@@ -4702,6 +4703,8 @@ static const char *heroChaveEp(const CatItem *ci) {
   desc_chave_ep(ci, ch, sizeof ch);
   return ch;
 }
+// LAYOUT NOVO: a linha em partes (0 = inteira, 1 = so generos, 2 = so ano/duracao).
+static int metaParte;
 void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
   CatItem proxBuf;
   int temProx;
@@ -4767,15 +4770,15 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
   } else { ano[0] = 0; dur[0] = 0; }
   const char *campos[4];
   int nc = 0;
-  if (cab[0]) campos[nc++] = cab;
-  if (generoHero[0]) campos[nc++] = generoHero;
+  if (cab[0] && !metaParte) campos[nc++] = cab;
+  if (generoHero[0] && metaParte != 2) campos[nc++] = generoHero;
   if (ci && !strcmp(ci->tipo, "series") && ci->temporada > 0) {
     const char *per = desc_periodo_ep(heroChaveEp(ci));
     if (per[0]) snprintf(ano, sizeof ano, "%s", per);
   }
-  if (ajustes_hero_ano() && ano[0]) campos[nc++] = ano;
+  if (metaParte != 1 && ajustes_hero_ano() && ano[0]) campos[nc++] = ano;
   // Serie mostra o periodo, nao a duracao de um episodio (padrao do Nuvio).
-  if (ajustes_hero_duracao() && dur[0] && !(ci && !strcmp(ci->tipo, "series"))) campos[nc++] = dur;
+  if (metaParte != 1 && ajustes_hero_duracao() && dur[0] && !(ci && !strcmp(ci->tipo, "series"))) campos[nc++] = dur;
   size_t o = 0;
   dst[0] = 0;
   for (int k = 0; k < nc && o + 7 < n; k++) {
@@ -4802,6 +4805,47 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
 }
 
 // Teto e topo do bloco da Vitrine da colecao (home_vitrine_texto); 0 = Home.
+static void nlElenco(const CatItem *ci, char *dst, size_t n) {
+  int i, k = 0;
+  size_t o = 0;
+  dst[0] = 0;
+  for (i = 0; ci && i < CAT_ELENCO_MAX && k < 3; i++) {
+    if (!ci->elenco[i].nome[0]) break;
+    if (o + strlen(ci->elenco[i].nome) + 3 >= n) break;
+    o += (size_t)snprintf(dst + o, n - o, "%s%s", k++ ? ", " : "", ci->elenco[i].nome);
+  }
+}
+// IMDb, anos, classificacao, temporadas e, se for o caso, a estreia em vermelho.
+static void nlDados(const CatItem *ci, const char *anos, const char *nota, const char *estreia,
+                    float x, float y, float maxW, float a) {
+  char t[96];
+  float x0 = x, h = 30.0f;
+  TxtLinha l;
+  if (nota[0]) {
+    snprintf(t, sizeof t, "IMDb %s", nota);
+    l = txt_linha(TXT_G23B, t, 245, 197, 24, 255);
+    txt_desenhar_alpha(l, x, y, a); x += l.w + 20.0f;
+  }
+  if (anos[0]) {
+    l = txt_linha(TXT_HERO_META_G, anos, 235, 235, 235, 255);
+    txt_desenhar_alpha(l, x, y, a); x += l.w + 20.0f;
+  }
+  if (ci && ci->classificacao[0]) x += nlui_selo(x, y + 1.0f, h - 2.0f, ci->classificacao, a) + 20.0f;
+  int nt = 0;   // sem contar os especiais (temporada 0)
+  if (ci && !strcmp(ci->tipo, "series"))
+    for (int k = 0; k < ci->nTemporadas && k < CAT_TEMP_MAX; k++) nt += ci->temporadas[k] > 0;
+  if (nt > 0 && x - x0 < maxW - 180.0f) {
+    snprintf(t, sizeof t, i18n(nt == 1 ? "%d temporada" : "%d temporadas"), nt);
+    l = txt_linha(TXT_HERO_META_G, t, 235, 235, 235, 255);
+    txt_desenhar_alpha(l, x, y, a); x += l.w + 20.0f;
+  }
+  if (estreia[0]) {
+    l = txt_linha(TXT_G23B, estreia, 255, 255, 255, 255);
+    gfx_cor((GfxRect){ x, y - 1.0f, l.w + 20.0f, h + 2.0f }, 3.0f / h, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, a);
+    txt_desenhar_alpha(l, x + 10.0f, y, a);
+  }
+}
+
 static float vitTeto, vitTopoBloco;
 static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                              float base, int lay, int cheio, float logoH,
@@ -4825,13 +4869,24 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // como "Filme · Terror", que e o par (tipo, primeiro genero) do web.
   char metaLinha[288];
   hero_meta_linha(ciOrig, metaLinha, sizeof metaLinha);
+  // LAYOUT NOVO: dados em cima, generos embaixo, elenco depois da sinopse.
+  const int nl = nlui_ativo() && !heroCompactoTelefone() && !homeRetratoTelefone();
+  char nlGen[200] = "", nlAnos[96] = "", nlCast[220] = "";
+  if (nl) {
+    metaParte = 1; hero_meta_linha(ciOrig, nlGen, sizeof nlGen);
+    metaParte = 2; hero_meta_linha(ciOrig, nlAnos, sizeof nlAnos);
+    metaParte = 0;
+    nlElenco(ci, nlCast, sizeof nlCast);
+    if (nlCast[0]) base -= 46.0f;
+    snprintf(metaLinha, sizeof metaLinha, "%s", ci ? " " : "");
+  }
 
   // Linha secundaria: destaque de progresso, selos e a nota do IMDb. O web so
   // mostra o IMDb aqui quando ja existe destaque ou selo (showImdbSecondary);
   // no outro caso ele vai para o fim da linha de meta.
   char destaque[64];
   destaque[0] = 0;
-  if (contHero) snprintf(destaque, sizeof destaque, i18n("CONTINUAR DE ONDE PAROU  \xc2\xb7  %d MIN"),
+  if (contHero && !nl) snprintf(destaque, sizeof destaque, i18n("CONTINUAR DE ONDE PAROU  \xc2\xb7  %d MIN"),
                          ci->restanteMin);
   else if (seguirHero) {
     // O FUTURO DIZ QUANDO (issue #127): "ESTREIA 21 OUT", nao o "A SEGUIR" do
@@ -4852,7 +4907,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // "Mostrar notas no destaque" desligado: nem o selo, nem a nota na linha
   // secundaria (nota[0] fica 0 e temSec nao conta com ela).
   if (ajustes_hero_notas() && imdbRating > 0) { snprintf(nota, sizeof nota, "%.1f", imdbRating / 10.0f); idioma_decimal_texto(nota, ajustes_idioma()); }
-  int temSec = (destaque[0] || selo || nota[0]);
+  int temSec = nl ? nlGen[0] != 0 : (destaque[0] || selo || nota[0]);
 
   // "Mostrar sinopse no destaque" desligado: hSin fica 0 e o layout (heroCopyLayout)
   // recolhe o espaco — o que esta embaixo sobe, sem buraco.
@@ -5079,7 +5134,17 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     }
   }
 
-  if (metaLinha[0] && aCopy > 0.004f) {
+  if (nl && aCopy > 0.004f) {
+    if (metaLinha[0]) nlDados(ci, nlAnos, nota, destaque, x, yMeta, sinW, aCopy);
+    if (nlGen[0]) txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META_G, nlGen, 200, 200, 200, 255, sinW), x, ySec, aCopy);
+    if (nlCast[0]) {
+      TxtLinha r = txt_linha(TXT_HERO_META, "Elenco:", 143, 143, 143, 255);
+      float yc = ySin + hSin + (sinopse[0] ? 14.0f : 0.0f);
+      txt_desenhar_alpha(r, x, yc, aCopy);
+      txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, nlCast, 240, 240, 240, 255, sinW - r.w - 8.0f), x + r.w + 8.0f, yc, aCopy);
+    }
+  }
+  if (!nl && metaLinha[0] && aCopy > 0.004f) {
     float badgeW=ci?badges_desenhar(badges_provedor(ci->provNome),x,yMeta,150,24,aCopy):0;
     TxtLinha lm = txt_linha_corta(heroMetaEstiloForte(), metaLinha, 218, 218, 218, 255,
                                   sinW-badgeW);
@@ -5092,7 +5157,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     txt_desenhar_alpha(lm, x+badgeW, yMeta, aCopy);
   }
 
-  if (temSec && aCopy > 0.004f) {
+  if (!nl && temSec && aCopy > 0.004f) {
     float cx = x;
     float a = aCopy;
     float scale = ajustes_hero_escala_info() * NV_A3_SEC;
@@ -8410,6 +8475,7 @@ static void home_desenhar_(Uint32 agora) {
         snprintf(posTr, sizeof posTr, "%s", foco.coluna < fileiras[r].n ? pos : i18n(pos));
         TxtLinha lp = txt_linha(TXT_HERO_META, posTr, 238, 240, 245, 255);
         float px = homeConteudoDireita() - lp.w, py = y + (tl.h - lp.h)*.5f;
+        if (!nlui_ativo())
         gfx_cor((GfxRect){ px - 16.0f, py - 6.0f, lp.w + 32.0f, lp.h + 12.0f }, 0.5f,
                 0.04f, 0.045f, 0.055f, 0.62f);
         txt_desenhar(lp, px, py);

@@ -1,3 +1,4 @@
+#include "nlui.h"
 #include "arteurl.h"
 // Ver reacao.h.
 #include "reacao.h"
@@ -810,6 +811,7 @@ static void reacaoTelefoneDesenhar(const char *perg, const char *orig, const cha
 // valor que ja existe (c.nota) em branco suave.
 #define ESTRELA_LINHA 76.0f
 static void corNota(float *r, float *g, float *b) {
+  if (nlui_ativo()) { *r = *g = *b = 0.96f; return; }   // layout novo: foco branco
   CorvivaPaleta p;
   ajustes_acento(r, g, b);
   tex_publicar_paleta(c.poster);
@@ -884,6 +886,7 @@ static float notaBotao(float x, float y, const char *rotulo, const char *icone, 
 }
 
 static void painelNota(GfxRect r, float a) {
+  if (nlui_ativo()) { nlui_caixa(r, a); return; }   // layout novo
   float ar, ag, ab;
   corNota(&ar, &ag, &ab);
   plrui_material(r, 32, 0, a);

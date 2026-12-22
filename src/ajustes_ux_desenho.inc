@@ -161,6 +161,7 @@ static void ajIlha(GfxRect r, float raioPx, float a, int modal) {
   ajIlhaMaterial(r, raioPx, a, modal, 0);
 }
 static void ajPaginaIlha(GfxRect r, float raioPx, float a) {
+  if (gfx_plano) return;   // layout novo: os blocos direto sobre o preto
   ajIlhaMaterial(r, raioPx, a, 0, ajTelaCheia());
 }
 // Ilha com o miolo do vidro a `miolo` (o editor da v2: 88%).

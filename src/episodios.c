@@ -209,7 +209,7 @@ static int vmOpcoes(void) { return vmModoTemp ? VT_N : vmN; }
 // A ABA QUE SE ABRE: o menu da temporada, aberto sobre a pagina de titulo com a
 // aba por ancora. Dentro da ilha do player a "aba" e um segmentado da propria
 // ilha, e la o menu da temporada e a ilha comum.
-static int vmPainel(void) { return vmModoTemp && vmSo && vmTemAncora; }
+static int vmPainel(void) { return !ajustes_layout_novo() && vmModoTemp && vmSo && vmTemAncora; }
 
 // Os rotulos do menu aberto. O NUMERO NO ROTULO: "marcar 7 episodios" e outra
 // decisao que "marcar 1". Sai do MESMO montarLote da acao, contado na abertura.

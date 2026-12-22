@@ -616,6 +616,9 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 // R8 (lista 6): 1 = tema Preto (Ajustes > Aparencia > Fundo = Preto), posto
 // por quadro no main.c. gfx_cor/gfx_cor_painel passam a cor por gfx_tema_neutro.
 extern int gfx_tema_preto;
+// LAYOUT NOVO (nlui.h): superficies chapadas, canto de 4 px, sem sombra nem
+// brilho. Um interruptor so, ligado por quadro em main.c; 0 = nada muda.
+extern int gfx_plano;
 void gfx_tema_neutro(float *r, float *g, float *b);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
 // da interface do player (esmaecer.h). 1 = sem efeito; quem muda restaura.

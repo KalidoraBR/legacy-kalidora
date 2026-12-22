@@ -32,7 +32,13 @@
 //    do celular), enquanto o app estiver aberto.
 //
 // AS MARCAS SAO DO EPISODIO: trocar de episodio (ou de serie) zera; fechar o
-// player e voltar ao mesmo episodio mantem, enquanto o app estiver aberto.
+// player e voltar ao mesmo episodio mantem.
+//
+// NADA SE PERDE (22/12, dono: "se eu clicar em enviar e nao for, ao voltar ao
+// episodio os tempos tem de estar la"): cada marca vai para
+// minutagem-guardadas.txt, por episodio, e volta mesmo depois de trocar a fonte
+// ou fechar o app. "Enviar" poe o episodio numa fila, tambem no disco, e
+// minutagem_passo() tenta de novo sozinho (1, 2, 5, 10 min) ate o banco gravar.
 #ifndef NV_MINUTAGEM_H
 #define NV_MINUTAGEM_H
 #include <stddef.h>
@@ -42,7 +48,11 @@ enum { MT_AB_INI, MT_AB_FIM, MT_RE_INI, MT_RE_FIM, MT_EN_INI, MT_EN_FIM, MT_N };
 enum { MT_ABERTURA, MT_RECAP, MT_ENCERRAMENTO, MT_TRECHOS };
 
 // Resultado de um envio, lido UMA vez por minutagem_resultado().
-enum { MT_RES_NADA = 0, MT_RES_OK, MT_RES_FALHOU };
+// FILA_OK: chegou um que tinha falhado antes (nao o ultimo "Enviar").
+enum { MT_RES_NADA = 0, MT_RES_OK, MT_RES_FALHOU, MT_RES_FILA_OK };
+
+// As marcas deste episodio: nada, marcadas (nao enviadas), na fila, no banco.
+enum { MT_EST_VAZIA = 0, MT_EST_NOVA, MT_EST_FILA, MT_EST_ENVIADA };
 
 // Diz qual episodio esta tocando. Se mudou, as marcas zeram (e as do episodio
 // que saiu ficam para "copiar do anterior"). `tmdb` e o id da SERIE no TMDB e
@@ -70,6 +80,7 @@ int    minutagem_invertido(int trecho);
 int    minutagem_qtd(void);          // tempos marcados + trechos "nao possui"
 // 1 = as marcas deste episodio ja chegaram ao banco (e nada mudou depois).
 int    minutagem_enviado(void);
+int    minutagem_estado(void);       // MT_EST_*
 
 // Episodio anterior da MESMA serie, marcado nesta sessao do app.
 int    minutagem_tem_anterior(int *t, int *e);
@@ -80,6 +91,10 @@ void   minutagem_copiar_anterior(void);
 // vez por sessao; de novo so se falhou); barato chamar sempre.
 double minutagem_fixa(int trecho);
 void   minutagem_fixas_buscar(void);
+// O botao dos Ajustes: le a planilha de novo ja. 0 = sem link.
+int    minutagem_fixas_atualizar(void);
+// 0 = ainda nao pedida, 1 = buscando, 2 = chegou, 3 = falhou.
+int    minutagem_fixas_estado(int *series);
 // Exposto para o teste: le a resposta do import_to_app. Devolve quantas series
 // com minutagem fixa entraram.
 int    minutagem_fixas_ler(const char *json);
@@ -90,12 +105,17 @@ double minutagem_texto_seg(const char *s);
 const char *minutagem_url(void);
 int         minutagem_definir_url(const char *url);
 
-// Manda as marcas em segundo plano. 1 = saiu; 0 = ja ha um envio em curso;
-// -1 = sem link; -2 = nada marcado; -3 = algum fim antes do inicio. `durSeg`
-// e a duracao do episodio (0 = nao se sabe), so informativa para o banco.
+// Poe as marcas na fila de envio (e no disco). 1 = na fila, sai no proximo
+// passo; 0 = episodio sem identificacao; -1 = sem link; -2 = nada marcado; -3 =
+// algum fim antes do inicio. `durSeg` e a duracao do episodio (0 = nao se sabe),
+// so informativa para o banco.
 int minutagem_enviar(double durSeg);
 int minutagem_enviando(void);
 int minutagem_resultado(void);
+// Uma vez por quadro, com o player aberto ou nao: grava o que mudou e anda a fila.
+void minutagem_passo(unsigned agoraMs);
+int  minutagem_na_fila(void);      // episodios esperando para ir ao banco
+void minutagem_fila_agora(void);   // tenta os da fila ja, sem esperar a vez
 
 // Exposto para o teste: monta o endereco do GET (base + parametros). 0 = nao
 // coube ou sem link.

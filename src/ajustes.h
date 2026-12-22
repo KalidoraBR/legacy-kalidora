@@ -366,7 +366,12 @@ int   ajustes_hero_cheio(void);         // modernHeroFullScreenBackdropEnabled
 // LAYOUT DA HOME (local): a estrutura da tela inicial. Moderna e o desenho de
 // sempre; Padrao contem o destaque num banner; Dinamica e o estilo Apple TV.
 enum { HOME_LAYOUT_MODERNA = 0, HOME_LAYOUT_PADRAO = 1, HOME_LAYOUT_DINAMICA = 2,
-       HOME_LAYOUT_N = 3 };
+       HOME_LAYOUT_N = 3,
+       // KALIDORA (22/12, dono): o layout NOVO, em teste. Cada tela entra nele
+       // quando fica pronta (hoje, a pagina do titulo); onde ainda nao ha
+       // desenho novo, ajustes_home_layout() devolve a Moderna.
+       HOME_LAYOUT_NOVO = 3, HOME_LAYOUT_OPCOES = 4 };
+int ajustes_layout_novo(void);
 int   ajustes_home_layout(void);
 int   ajustes_hero_fonte(void);         // origem local da arte do hero (ARTEHERO_*)
 // 1 = destaque/detalhe com foto diferente da do card (regra em artehero.h).

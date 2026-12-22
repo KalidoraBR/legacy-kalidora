@@ -39,7 +39,9 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "nlui.h"
 #include "focoprof.h"
+#include "logotitulo.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -57,6 +59,8 @@ static float explorarDireita(void) {
 #define EX_DICA_Y       1012.0f
 #define EX_TEX_LARG     220.0f
 #define EX_TRILHA_MAX   12
+#define NLX_PAINEL      430.0f      // layout novo: painel de informacoes...
+#define NLX_VAO         44.0f       // ...e o espaco ate a grade
 
 // Grade de climas.
 #define EX_CL_COLS      4
@@ -523,8 +527,38 @@ static void eventoClimas(SDL_Keycode k) {
   focoT = 0.0f;
 }
 
+static int nlEx(void);
+// GRADE DO LAYOUT NOVO (KALIDORA, 22/12, dono): as fileiras viram grade de
+// NLX_COLS colunas, uma secao embaixo da outra. Anda o foco (secao + posicao).
+// 1 = passou da borda esquerda; 2 = passou do topo; 0 = andou ou parou.
+#define NLX_COLS 6
+static int nlGradeTecla(SDL_Keycode k, int *sec, int *pos, const int *qtd, int nSec) {
+  int n = qtd[*sec], col = *pos % NLX_COLS, lin = *pos / NLX_COLS, i;
+  if (k == SDLK_LEFT) { if (col == 0) return 1; (*pos)--; }
+  else if (k == SDLK_RIGHT) { if (col < NLX_COLS - 1 && *pos + 1 < n) (*pos)++; }
+  else if (k == SDLK_DOWN) {
+    if (lin < (n - 1) / NLX_COLS) { *pos += NLX_COLS; if (*pos >= n) *pos = n - 1; }
+    else for (i = *sec + 1; i < nSec; i++) if (qtd[i] > 0) { *sec = i; *pos = col < qtd[i] ? col : qtd[i] - 1; break; }
+  } else if (k == SDLK_UP) {
+    if (lin > 0) { *pos -= NLX_COLS; return 0; }
+    for (i = *sec - 1; i >= 0; i--) if (qtd[i] > 0) {
+      *pos = (qtd[i] - 1) / NLX_COLS * NLX_COLS + col; if (*pos >= qtd[i]) *pos = qtd[i] - 1;
+      *sec = i; return 0;
+    }
+    return 2;
+  }
+  return 0;
+}
 static void eventoClima(SDL_Keycode k) {
   int *c = &caCol[caLinha];
+  if (nlEx() && caN[caLinha] > 0 && (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN)) {
+    int sec = caLinha, pos = *c, r = nlGradeTecla(k, &sec, &pos, caN, 2);
+    if (r == 1 || (r == 2 && ajustes_menu_topo())) { sair = 1; return; }
+    if (r == 2) { pediuRelogio = 1; return; }
+    if (sec == caLinha && pos == *c) return;
+    caLinha = sec; caCol[sec] = pos; focoT = 0.0f;
+    return;
+  }
   if (k == SDLK_LEFT)  { if (*c == 0) { sair = 1; return; } (*c)--; }
   else if (k == SDLK_RIGHT) { if (*c + 1 < caN[caLinha]) (*c)++; }
   else if (k == SDLK_UP)    { if (caLinha == 1 && caN[0] > 0) caLinha = 0; else if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1; }
@@ -540,6 +574,24 @@ static void eventoClima(SDL_Keycode k) {
 
 static void eventoViz(SDL_Keycode k) {
   int g[MAPA_VIZ_GRUPOS], n = gruposVisiveis(g);
+  // Layout novo: grade a direita, painel com o botao a esquerda. Esquerda na
+  // primeira coluna vai ao botao; Direita volta ao poster de onde saiu.
+  if (nlEx()) {
+    static int volL, volC;
+    if (vzLinha < 0 && k == SDLK_RIGHT && n > 0) {
+      vzLinha = volL; vzCol = volC; vizAjustarFoco(); focoT = 0.0f; abrindo = 0; return;
+    }
+    if (vzLinha >= 0 && vzLinha < n && (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN)) {
+      int qtd[MAPA_VIZ_GRUPOS], i, r, sec = vzLinha, pos = vzCol;
+      for (i = 0; i < n; i++) qtd[i] = viz.g[g[i]].n;
+      r = nlGradeTecla(k, &sec, &pos, qtd, n);
+      if (r == 2) { if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1; return; }
+      if (r == 1) { volL = vzLinha; volC = vzCol; vzLinha = -1; }
+      else { if (sec == vzLinha && pos == vzCol) return; vzLinha = sec; vzCol = pos; }
+      focoT = 0.0f; abrindo = 0;
+      return;
+    }
+  }
   if (vzLinha < 0) {
     if (k == SDLK_UP) { if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1; return; }
     if (k == SDLK_LEFT) { sair = 1; return; }
@@ -648,6 +700,11 @@ static void ponteiroViz(int linha, int col) {
 static void desenharFundo(void) {
   float ar, ag, ab;
   static int ceuPronto; static unsigned ceuGer; static float ceuCor[3], ceuTempo;
+  if (gfx_plano) {   // layout novo: preto liso, sem estrelas
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 1.0f);
+    ceuPronto = 0;
+    return;
+  }
   ajustes_acento(&ar, &ag, &ab);
   if (gfx_efeitos_leves() && gfx_snap_ok() && !gfx_snap_ativo()) {
     if (!ceuPronto || ceuGer != gfx_snap_geracao() ||
@@ -991,7 +1048,9 @@ static void desenharClima(void) {
 // A trilha: o caminho da raiz ate o foco, com o "porque" de cada degrau entre
 // eles. Sem espaco, os degraus mais antigos saem pela esquerda ("…").
 static void desenharTrilha(float a) {
-  float x0 = ajustes_conteudo_x(), larg = EX_DIR - x0, total = 0.0f, x = x0;
+  float x0 = ajustes_conteudo_x() + (nlEx() ? NLX_PAINEL + NLX_VAO : 0.0f);
+  float larg = EX_DIR - x0 - (nlEx() ? 200.0f : 0.0f), total = 0.0f, x = x0;
+  const float topo = nlEx() ? 40.0f : 128.0f;
   float wPasso[EX_TRILHA_MAX], wVia[EX_TRILHA_MAX];
   int i, ini = 0, tr, tg, tb;
   char raiz[120] = "";
@@ -1012,7 +1071,7 @@ static void desenharTrilha(float a) {
     TxtLinha l;
     snprintf(s, sizeof s, "%s  ›", ini > 0 ? "…" : raiz);
     l = txt_linha(TXT_CAPTION2, s, 170, 176, 196, 255);
-    txt_desenhar_alpha(l, x, 136.0f, a);
+    txt_desenhar_alpha(l, x, topo + 8.0f, a);
     x += l.w + 16.0f;
   }
   for (i = ini; i < nTrilha; i++) {
@@ -1024,14 +1083,14 @@ static void desenharTrilha(float a) {
       char s[96];
       snprintf(s, sizeof s, "%s  →", trilha[i].via);
       l = txt_linha_corta(TXT_CAPTION2, s, tr, tg, tb, 255, wVia[i]);
-      txt_desenhar_alpha(l, x, 136.0f, a);
+      txt_desenhar_alpha(l, x, topo + 8.0f, a);
       x += l.w + 14.0f;
     }
     l = txt_linha_corta(TXT_CAPTION, trilha[i].obra.titulo, cor, cor, atual ? 24 : 236, 255, 300.0f);
-    p = (GfxRect){ x, 128.0f, l.w + 28.0f, l.h + 14.0f };
+    p = (GfxRect){ x, topo, l.w + 28.0f, l.h + 14.0f };
     if (atual) gfx_cor(p, 0.5f, 0.94f, 0.95f, 0.97f, 0.95f * a);
     else painel(p, 0.5f, a);
-    txt_desenhar_alpha(l, x + 14.0f, 135.0f, a);
+    txt_desenhar_alpha(l, x + 14.0f, topo + 7.0f, a);
     x += p.w + 14.0f;
   }
 }
@@ -1449,6 +1508,348 @@ static void desenharViz(void) {
                                 : "OK   Descer pela toca   ·   Voltar   Sair da toca"));
 }
 
+
+// --- LAYOUT NOVO (KALIDORA, 22/12) ----------------------------------------------
+// Climas em cartoes com a arte de um titulo de cada um; clima aberto e toca com a
+// arte do titulo no alto e fileiras de posteres do MESMO tamanho, juntos. O que
+// OK faz e o de sempre. Clima e toca: informacoes do titulo em foco num painel a
+// esquerda e os posters em GRADE a direita (dono, 22/12).
+#define NLX_GAP     16.0f
+#define NLX_TOPO   104.0f     // onde a grade comeca (e e recortada)
+#define NLX_ROT     48.0f     // altura do nome da secao
+static int nlEx(void) {
+#ifdef NV_TOUCH_UI
+  if (telefoneui_ativo()) return 0;
+#endif
+  return nlui_ativo();
+}
+static float nlRolY;
+static char nlArte[2][200];
+static float nlArteT;
+
+static void nlArteDesenhar(const char *url, GfxRect r, float a) {
+  GLuint t = url[0] && a > 0.004f ? tex_obter_larg(url, 1280.0f) : 0;
+  if (!t) return;
+  gfx_tex_aspect_atual = tex_aspecto(url);
+  gfx_card_forcar_cover_atual = 1.0f;
+  gfx_rect(r, t, GFX_CARD, 0, 0, 0, 0.0f, 1, 1, 1, a);
+  gfx_card_forcar_cover_atual = 0.0f;
+  gfx_tex_aspect_atual = 0.0f;
+}
+// Arte no alto do painel, sumindo no preto; troca em fusao.
+static void nlPainelArte(const MapaObra *o, GfxRect r, float a) {
+  static Uint32 ant;
+  Uint32 ag = SDL_GetTicks();
+  float dt = ant ? (float)(ag - ant) * 0.001f : 0.0f;
+  ant = ag;
+  if (dt > 0.1f) dt = 0.1f;
+  if (o && strcmp(o->fundo, nlArte[0])) {
+    memcpy(nlArte[1], nlArte[0], sizeof nlArte[0]);
+    snprintf(nlArte[0], sizeof nlArte[0], "%s", o->fundo);
+    nlArteT = 0.0f;
+  }
+  // So comeca a fusao com a arte nova pronta: nada pisca em preto.
+  if (!nlArte[0][0] || tex_obter_larg(nlArte[0], 1280.0f))
+    nlArteT = ajustes_animacoes_reduzidas() ? 1.0f : fminf(1.0f, nlArteT + dt / 0.2f);
+  if (nlArteT < 1.0f) nlArteDesenhar(nlArte[1], r, a);
+  nlArteDesenhar(nlArte[0], r, a * nlArteT);
+  gfx_veu_css((GfxRect){ r.x - 1.0f, r.y + r.h * 0.35f, r.w + 2.0f, r.h * 0.65f + 2.0f }, 0, 1.0f, 1.0f, 1.0f);
+}
+// O PAINEL: arte, logo (ou nome), dados, por que esta aqui, sinopse e elenco.
+// `yFim` = ate onde o texto pode ir. Genero, elenco e logo so existem quando o
+// titulo esta no catalogo; sem eles a linha some.
+static void nlPainel(const MapaObra *o, const char *generos, const char *motivo, int visto, float yFim, float a) {
+  float x = ajustes_conteudo_x(), y = 40.0f, w = NLX_PAINEL;
+  const CatItem *ci = NULL;
+  const char *lg;
+  char m[120], s[300] = "";
+  GLuint lt;
+  nlPainelArte(o, (GfxRect){ x, y, w, 330.0f }, a);
+  if (!o || !o->titulo[0]) return;
+  if (o->catIndice >= 0) { ci = cat_item(o->catIndice); if (ci && strcmp(ci->titulo, o->titulo)) ci = NULL; }
+  y += 330.0f;
+  lg = ci ? logotitulo_url(ci, 360.0f) : NULL;
+  lt = lg ? tex_obter_larg_qualquer(lg, 360.0f) : 0;
+  if (lt && tex_aspecto(lg) > 0.01f) {
+    float lh = 120.0f, lw = lh * tex_aspecto(lg);
+    if (lw > 360.0f) { lh *= 360.0f / lw; lw = 360.0f; }
+    gfx_rect((GfxRect){ x, y - lh, lw, lh }, lt, tex_marca_escura(lg) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+  } else {
+    float h = txt_bloco_corta(TXT_V2_36B, o->titulo, 255, 255, 255, 0, 0, w, 44.0f, 0.0f, 3);
+    txt_bloco_corta(TXT_V2_36B, o->titulo, 255, 255, 255, x, y - h, w, 44.0f, a, 3);
+  }
+  y += 22.0f;
+  metaObra(o, m, sizeof m);
+  { TxtLinha l = txt_linha_corta(TXT_HERO_META_G, m, 235, 235, 235, 255, w);
+    txt_desenhar_alpha(l, x, y, a); y += l.h + 8.0f; }
+  if ((!generos || !generos[0]) && ci) {
+    // "Serie · Crime · Drama": o tipo ja esta na linha de cima.
+    const char *p = strstr(ci->genero, " \xc2\xb7 ");
+    generos = p && (!strncmp(ci->genero, "Filme", 5) || !strncmp(ci->genero, "S\xc3\xa9rie", 6)) ? p + 4 : ci->genero;
+    while (*generos == ' ') generos++;
+  }
+  if (generos && generos[0]) {
+    TxtLinha l = txt_linha_corta(TXT_G22M, generos, 165, 165, 165, 255, w);
+    txt_desenhar_alpha(l, x, y, a); y += l.h + 8.0f;
+  }
+  if (visto) { TxtLinha l = txt_linha(TXT_G22M, i18n("Visto"), 165, 165, 165, 255);
+    txt_desenhar_alpha(l, x, y, a); y += l.h + 8.0f; }
+  if (motivo && motivo[0]) {
+    float h = txt_bloco_corta(TXT_G22M, motivo, 255, 255, 255, x + 18.0f, y + 10.0f, w - 18.0f, 30.0f, a, 2);
+    gfx_cor((GfxRect){ x, y + 10.0f, 4.0f, h }, 0.0f, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, a);
+    y += h + 18.0f;
+  }
+  y += 12.0f;
+  if (ci) for (int i = 0; i < ci->nElenco && i < 3; i++) if (ci->elenco[i].nome[0]) {
+    size_t k = strlen(s);
+    snprintf(s + k, sizeof s - k, "%s%s", k ? ", " : "", ci->elenco[i].nome);
+  }
+  if (o->sinopse[0]) {
+    int linhas = (int)((yFim - y - (s[0] ? 80.0f : 0.0f)) / 36.0f);
+    if (linhas > 10) linhas = 10;
+    char sin[sizeof o->sinopse + 4];
+    size_t k = strlen(o->sinopse);
+    snprintf(sin, sizeof sin, "%s", o->sinopse);
+    // O campo guarda ate 299 bytes: cheio, a sinopse parou no meio da palavra.
+    if (k >= sizeof o->sinopse - 4) {
+      while (k > 0 && sin[k - 1] != ' ') k--;
+      while (k > 0 && strchr(" ,;:", sin[k - 1])) k--;
+      if (k > 0) snprintf(sin + k, sizeof sin - k, "…");
+    }
+    if (linhas > 0) y += txt_bloco_corta(TXT_V2_26, sin, 214, 214, 214, x, y, w, 36.0f, a, linhas) + 18.0f;
+  }
+  if (s[0] && y + 60.0f <= yFim + 4.0f) txt_bloco_corta(TXT_G22M, s, 143, 143, 143, x, y, w, 30.0f, a, 2);
+}
+static void nlRotulo(const char *s, const char *apoio, int qtd, float x, float y, int ativo, float a) {
+  int c = ativo ? 255 : 165;
+  TxtLinha l = txt_linha_corta(TXT_G28B, s, c, c, c, 255, 900.0f);
+  txt_desenhar_alpha(l, x, y, a);
+  x += l.w + 18.0f;
+  if (qtd > 0) {
+    char n[24]; TxtLinha q;
+    snprintf(n, sizeof n, "%d", qtd);
+    q = txt_linha(TXT_HERO_META_G, n, 143, 143, 143, 255);
+    txt_desenhar_alpha(q, x, y + (l.h - q.h) * 0.6f, a); x += q.w + 18.0f;
+  }
+  if (apoio && apoio[0]) {
+    TxtLinha q = txt_linha_corta(TXT_HERO_META_G, apoio, 143, 143, 143, 255, fmaxf(60.0f, EX_DIR - x));
+    txt_desenhar_alpha(q, x, y + (l.h - q.h) * 0.6f, a);
+  }
+}
+static void nlDica(const char *s, float a) {
+  float h = txt_bloco_corta(TXT_G19M, s, 143, 143, 143, 0, 0, NLX_PAINEL, 26.0f, 0.0f, 2);
+  txt_bloco_corta(TXT_G19M, s, 143, 143, 143, ajustes_conteudo_x(), NV_TELA_H - 40.0f - h, NLX_PAINEL, 26.0f, a, 2);
+}
+// Geometria da grade, uma so para o desenho e para a rolagem.
+static float nlGradeX(void) { return ajustes_conteudo_x() + NLX_PAINEL + NLX_VAO; }
+static float nlPosterW(void) { return (EX_DIR - nlGradeX() - NLX_GAP * (NLX_COLS - 1)) / NLX_COLS; }
+static float nlSecaoH(int n) {
+  return n > 0 ? NLX_ROT + (float)((n - 1) / NLX_COLS + 1) * (nlPosterW() * 1.5f + NLX_GAP) + 20.0f : 0.0f;
+}
+// Rolagem que deixa a linha em foco com a de cima a vista.
+static float nlRolarY(const int *qtd, int nSec, int sec, int pos) {
+  float passo = nlPosterW() * 1.5f + NLX_GAP, y = 0.0f, total = 24.0f;
+  int i;
+  for (i = 0; i < nSec; i++) { if (i < sec) y += nlSecaoH(qtd[i]); total += nlSecaoH(qtd[i]); }
+  if (sec < 0) return 0.0f;
+  y += NLX_ROT + (float)(pos / NLX_COLS) * passo;
+  return anim_clamp(y - NLX_ROT - passo, 0.0f, fmaxf(0.0f, total - (NV_TELA_H - NLX_TOPO)));
+}
+static GfxRect nlCelula(float ySec, int i) {
+  float w = nlPosterW(), h = w * 1.5f;
+  return (GfxRect){ nlGradeX() + (float)(i % NLX_COLS) * (w + NLX_GAP),
+                    ySec + NLX_ROT + (float)(i / NLX_COLS) * (h + NLX_GAP), w, h };
+}
+static int nlCelulaFora(GfxRect r) { return r.y > NV_TELA_H || r.y + r.h < NLX_TOPO; }
+static void nlRecorte(void) {
+  gfx_recorte(nlGradeX() - 14.0f, NLX_TOPO - 6.0f, NV_TELA_W - nlGradeX() + 14.0f, NV_TELA_H - NLX_TOPO + 6.0f);
+}
+static void nlPoster(const MapaObra *o, GfxRect r, int sel, int visto, float a) {
+  const char *url = posterprov_card(o->imdb, o->tmdb, o->tipo, o->poster);
+  GLuint t = url && url[0] ? tex_obter_larg(url, EX_TEX_LARG) : 0;
+  if (sel) gfx_vidro_cartao(r, 4.0f / r.h, focoT, a);
+  if (t) {
+    gfx_tex_aspect_atual = tex_aspecto(url);
+    gfx_rect(r, t, GFX_CARD, 0, 0, 0, 4.0f / r.h, 1, 1, 1, a);
+    gfx_tex_aspect_atual = 0.0f;
+  } else {
+    gfx_cor(r, 4.0f / r.h, 0.12f, 0.12f, 0.12f, a);
+    txt_bloco_corta(TXT_G20M, o->titulo, 200, 200, 200, r.x + 14.0f, r.y + r.h * 0.5f - 24.0f, r.w - 28.0f, 26.0f, a, 3);
+  }
+  if (visto) seloVisto(r, a);
+}
+
+// Um titulo com arte para cada clima, sem repetir entre os cartoes.
+static int nlCapa[MAPA_CLIMA_N];
+static void nlEscolherCapas(void) {
+  static unsigned rev; static int n;
+  int i, j, k;
+  if (rev == climasRev && n == climas.n) return;
+  rev = climasRev; n = climas.n;
+  for (i = 0; i < climas.n && i < MAPA_CLIMA_N; i++) {
+    nlCapa[i] = -1;
+    for (k = 0; k < climas.c[i].n; k++) {
+      const char *f = climas.c[i].itens[k].fundo;
+      if (!f[0]) continue;
+      for (j = 0; j < i; j++) if (nlCapa[j] >= 0 && !strcmp(climas.c[j].itens[nlCapa[j]].fundo, f)) break;
+      if (j == i) { nlCapa[i] = k; break; }
+      if (nlCapa[i] < 0 && k == climas.c[i].n - 1) nlCapa[i] = k;
+    }
+  }
+}
+static void nlClimas(void) {
+  const float gap = 14.0f, topo = 190.0f;
+  float x0 = ajustes_conteudo_x(), w = (EX_DIR - x0 - gap * (EX_CL_COLS - 1)) / EX_CL_COLS, h;
+  int i, linhas;
+  desenharTitulo(i18n("Escolha um clima e puxe o fio de uma história"));
+  if (climas.n <= 0 || cat_n() <= 0) {
+    TxtLinha v = txt_linha(TXT_TITULO3, i18n("Os climas aparecem quando o catálogo carregar"), 236, 236, 236, 255);
+    txt_desenhar(v, (NV_TELA_W - v.w) * 0.5f, 500.0f);
+    return;
+  }
+  nlEscolherCapas();
+  linhas = (climas.n + EX_CL_COLS - 1) / EX_CL_COLS;
+  h = fminf(w * 9.0f / 16.0f * 1.18f, (NV_TELA_H - topo - 44.0f - gap * (float)(linhas - 1)) / (float)linhas);
+  for (i = 0; i < climas.n; i++) {
+    const MapaClima *c = &climas.c[i];
+    int col = i % EX_CL_COLS, lin = i / EX_CL_COLS;
+    float a = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.015f * (float)i) / 0.2f), y;
+    GfxRect r = { x0 + col * (w + gap), topo + lin * (h + gap), w, h };
+    const char *url = i < MAPA_CLIMA_N && nlCapa[i] >= 0 && nlCapa[i] < c->n ? c->itens[nlCapa[i]].fundo : "";
+    GLuint t = url[0] ? tex_obter_larg(url, 640.0f) : 0;
+    char s[160];
+    if (a <= 0.01f) continue;
+    ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClimas, NULL, i, 0);
+    if (i == clFoco) gfx_vidro_cartao(r, 4.0f / h, focoT, a);
+    gfx_cor(r, 4.0f / h, 0.11f, 0.11f, 0.11f, a);
+    if (t) {
+      gfx_tex_aspect_atual = tex_aspecto(url);
+      gfx_rect(r, t, GFX_CARD, 0, 0, 0, 4.0f / h, 1, 1, 1, a);
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_veu_css((GfxRect){ r.x, r.y + h * 0.22f, w, h * 0.78f }, 0, 0.8f, 1.0f, 0.94f * a);
+    }
+    // De baixo para cima: numeros, descricao, nome.
+    if (c->n == 0) snprintf(s, sizeof s, "%s", i18n("Nada deste clima no seu catálogo ainda"));
+    else {
+      snprintf(s, sizeof s, i18n(c->total == 1 ? "%d título · você viu %d" : "%d títulos · você viu %d"), c->total, c->vistos);
+      if (c->afinidade > 0) {
+        // Nao coube com o "voce viu N": fica o total e a porcentagem, inteiros.
+        for (int curto = 0; curto < 2; curto++) {
+          size_t k;
+          if (curto) snprintf(s, sizeof s, i18n(c->total == 1 ? "%d título" : "%d títulos"), c->total);
+          k = strlen(s);
+          snprintf(s + k, sizeof s - k, " · "); k = strlen(s);
+          snprintf(s + k, sizeof s - k, i18n("%d%% do que você viu"), c->afinidade);
+          if (txt_largura(TXT_G19M, s) <= w - 36.0f) break;
+        }
+      }
+    }
+    y = r.y + h - 16.0f;
+    { TxtLinha l = txt_linha_corta(TXT_G19M, s, 176, 176, 176, 255, w - 36.0f);
+      y -= l.h; txt_desenhar_alpha(l, r.x + 18.0f, y, a); }
+    { TxtLinha l = txt_linha_corta(TXT_G22M, i18n(mapa_clima_descricao(c->id)), 214, 214, 214, 255, w - 36.0f);
+      y -= l.h + 4.0f; txt_desenhar_alpha(l, r.x + 18.0f, y, a); }
+    { const char *nm = i18n(mapa_clima_nome(c->id));
+      float hn = txt_bloco_corta(TXT_G28B, nm, 255, 255, 255, 0, 0, w - 36.0f, 34.0f, 0.0f, 2);
+      txt_bloco_corta(TXT_G28B, nm, 255, 255, 255, r.x + 18.0f, y - hn - 4.0f, w - 36.0f, 34.0f, a, 2); }
+  }
+}
+static void nlClima(void) {
+  const MapaClima *c;
+  float x = nlGradeX(), a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.2f), y;
+  int k, i;
+  if (clAberto < 0 || clAberto >= climas.n) return;
+  c = &climas.c[clAberto];
+  // "Explorar | Crime e culpa", em cima da grade.
+  { TxtLinha l = txt_linha(TXT_G28B, i18n("Explorar"), 143, 143, 143, 255);
+    txt_desenhar_alpha(l, x, 44.0f, a); x += l.w + 18.0f;
+    gfx_cor((GfxRect){ x, 44.0f, 5.0f, (float)l.h }, 0.0f, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, a); x += 23.0f;
+    l = txt_linha_corta(TXT_G28B, i18n(mapa_clima_nome(c->id)), 255, 255, 255, 255, 560.0f);
+    txt_desenhar_alpha(l, x, 44.0f, a); x += l.w + 24.0f;
+    if (c->carregando) { TxtLinha q = txt_linha_corta(TXT_G22M, i18n("Buscando mais títulos…"), 143, 143, 143, 255, fmaxf(60.0f, EX_DIR - 200.0f - x));
+      txt_desenhar_alpha(q, x, 44.0f + (l.h - q.h) * 0.6f, a); } }
+  if (c->n == 0) {
+    TxtLinha v = txt_linha(TXT_TITULO3, i18n("Nada deste clima no seu catálogo ainda"), 236, 236, 236, 255);
+    txt_desenhar_alpha(v, nlGradeX(), 200.0f, a);
+    return;
+  }
+  nlPainel(climaObraFocada(), NULL, NULL, 0, 950.0f, a);
+  nlDica(i18n("OK   Puxar o fio   ·   Voltar   Climas"), a);
+  nlRecorte();
+  y = NLX_TOPO - nlRolY;
+  for (k = 0; k < 2; k++) {
+    if (caN[k] <= 0) continue;
+    nlRotulo(i18n(k ? "VOCÊ JÁ VIU" : "PARA DESCOBRIR"), NULL, caN[k], nlGradeX(), y, caLinha == k, a);
+    for (i = 0; i < caN[k]; i++) {
+      GfxRect r = nlCelula(y, i);
+      if (nlCelulaFora(r)) continue;
+      ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClima, NULL, k, i);
+      nlPoster(&c->itens[caIdx[k][i]], r, k == caLinha && i == caCol[k], 0, a);
+    }
+    y += nlSecaoH(caN[k]);
+  }
+  gfx_sem_recorte();
+}
+static void nlViz(void) {
+  int g[MAPA_VIZ_GRUPOS], n = gruposVisiveis(g), li, i, noBotao = vzLinha < 0 || vzLinha >= n;
+  float x0 = ajustes_conteudo_x(), a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.2f), y;
+  char s[140] = "";
+  desenharTrilha(1.0f);
+  // O painel acompanha o foco: o poster da grade, ou o titulo da toca no botao.
+  if (noBotao) nlPainel(&viz.foco, viz.generos, NULL, viz.focoVisto, 874.0f, a);
+  else {
+    const MapaVizGrupo *gr = &viz.g[g[vzLinha]];
+    const MapaVizItem *it = &gr->itens[vzCol < gr->n ? vzCol : 0];
+    porque(gr, it, s, sizeof s);
+    nlPainel(&it->obra, NULL, s, it->visto, 874.0f, a);
+  }
+  // O botao abre o titulo DA TOCA. Fora do foco ele diz qual e.
+  { int c = noBotao ? NLUI_TINTA : 240;
+    GfxRect b = { x0, 892.0f, NLX_PAINEL, 60.0f };
+    TxtLinha l;
+    if (noBotao) snprintf(s, sizeof s, "%s", i18n(abrindo ? "Abrindo…" : "Abrir título"));
+    else snprintf(s, sizeof s, "‹   %s", viz.foco.titulo);
+    l = txt_linha_corta(TXT_G23B, s, c, c, c, 255, b.w - 48.0f);
+    ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroViz, NULL, -1, 0);
+    if (noBotao) nlui_foco(b, a); else gfx_cor(b, 4.0f / b.h, 0.2f, 0.2f, 0.2f, a);
+    txt_desenhar_alpha(l, b.x + (noBotao ? (b.w - l.w) * 0.5f : 24.0f), b.y + (b.h - l.h) * 0.5f, a); }
+  nlDica(i18n(viz.carregando ? "Cruzando histórias…"
+              : nTrilha > 1 ? "OK   Descer pela toca   ·   Voltar   Subir um degrau"
+                            : "OK   Descer pela toca   ·   Voltar   Sair da toca"), a);
+  if (n == 0) {
+    TxtLinha v = txt_linha(TXT_G28B, i18n("Nenhum vizinho no catálogo ainda"), 200, 200, 200, 255);
+    if (!viz.carregando) txt_desenhar_alpha(v, nlGradeX(), 200.0f, a);
+    return;
+  }
+  nlRecorte();
+  y = NLX_TOPO - nlRolY;
+  for (li = 0; li < n; li++) {
+    const MapaVizGrupo *gr = &viz.g[g[li]];
+    cabecalhoGrupo(gr, s, sizeof s);
+    nlRotulo(s, gr->tipo == MAPA_GR_AMIGOS ? gr->sub : NULL, 0, nlGradeX(), y, vzLinha == li, a);
+    for (i = 0; i < gr->n; i++) {
+      GfxRect r = nlCelula(y, i);
+      if (nlCelulaFora(r)) continue;
+      ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroViz, NULL, li, i);
+      nlPoster(&gr->itens[i].obra, r, vzLinha == li && vzCol == i, gr->itens[i].visto, a);
+    }
+    y += nlSecaoH(gr->n);
+  }
+  gfx_sem_recorte();
+}
+static void nlAtualizar(float dt, int reduzida) {
+  int g[MAPA_VIZ_GRUPOS], qtd[MAPA_VIZ_GRUPOS], n, i;
+  float alvo = 0.0f;
+  if (modo == MODO_CLIMA) alvo = nlRolarY(caN, 2, caLinha, caCol[caLinha]);
+  else if (modo == MODO_VIZ) {
+    n = gruposVisiveis(g);
+    for (i = 0; i < n; i++) qtd[i] = viz.g[g[i]].n;
+    // No botao a grade fica onde estava: Direita volta para o mesmo poster.
+    alvo = vzLinha < 0 && entrada >= 0.05f ? nlRolY : nlRolarY(qtd, n, vzLinha, vzCol);
+  }
+  nlRolY = reduzida || entrada < 0.05f ? alvo : anim_mola(nlRolY, alvo, dt, 14.0f);
+}
+
 // --- ciclo ------------------------------------------------------------------------
 
 void explorar_iniciar(void) {
@@ -1508,6 +1909,7 @@ void explorar_atualizar(float dt, Uint32 agora) {
   if (reduzida) entrada = 10.0f;
   focoT = reduzida ? 1.0f : anim_mola(focoT, 1.0f, dt, 14.0f);
   if (abrindo && !desc_titulo_buscando()) abrindo = 0;
+  if (nlEx()) { nlAtualizar(dt, reduzida); return; }
   // Rolagem das fileiras do clima: o cartaz em foco sempre inteiro na tela.
   if (modo == MODO_CLIMA) {
     int k;
@@ -1539,6 +1941,12 @@ void explorar_desenhar(Uint32 agora) {
 #endif
   (void)agora;
   desenharFundo();
+  if (nlEx()) {
+    if (modo == MODO_CLIMAS) nlClimas();
+    else if (modo == MODO_CLIMA) nlClima();
+    else nlViz();
+    return;
+  }
   if (modo == MODO_CLIMAS) desenharClimas();
   else if (modo == MODO_CLIMA) desenharClima();
   else desenharViz();

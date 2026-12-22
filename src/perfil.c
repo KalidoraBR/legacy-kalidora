@@ -65,6 +65,7 @@
 #include "simkl.h"
 #include "plrui.h"
 #include "rolagemtoque.h"
+#include "nlui.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -81,6 +82,18 @@
 // esta la, o conteudo todo desce o que for preciso para ficar 20 abaixo dela
 // (o mesmo vao de busca.c/buTopoEsq). Sem a pilula, PF_DY e 0 e nada muda.
 static float pfDy(void);
+static int pfRetrato(void);
+// LAYOUT NOVO (KALIDORA, 22/12): numeros entre dois fios, "Mais vistos" em quatro
+// capas, o mes numa tira vermelha e os amigos ao lado dela.
+static int nlPf(void) { return nlui_ativo() && !pfRetrato(); }
+#define NLP_TIT_Y   (366.0f + PF_DY)
+#define NLP_CAPA_Y  (412.0f + PF_DY)
+#define NLP_VAO      16.0f
+#define NLP_CAPA_W  ((PF_W - 3.0f * NLP_VAO) / 4.0f)
+#define NLP_CAPA_H  (NLP_CAPA_W * 9.0f / 16.0f)
+#define NLP_BAIXO_Y (NLP_CAPA_Y + NLP_CAPA_H + 44.0f)
+#define NLP_AMIGOS_W 420.0f
+#define NLP_AMIGOS_VAO 64.0f
 #define PF_DY             pfDy()
 #define PF_TOPO          (56.0f + PF_DY)
 #define PF_AVATAR        120.0f
@@ -304,7 +317,7 @@ void perfil_abrir(void) {
   // aberta antes de o snapshot chegar da worker, entao nDias ainda e 0 e o foco
   // nascia na coluna da direita. Quem corrige o estado impossivel e
   // perfil_definir_dados, que e quem sabe o que chegou.
-  aberto = 1; sair = 0; pediuRelogio = 0; escolhido = -1; item = 0; secao = 0;
+  aberto = 1; sair = 0; pediuRelogio = 0; escolhido = -1; item = 0; secao = nlPf() ? 1 : 0;
   pedirAtualizar = 0;
   amigo = 0; modo = PF_RESUMO; pedirAmigo = dTemPedido = 0;
   tCena = tBarra = 0;
@@ -376,13 +389,13 @@ void perfil_definir_dados(const PerfilDados *d) {
   carregando = 0;
   erro[0]=0; estado=temDados?(dados.plays||dados.nDestaques?PF_PRONTO:PERFIL_ESTADO_SEM_ATIVIDADE):PF_ERRO; escolhido=-1;
   dia=limitar(dia,0,dados.nDias?dados.nDias-1:0);
-  if(!temDados)secao=0;
+  if(!temDados)secao=nlPf()?1:0;
   if (item >= nCards()) item = nCards() ? nCards() - 1 : 0;
   // Uma parada so existe se tiver filho focavel. Sem calendario o foco cai nos
   // cards; sem cards ele volta para o calendario. (Na tela antiga as secoes 0 e
   // 3 nao tinham filho nenhum: focar nelas so mexia um ponto de 14px.)
   if (secao == 0 && dados.nDias == 0 && nCards() > 0) secao = 1;
-  if (secao == 1 && nCards() == 0) secao = 0;
+  if (secao == 1 && nCards() == 0 && (temDados || !nlPf())) secao = 0;
   if (secao == 0 && dados.nDias == 0 && nCards() == 0 && rostosCabem() > 0) secao = 2;
 }
 
@@ -507,6 +520,26 @@ void perfil_evento(const SDL_Event *e) {
   // mais vistos a direita. Esquerda/direita troca de coluna quando a coluna
   // atual acaba; dentro do calendario as setas andam dia a dia, com
   // continuidade entre semanas.
+  if (nlPf()) {   // capas em cima; tira do mes e amigos embaixo
+    int cima = nCards(), dias = dados.nDias, rostos = rostosCabem();
+    if (secao == 1) {
+      if (k==SDLK_LEFT)  { if (item>0) item--; else sair = 1; }
+      else if (k==SDLK_RIGHT) { if (item+1<cima) item++; }
+      else if (k==SDLK_UP) { if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1; }
+      else if (k==SDLK_DOWN) { if (dias>0) secao = 0; else if (rostos>0) secao = 2; }
+      else if (ok && cima>0) escolhido = item;
+    } else if (k==SDLK_UP) {
+      if (cima) secao = 1; else if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1;
+    } else if (secao == 0) {
+      if (k==SDLK_LEFT)  { if (dia>0) dia--; else sair = 1; }
+      else if (k==SDLK_RIGHT) { if (dia+1<dias) dia++; else if (rostos>0) secao = 2; }
+    } else {
+      if (k==SDLK_LEFT)  { if (amigo>0) amigo--; else if (dias>0) secao = 0; else sair = 1; }
+      else if (k==SDLK_RIGHT) { if (amigo+1<rostos) amigo++; }
+      else if (ok) duelo(amigo, 1);
+    }
+    return;
+  }
   if (secao == 0 && dados.nDias > 0) {
     if (k==SDLK_LEFT)  { if (dia>0) { dia--; return; } sair = 1; return; }
     if (k==SDLK_RIGHT) { if (dia+1<dados.nDias) { dia++; return; }
@@ -627,6 +660,12 @@ static GfxRect rCartao(int i) {
     return (GfxRect){ PF_X, ultimo.y + ultimo.h + PF_CARD_GAP
                             + (h + PF_CARD_GAP) * i, PF_W, h };
   }
+  if (nlPf()) {
+    float hb = PF_AVISO_Y - 20.0f - NLP_BAIXO_Y;
+    if (i == 1) return (GfxRect){ PF_X, NLP_CAPA_Y, PF_W, NLP_CAPA_H };
+    if (i == 0) return (GfxRect){ PF_X, NLP_BAIXO_Y, PF_W - NLP_AMIGOS_W - NLP_AMIGOS_VAO, hb };
+    return (GfxRect){ PF_X + PF_W - NLP_AMIGOS_W, NLP_BAIXO_Y, NLP_AMIGOS_W, hb };
+  }
   if (i == 0) return (GfxRect){ PF_X, PF_CARD_Y, PF_CAL_W, h };
   return (GfxRect){ PF_X + PF_CAL_W + PF_CARD_GAP + (w + PF_CARD_GAP) * (float)(i - 1),
                     PF_CARD_Y, w, h };
@@ -636,7 +675,7 @@ static GfxRect rCartao(int i) {
 // rosto que nao foi desenhado.
 static int rostosCabem(void) {
   GfxRect r = rCartao(2);
-  float w = r.w - PF_PAD_X * 2.0f;
+  float w = r.w - (nlPf() ? 0.0f : PF_PAD_X * 2.0f);
   int n = socialvis_n_amigos(), m = n < PF_ROSTOS_MAX ? n : PF_ROSTOS_MAX;
   while (m > 1 && m * PF_ROSTO + (m - 1) * 16.0f > w - 8.0f) m--;
   return m;
@@ -781,7 +820,15 @@ static void avatarEu(GfxRect av, int anel, float a) {
   float ar, ag, ab;
   GLuint tx = dados.avatar[0] ? tex_obter_larg(dados.avatar, av.w + 40.0f) : 0;
   acento(&ar, &ag, &ab);
-  if (anel) gfx_anel_fora(av, 0.5f, 5.0f, 3.0f, ar, ag, ab, a);
+  if (anel && !nlPf()) gfx_anel_fora(av, 0.5f, 5.0f, 3.0f, ar, ag, ab, a);
+  if (nlPf() && tx) {   // foto quadrada
+    gfx_tex_aspect_atual = tex_aspecto(dados.avatar);
+    gfx_card_forcar_cover_atual = 1.0f;
+    gfx_rect(av, tx, GFX_CARD, 0, 0, 0, 4.0f / av.h, 1, 1, 1, a);
+    gfx_card_forcar_cover_atual = 0.0f;
+    gfx_tex_aspect_atual = 0;
+    return;
+  }
   if (tx) {
     gfx_rect(av, 0, GFX_DISCO, 0, 0, 0, 0, .09f, .09f, .10f, a);
     gfx_tex_aspect_atual = tex_aspecto(dados.avatar);
@@ -789,7 +836,8 @@ static void avatarEu(GfxRect av, int anel, float a) {
     gfx_tex_aspect_atual = 0;
     return;
   }
-  gfx_rect(av, 0, GFX_DISCO, 0, 0, 0, 0, .486f, .361f, 1.0f, a);
+  if (nlPf()) gfx_cor(av, 4.0f / av.h, .486f, .361f, 1.0f, a);
+  else gfx_rect(av, 0, GFX_DISCO, 0, 0, 0, 0, .486f, .361f, 1.0f, a);
   { const char *nm = dados.nome[0] ? dados.nome : dados.usuario;
     char ini[8] = "";
     if (nm[0]) {
@@ -890,6 +938,9 @@ static void desenharCabecalho(float a) {
     TxtLinha m = txt_linha(TXT_MINI, "Hg", 104, 104, 104, 255);
     float w = txt_tracking(TXT_HERO_SEC, dados.periodo, 104, 104, 104, -1.0f, 0, 0, 2.2f);
     GfxRect pr = { PF_X + PF_W - w - 40.0f, cy - 24.0f, w + 40.0f, 48.0f };
+    if (nlPf()) { TxtLinha pl = txt_linha(TXT_G22M, dados.periodo, 200, 200, 200, 255);
+      txt_desenhar_alpha(pl, PF_X + PF_W - (float)pl.w, cy - (float)pl.h * .5f, a);
+      return; }
     if (ajustes_vidro()) gfx_cor(pr, 0.5f, .92f, .93f, 1.0f, .06f * a);
     else gfx_cor(pr, 0.5f, .082f, .086f, .102f, a);
     txt_tracking(TXT_HERO_SEC, dados.periodo, 140, 140, 140,
@@ -913,10 +964,22 @@ static void desenharNumeros(float a) {
   rot[3] = dados.streakCompleto ? "dias em sequência" : "dias em sequência no mês";
   numero(val[4], sizeof val[4], recomenda_n());   rot[4] = "recomendações";
   float a0 = a;
+  if (nlPf()) {
+    gfx_cor((GfxRect){ PF_X, PF_NUM_Y - 2.0f, PF_W, 2.0f }, 0, .20f, .20f, .20f, a);
+    gfx_cor((GfxRect){ PF_X, PF_NUM_Y + PF_NUM_H, PF_W, 2.0f }, 0, .20f, .20f, .20f, a);
+  }
   for (int i = 0; i < n; i++) {
     GfxRect r = rNumero(i);
     a = a0 * surge(i);
     if (a <= 0.002f) continue;
+    if (nlPf()) {
+      TxtLinha v = txt_linha_corta(TXT_V2_TIT, val[i], 255, 255, 255, 255, r.w - 12.0f);
+      TxtLinha q = txt_linha_corta(TXT_G22M, rot[i], 165, 165, 165, 255, r.w - 12.0f);
+      float y = r.y + (r.h - (float)v.h - (float)q.h) * .5f;
+      txt_desenhar_alpha(v, r.x, y, a);
+      txt_desenhar_alpha(q, r.x, y + (float)v.h, a);
+      continue;
+    }
     TxtLinha v = i == 3
       ? txt_linha(TXT_TITULO3, val[i], acentoI(ar), acentoI(ag), acentoI(ab), 255)
       : txt_linha(TXT_TITULO3, val[i], 245, 245, 243, 255);
@@ -953,11 +1016,87 @@ static void ponteiroAmigo(int k, int b) {
   secao = 2; amigo = k;
 }
 
+static void nlTitulo(const char *s, float x, float y, float a) {
+  txt_desenhar_alpha(txt_linha(TXT_G26B, s, 235, 235, 235, 255), x, y, a);
+}
+// O mes numa tira so: um quadro por dia, tres vermelhos conforme o movimento.
+static void nlAtividade(GfxRect r, float a) {
+  int max = 0, n = dados.nDias;
+  float vao = 8.0f, cw, y = r.y + 50.0f, h = 62.0f;
+  char b[240];
+  nlTitulo("Ritmo de atividade", r.x, r.y, a);
+  if (n < 1) return;
+  cw = (r.w - vao * (float)(n - 1)) / (float)n;
+  for (int i = 0; i < n; i++) if (dados.atividade[i] > max) max = dados.atividade[i];
+  for (int i = 0; i < n; i++) {
+    GfxRect c = { r.x + (float)i * (cw + vao), y, cw, h };
+    unsigned v = dados.atividade[i];
+    float f = i == dia ? focoCal : 0.0f, k;
+    pfAlvoCorpo(c.x, c.y, c.w, c.h, ponteiroDia, NULL, i, 0);
+    if (!v) gfx_cor(c, 3.0f / h, .145f, .145f, .145f, a);
+    else {
+      k = (max > 2 && v * 3 <= (unsigned)max) ? .40f : (max > 1 && v * 3 <= (unsigned)max * 2) ? .68f : 1.0f;
+      gfx_cor(c, 3.0f / h, NLUI_BARRA_R * k, NLUI_BARRA_G * k, NLUI_BARRA_B * k, a);
+    }
+    if (f > .01f) gfx_anel_fora(c, 3.0f / h, 1.0f, 3.0f, 1, 1, 1, f * a);
+    if (i % 5 == 0) {
+      TxtLinha t;
+      snprintf(b, sizeof b, "%d", i + 1);
+      t = txt_linha(TXT_G18R, b, 140, 140, 140, 255);
+      txt_desenhar_alpha(t, c.x + (cw - (float)t.w) * .5f, y + h + 10.0f, a);
+    }
+  }
+  { size_t k = 0;
+    y += h + 44.0f;
+    if (secao == 0) {
+      snprintf(b, sizeof b, i18n("Dia %d: %u reproduções"), dia + 1, dados.atividade[dia]);
+      txt_desenhar_alpha(txt_linha_corta(TXT_G22M, b, 235, 235, 235, 255, r.w), r.x, y, a);
+      y += 32.0f;
+    }
+    k = (size_t)snprintf(b, sizeof b, i18n("%d de %d dias ativos no mês"), dados.diasAtivosMes, n);
+    for (int g = 0; g < dados.nGeneros && g < 2 && k < sizeof b; g++)
+      k += (size_t)snprintf(b + k, sizeof b - k, " \xc2\xb7 %s %d", i18n(dados.generos[g].nome), dados.generos[g].quantidade);
+    txt_desenhar_alpha(txt_linha_corta(TXT_G22M, b, 165, 165, 165, 255, r.w), r.x, y, a); }
+}
+static void nlDestaques(float a) {
+  int n = nCards();
+  nlTitulo("Mais vistos", PF_X, NLP_TIT_Y, a);
+  if (!n) { txt_desenhar_alpha(txt_linha_corta(TXT_G22M, "Nenhum destaque neste período.", 165, 165, 165, 255, PF_W),
+                               PF_X, NLP_CAPA_Y + 8.0f, a); return; }
+  for (int i = 0; i < n; i++) {
+    const PerfilDestaque *d = &dados.destaques[i];
+    GfxRect r = { PF_X + (float)i * (NLP_CAPA_W + NLP_VAO), NLP_CAPA_Y, NLP_CAPA_W, NLP_CAPA_H };
+    const char *art = d->backdrop[0] ? d->backdrop : d->poster;
+    GLuint tex = art[0] ? tex_obter_larg(art, r.w) : 0;
+    char q[80], linha[240];
+    TxtLinha t, m;
+    float raio = 4.0f / r.h, y;
+    pfAlvoCorpo(r.x, r.y, r.w, r.h, ponteiroDestaque, NULL, i, 0);
+    gfx_cor(r, raio, .10f, .10f, .10f, a);
+    if (tex) {
+      gfx_tex_aspect_atual = tex_aspecto(art);
+      gfx_card_forcar_cover_atual = 1.0f;
+      gfx_rect(r, tex, GFX_CARD, 0, 0, 0, raio, 1, 1, 1, a);
+      gfx_card_forcar_cover_atual = 0.0f;
+      gfx_tex_aspect_atual = 0;
+    }
+    gfx_veu_css((GfxRect){ r.x, r.y + r.h * .40f, r.w, r.h * .60f }, 0, 1.0f, .90f, a);
+    snprintf(q, sizeof q, i18n("%d reproduções"), d->plays);
+    snprintf(linha, sizeof linha, "%s%s%s", d->detalhe, d->detalhe[0] ? " \xc2\xb7 " : "", q);
+    t = txt_linha_corta(TXT_G26B, d->titulo, 255, 255, 255, 255, r.w - 36.0f);
+    m = txt_linha_corta(TXT_G20M, linha, 205, 205, 205, 255, r.w - 36.0f);
+    y = r.y + r.h - 14.0f - (float)m.h;
+    txt_desenhar_alpha(m, r.x + 18.0f, y, a);
+    txt_desenhar_alpha(t, r.x + 18.0f, y - (float)t.h - 2.0f, a);
+    if (focoItem[i] > .01f) gfx_anel_fora(r, raio, 2.0f, 4.0f, 1, 1, 1, focoItem[i] * a);
+  }
+}
 static void desenharAtividade(float a) {
   GfxRect r = rCartao(0);
   float y0, x0 = r.x + PF_PAD_X, ar, ag, ab, yLeg;
   int max = 0;
   char b[200];
+  if (nlPf()) { nlAtividade(r, a); return; }
   acento(&ar, &ag, &ab);
   cartao(r, a);
   y0 = tituloCartao(r, "Ritmo de atividade", a) + 18.0f;
@@ -1010,6 +1149,7 @@ static void desenharAtividade(float a) {
 // MAIS VISTOS: linhas com a miniatura 16:9 de 84x48 (canto 8), titulo 19/600 e
 // "T1E6 · 9 reproducoes" em 15. A linha em foco ganha a superficie clara.
 static void desenharDestaques(float a) {
+  if (nlPf()) { nlDestaques(a); return; }
   GfxRect r = rCartao(1);
   int n = nCards();
   float y;
@@ -1060,10 +1200,12 @@ static void desenharAmigos(Uint32 agora, float a) {
   GfxRect r = rCartao(2);
   int n = socialvis_n_amigos(), vivos = socialvis_n_ao_vivo();
   float y, x = r.x + PF_PAD_X, w = r.w - PF_PAD_X * 2.0f;
-  cartao(r, a);
+  if (nlPf()) { x = r.x; w = r.w; }
+  else cartao(r, a);
   // EM FOCO o cartao inteiro vira a superficie clara (.gl.foco), sem aro.
-  if (n > 0) plrui_linha_foco(r, PF_RAIO, focoAmigos * a);
-  y = tituloCartao(r, "Amigos", a);
+  if (n > 0 && !nlPf()) plrui_linha_foco(r, PF_RAIO, focoAmigos * a);
+  if (nlPf()) { nlTitulo("Amigos", x, r.y, a); y = r.y + 34.0f; }
+  else y = tituloCartao(r, "Amigos", a);
   if (n > 0) {
     char c[80];
     TxtLinha l;

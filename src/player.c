@@ -110,6 +110,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 #include "intro.h"
 #include "capmkv.h"
 #include "minutagem.h"
+#include "nlui.h"
 #include "plrbotoes.h"   /* R7 (lista 6) */   /* KALIDORA (19/12): marcar minutagem no player */
 #include "proximo.h"
 #include "creditosauto.h"
@@ -242,6 +243,7 @@ extern int trakt_scrobble_alvo(int, const TraktScrobbleAlvo *, double, double,
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
        PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NESTE, PLR_CAPITULOS, PLR_PULACAP, PLR_VOLTACAP,
        PLR_MARCAR,   /* KALIDORA (19/12): marcar minutagem (minutagem.h) */
+       PLR_VOLTAR,   /* layout novo: sair, na fileira de cima */
        PLR_MAIS,     /* R7 (lista 6): "Mais opcoes" (⋯), os botoes escondidos em Ajustes */
        PLR_NBTNS };
 
@@ -3756,7 +3758,17 @@ static void corpoMarcar(GfxRect r, float a, void *u) {
     gfx_cor((GfxRect){ x + 4.0f, yc - 5.0f, 10.0f, 10.0f }, 0.5f, MT_COR[t][0], MT_COR[t][1], MT_COR[t][2],
             a * (nao ? 0.4f : 1.0f));
     { TxtLinha ln = txt_linha(TXT_ILHA_NOME, i18n(MT_TRECHO_NOME[t]), 243, 242, 239, nao ? 120 : 255);
-      txt_desenhar_alpha(ln, x + 26.0f, yc - ln.h * 0.5f, a); }
+      double fx = minutagem_fixa(t);
+      if (fx > 0.0) {   // a minutagem fixa da serie, embaixo do nome (22/12)
+        char tf[24], sf[48];
+        TxtLinha lf;
+        plrui_tempo(tf, sizeof tf, fx);
+        snprintf(sf, sizeof sf, "%s %s", i18n("Fixa"), tf);
+        lf = txt_linha(TXT_ILHA_APOIO, sf, 243, 242, 239, 130);
+        txt_desenhar_alpha(ln, x + 26.0f, yc - (ln.h + lf.h) * 0.5f, a);
+        txt_desenhar_alpha(lf, x + 26.0f, yc - (ln.h + lf.h) * 0.5f + ln.h, a);
+      } else
+        txt_desenhar_alpha(ln, x + 26.0f, yc - ln.h * 0.5f, a); }
     if (ini >= 0.0) plrui_tempo(vi, sizeof vi, ini); else snprintf(vi, sizeof vi, "%s", "--:--");
     if (fim >= 0.0) plrui_tempo(vf, sizeof vf, fim); else snprintf(vf, sizeof vf, "%s", "--:--");
     mtCelulaTempo((GfxRect){ cx[0], y, colT, MT_LIN_H }, vi, mtFocoA[t * 3 + 0],
@@ -3814,7 +3826,12 @@ static void mtAnimar(void) {
 static const char *mtDireita(void) {
   static char s[48];
   if (minutagem_enviando()) return i18n("Enviando\xe2\x80\xa6");
-  if (minutagem_enviado()) return i18n("Enviado \xe2\x9c\x93");
+  switch (minutagem_estado()) {
+    case MT_EST_ENVIADA: return i18n("Enviado \xe2\x9c\x93");
+    case MT_EST_FILA:    return i18n("Na fila");
+    case MT_EST_NOVA:    return i18n("N\xc3\xa3o enviado");
+    default: break;
+  }
   if (epT >= 0 && epE > 0) { snprintf(s, sizeof s, "T%d \xc2\xb7 E%d", epT, epE); return s; }
   return NULL;
 }
@@ -3839,7 +3856,7 @@ static void mtEnviar(void) {
   else if (r == -3)
     player_toast_ex(i18n("Tem um fim antes do in\xc3\xad""cio. Confira o tempo em amarelo."),
                     4000, "pl_triangle-alert", 1);
-  else if (r == 0) player_toast(i18n("Ainda enviando o anterior."), 2500);
+  else if (r == 0) player_toast(i18n("N\xc3\xa3o deu para identificar este epis\xc3\xb3""dio."), 4000);
   else { mtAberto = 0; player_toast_ex(i18n("Enviando a minutagem\xe2\x80\xa6"), 30000, "pl_timer", 0); }
 }
 static void mtTrazerDoApp(void) {
@@ -3991,7 +4008,18 @@ static int PB_PARA_PLR(int pb) {
 }
 // `modo`: 0 = a fileira (escondidos viram o ⋯); 1 = todos (para habilitar o que
 // o "Mais opcoes" aciona); 2 = so os escondidos que valem aqui (a lista do ⋯).
+// PLAYER DO LAYOUT NOVO (KALIDORA, 22/12): icones em cima, pausa e barra embaixo,
+// audio, legendas e minutagem centralizados embaixo da barra. Canal ao vivo, toque e tela estreita ficam
+// com os controles de sempre. Nenhum botao sai: o que nao esta em cima esta em
+// "Mais opcoes".
+static int transporteCompacto(void);
+static int nlPlr(void) { return ajustes_layout_novo() && !ehCanal() && !transporteCompacto(); }
+static int nlEmbaixo(int id) { return id == PLR_AUDIO || id == PLR_CC || id == PLR_MARCAR; }
+static int nlSoNoMais(int pb) { return pb == PB_CAPITULOS || pb == PB_PROPORCAO || pb == PB_NESTE; }
 static int transporteMontar(PlrAcao a[PLR_NBTNS], int modo) {
+  static const int NL_ORD[PB_N] = { PB_REINICIAR, PB_PROXIMO, PB_EPISODIOS, PB_FONTES,
+                                    PB_CAPITULOS, PB_PROPORCAO, PB_NESTE, PB_AUDIO, PB_LEGENDAS, PB_MARCAR };
+  const int nl = nlPlr(), nlOrd = nl && plrbotoes_padrao();
   int n = 0, serie = transporteSerie(), k, ocultos = 0;
   int pronto = serie && !trocaEpisodio && !pedRecarregar && !player_carregando() && !erroFonte && !saindo;
   int temCaps = !ehCanal() && capmkv_lista(NULL, 0) > 1;
@@ -4008,15 +4036,17 @@ static int transporteMontar(PlrAcao a[PLR_NBTNS], int modo) {
   vale[PB_MARCAR] = serie && mtDisponivel(); hab[PB_MARCAR] = 1;
   vale[PB_EPISODIOS] = temUltimoBotao();  hab[PB_EPISODIOS] = 1;
   vale[PB_NESTE] = serie;                 hab[PB_NESTE] = 1;
-  if (modo != 2) {
-    if (temCaps) a[n++] = (PlrAcao){PLR_VOLTACAP, livre && capAnterior(cc, &nc) >= 0};
-    a[n++] = (PlrAcao){PLR_PLAY, 1};
-    if (temCaps) a[n++] = (PlrAcao){PLR_PULACAP, livre && capSeguinte(cc, &nc) >= 0};
+  if (nl && modo != 2) a[n++] = (PlrAcao){PLR_VOLTAR, 1};
+  if (modo != 2 || nl) {
+    if (temCaps && (!nl || modo)) a[n++] = (PlrAcao){PLR_VOLTACAP, livre && capAnterior(cc, &nc) >= 0};
+    if (modo != 2) a[n++] = (PlrAcao){PLR_PLAY, 1};
+    if (temCaps && (!nl || modo)) a[n++] = (PlrAcao){PLR_PULACAP, livre && capSeguinte(cc, &nc) >= 0};
   }
   for (k = 0; k < PB_N; k++) {
-    int pb = plrbotoes_ordem(k), esc;
+    int pb = nlOrd ? NL_ORD[k] : plrbotoes_ordem(k), esc;
     if (pb < 0 || !vale[pb]) continue;
     esc = plrbotoes_oculto(pb);
+    if (nl) esc = pb == PB_AUDIO || pb == PB_LEGENDAS ? 0 : esc || nlSoNoMais(pb);
     if (esc) ocultos++;
     if ((modo == 0 && esc) || (modo == 2 && !esc)) continue;
     a[n++] = (PlrAcao){PB_PARA_PLR(pb), hab[pb]};
@@ -4040,13 +4070,28 @@ static void maisAbrir(void) {
   if (transporteMontar(a, 2) <= 0) return;
   maisFoco = 0; maisAberto = 1;
 }
+// Vai para a fileira de cima (0) ou para a de audio e legendas (1).
+static void nlIrLinha(int baixo) {
+  static int ultCima = PLR_VOLTAR, ultBaixo = PLR_AUDIO;
+  PlrAcao a[PLR_NBTNS]; int n = transporteAcoes(a), quer = baixo ? ultBaixo : ultCima, prim = -1, tem = 0;
+  if (baixo < 0) { if (nlEmbaixo(botao)) ultBaixo = botao; else if (botao != PLR_PLAY) ultCima = botao; return; }
+  for (int i = 0; i < n; i++) {
+    if (a[i].id == PLR_PLAY || nlEmbaixo(a[i].id) != baixo || !a[i].habilitada) continue;
+    if (prim < 0) prim = a[i].id;
+    if (a[i].id == quer) tem = 1;
+  }
+  if (prim < 0) return;
+  botao = tem ? quer : prim; barraFoco = 0;
+}
+// O Play do layout novo mora na barra: foco nele = foco na barra.
+static void nlAcertaFoco(void) { if (nlPlr() && !barraFoco && botao == PLR_PLAY) barraFoco = 1; }
 static void transporteMover(int direcao) {
   if (direcao != -1 && direcao != 1) return;
   PlrAcao a[PLR_NBTNS]; int n = transporteAcoes(a), atual = -1;
   for (int i = 0; i < n; i++) if (a[i].id == botao) atual = i;
   if (atual < 0) { botao = PLR_PLAY; return; }
   for (int i = atual + direcao; i >= 0 && i < n; i += direcao)
-    if (a[i].habilitada) { botao = a[i].id; return; }
+    if (a[i].habilitada && !(nlPlr() && (a[i].id == PLR_PLAY || nlEmbaixo(a[i].id) != nlEmbaixo(botao)))) { botao = a[i].id; return; }
 }
 static int transporteToque(void) { return telefoneui_ativo() && !ehCanal(); }
 static int transporteDuasLinhas(void) {
@@ -4661,6 +4706,7 @@ static void avTecla(SDL_Keycode k) {
   }
   if (botaoAV >= n) botaoAV = n - 1;
   if (botaoAV < 0) botaoAV = 0;
+  nlAcertaFoco();
   if (!visivel) {
     soBarra = 0;
     // Escondido, o OK e o gesto do aparelho: pausa se pausa, senao mostra o OSD.
@@ -4890,6 +4936,10 @@ static int ativarBotao(int i, int repetiu) {
       return 1;
     }
     case PLR_PLAY: alternarTocando(); break;
+    case PLR_VOLTAR:
+      if (repetiu) return 0;
+      if (scrubbing) terminarSalto();
+      saindo = 1; pediuSair = 1; break;
     case PLR_ASPECTO: player_aspecto_ciclar(); break;
     case PLR_CC: pedFaixas = 2; break;
     case PLR_AUDIO: pedFaixas = 1; break;
@@ -5145,6 +5195,7 @@ void player_evento(const SDL_Event *e) {
     if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) {
       acordar();
       if (trechoPulavel(NULL)) { skipFoco = 1; barraFoco = 1; }
+      else if (nlPlr()) { barraFoco = 1; botao = PLR_PLAY; }   // layout novo: nasce na pausa
       else if (k == SDLK_DOWN) barraFoco = 0;   // BAIXO revela a fileira
     }
     return;
@@ -5173,6 +5224,7 @@ void player_evento(const SDL_Event *e) {
       pularTrecho(puloDestino(fim)); if (comVideo) buscarUsuario(posSeg);
       skipFoco = 0; acordar(); return;
     } else if (k == SDLK_DOWN) { skipFoco = 0; acordar(); return; }
+    else if (k == SDLK_UP && nlPlr()) { skipFoco = 0; nlIrLinha(0); acordar(); return; }
     else if (k == SDLK_UP) { skipFoco = 0; esconderControles(); return; }   // #305
     // CIMA nao abre mais a folha de Audio daqui (pedido do dono, 03/10): acima
     // do botao de pular nao ha nada. Esquerda/direita: nada ao lado.
@@ -5195,6 +5247,16 @@ void player_evento(const SDL_Event *e) {
   // abria a folha no Audio, um salto que ninguem pediu no meio de uma busca.
   // Audio e Legendas ficam nos botoes deles. O unico alvo acima da barra e o
   // "Pular abertura", quando existe — e esse esta mesmo em cima dela.
+  if (nlPlr() && (k == SDLK_UP || k == SDLK_DOWN)) {
+    int cima = k == SDLK_UP;
+    if (barraFoco) {
+      if (cima && trechoPulavel(NULL)) skipFoco = 1;
+      else nlIrLinha(!cima);
+    } else if (nlEmbaixo(botao) == cima) { nlIrLinha(-1); botao = PLR_PLAY; barraFoco = 1; }
+    else { nlIrLinha(-1); esconderControles(); return; }
+    acordar();
+    return;
+  }
   if (k == SDLK_UP) {
     if (!barraFoco && transporteMoverLinha(-1)) { acordar(); return; }
     if (!barraFoco) barraFoco = 1;
@@ -5866,7 +5928,8 @@ void player_atualizar(float dt, Uint32 agora) {
   if (visivel || soBarra)
     cheio = anim_mola(cheio, soBarra ? 0.0f : 1.0f, dt,
                       soBarra ? NV_MOLA_DESFOCO : NV_MOLA_FOCO);
-  { float alvoF = (barraFoco && !ponteiroNoPlayer()) ? 0.0f : 1.0f;
+  nlAcertaFoco();
+  { float alvoF = (barraFoco && !ponteiroNoPlayer() && !nlPlr()) ? 0.0f : 1.0f;
     fileira = anim_mola(fileira, alvoF, dt, alvoF > fileira ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
   PlrAcao acoes[PLR_NBTNS]; int nAcoes = transporteAcoes(acoes), habilitadas[PLR_NBTNS] = {0};
   for (int i = 0; i < nAcoes; i++) habilitadas[acoes[i].id] = acoes[i].habilitada;
@@ -6040,13 +6103,14 @@ static const char *iconeBotao(int i) {
     case PLR_AUDIO:     return "pl_audio-lines";
     case PLR_ASPECTO:   return "pl_ratio";
     case PLR_FONTES:    return "pl_layers";
-    case PLR_PROXIMO:   return "pl_chevron-right";
+    case PLR_PROXIMO:   return nlPlr() ? "pl_skip-forward" : "pl_chevron-right";
     case PLR_REINICIAR: return "pl_rotate-ccw";
     case PLR_NESTE:     return "pl_users";
     case PLR_CAPITULOS: return "pl_bookmark";
     case PLR_PULACAP:   return "pl_skip-forward";
     case PLR_VOLTACAP:  return "pl_skip-back";
     case PLR_MARCAR:    return "pl_timer";   // KALIDORA (19/12): o marcador e dos Capitulos
+    case PLR_VOLTAR:    return "pl_arrow-left";
     case PLR_MAIS:      return "aj_ellipsis";
     default:            return epE > 0 ? "pl_list-video" : "pl_film";
   }
@@ -6065,6 +6129,7 @@ static const char *rotuloBotao(int i) {
     case PLR_PULACAP:   return "Pr\xc3\xb3ximo cap\xc3\xadtulo";
     case PLR_VOLTACAP:  return "Cap\xc3\xadtulo anterior";
     case PLR_MARCAR:    return "Marcar minutagem";
+    case PLR_VOLTAR:    return "Voltar";
     case PLR_MAIS:      return "Mais op\xc3\xa7\xc3\xb5""es";
     default:            return ehCanal() ? "Guia" : epE > 0 ? "Epis\xc3\xb3""dios" : "Relacionados";
   }
@@ -7707,8 +7772,11 @@ static void player_desenhar_(Uint32 agora) {
     if (r == MT_RES_OK) {
       player_toast_ex(i18n("Minutagem enviada! Confirme no app do celular."), 6000, "pl_check", 0);
       mtAvisoAte = toastAte;
+    } else if (r == MT_RES_FILA_OK) {
+      player_toast_ex(i18n("A minutagem que estava na fila foi enviada."), 5000, "pl_check", 0);
+      mtAvisoAte = toastAte;
     } else if (r == MT_RES_FALHOU) {
-      player_toast_ex(i18n("N\xc3\xa3o deu para enviar a minutagem. Confira o link e a internet."),
+      player_toast_ex(i18n("N\xc3\xa3o deu para enviar agora. Ficou guardada e vou tentar de novo."),
                       8000, "pl_triangle-alert", 1);
       mtAvisoAte = toastAte;
     }
@@ -7974,7 +8042,8 @@ static void player_desenhar_(Uint32 agora) {
   { ESCALA_INI();
     gfx_veu_css((GfxRect){ 0, NV_VTELA_H - 520.0f, NV_VTELA_W, 520.0f }, 0, 1.25f, 1.0f, 0.80f * a * cheio);
     gfx_veu_css((GfxRect){ 0, NV_VTELA_H - 300.0f, NV_VTELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a * (1.0f - cheio));
-    gfx_veu_css((GfxRect){ 0, 0, NV_VTELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * ac);
+    if (nlPlr()) gfx_veu_css((GfxRect){ 0, 0, NV_VTELA_W, 340.0f }, 1, 1.1f, 1.0f, 0.82f * ac);
+    else gfx_veu_css((GfxRect){ 0, 0, NV_VTELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * ac);
     ESCALA_FIM(); }
 
   /*
@@ -8169,7 +8238,173 @@ static float fileiraFormato(Uint32 agora, float x, float y, float ac, int medir,
 #undef ENTRADA
   return H;
 }
+#define PLR_CAPS_MAX (16 + MKV_MAX_CAPS)
+static int barraMarcas(float caps[PLR_CAPS_MAX]) {
+  int nCaps = 0;
+  if (!ehCanal() && duracaoSeg > 0.0f) {
+    IntroTrecho tr[8];
+    MkvCap cm[MKV_MAX_CAPS];
+    int nt = intro_trechos(tr, 8), i, ncm = capmkv_lista(cm, MKV_MAX_CAPS);
+    for (i = 0; i < nt && nCaps < 15; i++) {
+      caps[nCaps++] = (float)(tr[i].inicio / duracaoSeg);
+      if (tr[i].fim > 0.0) caps[nCaps++] = (float)(tr[i].fim / duracaoSeg);
+    }
+    for (i = 1; i < ncm && nCaps < PLR_CAPS_MAX; i++) caps[nCaps++] = (float)(cm[i].inicio / duracaoSeg);
+    for (i = 0; i < nCaps; i++) if (caps[i] <= 0.0f || caps[i] >= 1.0f) caps[i--] = caps[--nCaps];
+  }
+  return nCaps;
+}
+static float barraBuffer(float frac) {
+  float b = (!ehCanal() && duracaoSeg > 0.0f) ? anim_clamp(video_buffer_fim() / duracaoSeg, 0.0f, 1.0f) : 0.0f;
+  if (b <= 0.0f && !ehCanal() && duracaoSeg > 0.0f) {
+    VideoStats vs;
+    video_estatisticas(&vs);
+    if (vs.bufferSeg > 0.0) b = anim_clamp(frac + (float)(vs.bufferSeg / duracaoSeg), 0.0f, 1.0f);
+  }
+  return b;
+}
+static void nlMaiusculas(char *s) {
+  for (; *s; s++) {
+    if (*s >= 'a' && *s <= 'z') *s -= 32;
+    else if ((unsigned char)*s == 0xC3 && (unsigned char)s[1] >= 0xA0 && (unsigned char)s[1] != 0xB7) { s++; *s -= 32; }
+  }
+}
+// Audio e legenda que estao tocando, com nome: OK abre a lista de cada um.
+static void nlFaixaTexto(int id, char *s, size_t n) {
+  if (id == PLR_MARCAR) { snprintf(s, n, "%s", i18n("Minutagem")); return; }
+  if (id == PLR_AUDIO) {
+    const VideoFaixa *f = video_audio(video_audio_atual());
+    const char *nome = f && f->idioma[0] && strcasecmp(f->idioma, "und") ? i18n(ling_nome(f->idioma)) : "";
+    if (nome[0]) snprintf(s, n, "%s: %s", i18n("\xc3\x81udio"), nome); else snprintf(s, n, "%s", i18n("\xc3\x81udio"));
+  } else {
+    int at = video_legenda_atual();
+    const VideoFaixa *f = at >= 0 ? video_legenda(at) : NULL;
+    const char *nome = f && f->idioma[0] && strcasecmp(f->idioma, "und") ? i18n(ling_nome(f->idioma)) : "";
+    if (nome[0]) snprintf(s, n, "%s: %s", i18n("Legendas"), nome); else snprintf(s, n, "%s", i18n("Legendas"));
+  }
+}
+static void desenharOsdNl(Uint32 agora, float a, float ac, const CatItem *c) {
+  const float M = 84.0f, D = 104.0f;
+  float eEnt = 1.0f - (1.0f - entrada) * (1.0f - entrada) * (1.0f - entrada);
+  float desce = (1.0f - anim) * 24.0f + (1.0f - eEnt) * 24.0f, sobe = -desce;
+  float yBarra = transporteBarraY() + desce, yc = yBarra + 3.5f, dir = NV_VTELA_W - 100.0f, bx, bw, frac;
+  PlrAcao l[PLR_NBTNS];
+  int n = transporteAcoes(l), i, hora = duracaoSeg >= 3600.0f;
+  char t1[24], t2[32], f2[24];
+  TxtLinha l1, l2;
+  float wT = txt_largura(TXT_V3_CHIP_R, hora ? "0:00:00" : "00:00"), desl = 0.0f, tit = ac;
+  frac = duracaoSeg > 0.0f ? anim_clamp(posVis / duracaoSeg, 0.0f, 1.0f) : 0.0f;
+
+  // --- pausa, tempo, barra, o que falta ---
+  { GfxRect r = { M, yc - D * 0.5f, D, D };
+    float f = barraFoco && !skipFoco ? 1.0f : 0.0f, k = f > 0.5f ? 0.07f : 1.0f;
+    if (f > 0.5f) gfx_cor(r, 0.5f, 1, 1, 1, a); else gfx_cor(r, 0.5f, 0.29f, 0.29f, 0.29f, 0.90f * a);
+    gfx_icone((GfxRect){ M + (D - 44.0f) * 0.5f, yc - 22.0f, 44.0f, 44.0f }, iconeBotao(PLR_PLAY), k, k, k, a);
+    if (ponteiroNoPlayer() && a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroBotao, ponteiroAtivarBotao, PLR_PLAY, 0); }
+  plrui_tempo(t1, sizeof t1, posVisSolto ? posVis : posSeg);
+  { double falta = duracaoSeg - (posVisSolto ? posVis : posSeg);
+    plrui_tempo(f2, sizeof f2, falta > 0.0 ? falta : 0.0); snprintf(t2, sizeof t2, "%s", f2); }
+  l1 = txt_linha(TXT_V3_CHIP_R, t1, 243, 243, 243, 255);
+  l2 = txt_linha(TXT_V3_CHIP_R, t2, 243, 243, 243, 255);
+  bx = M + D + 28.0f + wT + 28.0f; bw = dir - wT - 28.0f - bx;
+  txt_desenhar_alpha(l1, bx - 28.0f - l1.w, yc - l1.h * 0.5f, a);
+  txt_desenhar_alpha(l2, dir - l2.w, yc - l2.h * 0.5f, a);
+#ifdef NV_TPK
+  if (vooAtivo && !scrubbing) plrui_anel(bx + bw * frac, yBarra - 34.0f, 24.0f, 0, agora, a);
+#endif
+  barraPtrX = bx; barraPtrW = bw;
+  if (ponteiroNoPlayer() && a > 0.3f) {
+    float folga = ponteiro_tem_toque() ? 34.0f : 14.0f;
+    ponteiro_alvo(bx, yBarra - folga, bw, 6.0f + folga * 2.0f, ponteiroBarra, ponteiroBuscar, 0, 0);
+    ponteiro_alvo_arrastavel();
+  }
+  { float caps[PLR_CAPS_MAX], buf = barraBuffer(frac), h = scrubbing ? 11.0f : 7.0f, y = yc - h * 0.5f;
+    int nc = barraMarcas(caps);
+    gfx_cor((GfxRect){ bx, y, bw, h }, 0.0f, 1, 1, 1, 0.34f * a);
+    if (buf > frac + 0.002f) gfx_cor((GfxRect){ bx, y, bw * buf, h }, 0.0f, 1, 1, 1, 0.48f * a);
+    if (bw * frac > 0.5f) gfx_cor((GfxRect){ bx, y, bw * frac, h }, 0.0f, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, a);
+    for (i = 0; i < nc; i++) gfx_cor((GfxRect){ bx + bw * caps[i] - 1.5f, y, 3.0f, h }, 0.0f, 0, 0, 0, 0.75f * a);
+    if (epE > 0) { mtSincronizar(); mtDesenharBarra(bx, yBarra, bw, a); } }
+  seekrMiniatura(bx, bw, frac, yBarra, a);
+
+  // --- audio, legendas e minutagem no meio da barra; o formato na ponta direita ---
+  { float x, y = yBarra + 40.0f, h = 58.0f, soma = -16.0f;
+    for (i = 0; i < n; i++) {
+      char s[96];
+      if (!nlEmbaixo(l[i].id)) continue;
+      nlFaixaTexto(l[i].id, s, sizeof s);
+      soma += (float)txt_linha_corta(TXT_HERO_META_G, s, 243, 243, 243, 255, 400.0f).w + 56.0f + 16.0f;
+    }
+    x = floorf(bx + (bw - soma) * 0.5f);
+    for (i = 0; i < n; i++) {
+      char s[96]; TxtLinha t; float f; int c1; GfxRect r;
+      if (!nlEmbaixo(l[i].id)) continue;
+      f = focoB[l[i].id]; c1 = nlui_cinza(243, NLUI_TINTA, f);
+      nlFaixaTexto(l[i].id, s, sizeof s);
+      t = txt_linha_corta(TXT_HERO_META_G, s, c1, c1, c1, 255, 400.0f);
+      r = (GfxRect){ x, y, t.w + 56.0f, h };
+      gfx_cor(r, 0.5f, 0.29f, 0.29f, 0.29f, 0.90f * ac * (1.0f - f));
+      if (f > 0.01f) gfx_cor(r, 0.5f, 1, 1, 1, ac * f);
+      txt_desenhar_alpha(t, x + 28.0f, y + (h - t.h) * 0.5f, ac);
+      if (ponteiroNoPlayer() && ac > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroBotao, ponteiroAtivarBotao, l[i].id, 0);
+      x += r.w + 16.0f;
+    }
+    { float lw = 0.0f, hf = fileiraFormato(agora, 0.0f, 0.0f, ac, 1, &lw);
+      if (hf > 0.0f && dir - lw > x + 24.0f) fileiraFormato(agora, dir - lw, y + (h - hf) * 0.5f, ac, 0, NULL); } }
+
+  // --- os icones de cima ---
+  { float x = M, y = 78.0f + sobe;
+    for (i = 0; i < n; i++) {
+      GfxRect r = { x, y, 64.0f, 64.0f };
+      float f, k, al;
+      if (l[i].id == PLR_PLAY || nlEmbaixo(l[i].id)) continue;
+      f = l[i].habilitada ? focoB[l[i].id] : 0.0f; k = 1.0f - 0.93f * f; al = l[i].habilitada ? ac : ac * 0.35f;
+      if (f > 0.01f) gfx_cor(r, 0.5f, 1, 1, 1, al * f);
+      gfx_icone((GfxRect){ x + 13.0f, y + 13.0f, 38.0f, 38.0f }, iconeBotao(l[i].id), k, k, k, al);
+      if (ponteiroNoPlayer() && ac > 0.3f)
+        ponteiro_alvo(r.x, r.y, r.w, r.h, l[i].habilitada ? ponteiroBotao : NULL,
+                      l[i].habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, l[i].id, 0);
+      if (f > 0.01f) {
+        char s[96]; TxtLinha t; float tx;
+        snprintf(s, sizeof s, "%s", i18n(rotuloBotao(l[i].id))); nlMaiusculas(s);
+        t = txt_linha(TXT_AJ_NOME, s, 255, 255, 255, 255);
+        tx = x + 32.0f - t.w * 0.5f; if (tx < M) tx = M;
+        txt_desenhar_alpha(t, tx, y + 76.0f, al * f);
+      }
+      x += 86.0f;
+    } }
+
+  // --- titulo, episodio e hora, no alto a direita. Aviso ou menu aberto no
+  // mesmo canto: o titulo desce, ou sai enquanto a lista esta aberta. ---
+  { GfxRect ri; float corpo = plrilha_corpo_alfa();
+    if (plrilha_rect(&ri)) { desl = 80.0f; tit *= 1.0f - anim_clamp(corpo * 2.0f + (ri.h > 90.0f ? 1.0f : 0.0f), 0.0f, 1.0f); }
+    if (tit > 0.01f) {
+      float y = 74.0f + sobe + desl, larg = NV_VTELA_W * 0.42f;
+      const char *nome = c ? c->titulo : "";
+      char s[256] = "";
+      if (nome[0]) { TxtLinha t = txt_linha_corta(TXT_V2_36B, nome, 255, 255, 255, 255, larg);
+                     txt_desenhar_alpha(t, dir - t.w, y, tit); y += t.h + 6.0f; }
+      if (linhaEp[0]) {
+        const char *sep = strstr(linhaEp, " \xc2\xb7 ");
+        if (sep) snprintf(s, sizeof s, "%.*s \xe2\x80\x9c%s\xe2\x80\x9d", (int)(sep - linhaEp), linhaEp, sep + 4);
+        else snprintf(s, sizeof s, "%s", linhaEp);
+      } else if (c) snprintf(s, sizeof s, "%.*s", (int)strcspn(c->meta, " "), c->meta);
+      if (s[0]) { TxtLinha t = txt_linha_corta(TXT_V3_CHIP_R, s, 235, 235, 235, 255, larg);
+                  txt_desenhar_alpha(t, dir - t.w, y, tit); y += t.h + 8.0f; }
+      if (ajustes_relogio_ligado()) {
+        char h[16], fim[RELOGIO_FIM_MAX] = "";
+        time_t ag = time(NULL);
+        double falta = vel_tempo_real((double)(duracaoSeg - posSeg), velMed.efetiva);
+        hora_tela_t(h, sizeof h, ag);
+        if (falta > 0.0) relogio_fim_ilha(fim, sizeof fim, ag, falta);
+        snprintf(s, sizeof s, "%s%s%s", h, fim[0] ? "  \xe2\x80\xa2  " : "", fim);
+        { TxtLinha t = txt_linha(TXT_G22M, s, 190, 190, 190, 255); txt_desenhar_alpha(t, dir - t.w, y, tit); }
+      }
+    } }
+  desenharAcoesEpisodio();
+}
 static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
+  if (nlPlr()) { desenharOsdNl(agora, a, ac, c); return; }
   // O bloco inteiro desliza junto: titulo, barra e botoes sao UM objeto que
   // sobe, acompanhando o OSD (`anim`) e a abertura da tela (`entrada`, numa
   // desaceleracao: a mola crua repica e num bloco alto isso le como tremida).

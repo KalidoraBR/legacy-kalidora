@@ -56,6 +56,8 @@
 #include "ctxlista.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "nlui.h"
+#include "tex_cache.h"
 
 // A FOLHA DE FONTES (dono, 02/10: "muito infantil, nao ta polida como o
 // resto"; aprovou o mockup "E" num canvas de tres rodadas). A folha encosta na
@@ -70,6 +72,9 @@
 #include "telefoneui.h"
 // KALIDORA (20/12, dono: "ainda acho dificultoso ler"): a folha cresce de
 // 820 para 1040 px; o nome das fontes parava cortado em "Realeza Majestosa...".
+// LAYOUT NOVO (KALIDORA, 22/12): arte do titulo a esquerda, lista preta a direita,
+// abas com fio vermelho e cartoes com anel branco. Dados e teclas nao mudam.
+static int nlFt(void) { return nlui_ativo() && !telefoneui_ativo(); }
 #define FOLHA_W        telefoneui_largura(1040.0f, NV_TELA_W, FOLHA_MARGEM)
 #define FOLHA_MARGEM    40.0f
 #define FOLHA_RAIO_IL   36.0f
@@ -107,7 +112,7 @@ static void medirCabecalho(void);
 #define FOLHA_ARQ_H     34.0f  // nome do arquivo, so na linha em foco
 #define FOLHA_FIT_H     32.0f  // StreamFit: evidencia da conexao, so na linha em foco
 #define FOLHA_FAIXA_H   28.0f  // idiomas declarados pelo addon, antes de reproduzir
-#define FOLHA_LINHA_GAP  4.0f
+#define FOLHA_LINHA_GAP  (nlFt() ? 10.0f : 4.0f)
 #define FOLHA_SEC_H     64.0f  // cabecalho "4K  ULTRA HD ... 3 fontes"
 #define FOLHA_SEC_GAP   26.0f
 #define FOLHA_RAIO      22.0f
@@ -5423,7 +5428,14 @@ static void chipFolha(GfxRect r, const char *rot, float rotW, const char *icone,
   float ar, ag, ab;
   int c = 225, cr, cg, cb;
   ajustes_acento(&ar, &ag, &ab);
-  if (foco) {
+  if (nlFt()) {   // texto solto; ligado = fio vermelho; foco = branco
+    if (foco) nlui_foco(r, a);
+    else if (rot && !rot[0]) nlui_escolhido(r, a);
+    else if (ligado) nlui_sublinha(r.x + 14.0f, r.y + r.h - 8.0f, r.w - 28.0f, a);
+    c = foco ? NLUI_TINTA : ligado ? 255 : 200;
+    ligado = 0;
+  }
+  else if (foco) {
     if (ajustes_vidro()) gfx_vidro_pilula_cheia(r, .5f, 1.0f, a);
     else { botao_luz(r, .55f, a); gfx_cor(r, .5f, ar, ag, ab, a); }
     c = ajustes_tinta_foco();
@@ -5764,6 +5776,53 @@ static void corpoIlhaFolha(GfxRect c, float a, void *u) {
   if (folhaRelogio && aberta && a > .5f && ponteiro_ativo()) ponteiro_camada();
   corpoFolha(c.x, c.w, a, folhaAgora, 1);
 }
+// O fundo do layout novo: a arte some no preto da lista; nome no pe.
+static void nlFundoFontes(float x, float a) {
+  const CatItem *ci = itemFolha >= 0 ? cat_item(itemFolha) : NULL;
+  const char *arte = ci ? ci->backdrop[0] ? ci->backdrop : ci->poster : NULL;
+  GLuint t = arte && arte[0] ? tex_obter_hero(arte) : 0;
+  GfxRect e = { 0, 0, x + 40.0f, NV_TELA_H };
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, (t ? 1.0f : .80f) * a);
+  if (t) {
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_card_forcar_cover_atual = 1.0f;
+    gfx_rect(e, t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, a);
+    gfx_card_forcar_cover_atual = 0.0f;
+    gfx_tex_aspect_atual = 0.0f;
+  }
+  gfx_veu_css((GfxRect){ e.w - 460.0f, 0, 460.0f, NV_TELA_H }, 3, 1.0f, 1.0f, a);
+  gfx_cor((GfxRect){ e.w, 0, NV_TELA_W - e.w, NV_TELA_H }, 0, 0, 0, 0, a);
+  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 520.0f, e.w, 520.0f }, 0, 1.0f, .92f, a);
+  if (!ci) return;
+  { const char *lg = logotitulo_url(ci, 480.0f);
+    GLuint lt = lg ? tex_obter_larg_qualquer(lg, 480.0f) : 0;
+    float la = lt ? tex_aspecto(lg) : 0.0f, w = x - 80.0f - 60.0f, y = NV_TELA_H - 96.0f;
+    char l2[180];
+    snprintf(l2, sizeof l2, "%s", contexto[0] && strcmp(contexto, ci->titulo) ? contexto : ci->genero);
+    if (l2[0]) { TxtLinha l = txt_linha_corta(TXT_G22M, l2, 190, 190, 190, 255, w);
+      y -= (float)l.h; txt_desenhar_alpha(l, 80.0f, y, a); y -= 14.0f; }
+    if (lt && la > .01f) {
+      float lh = 130.0f, lw = lh * la;
+      if (lw > 480.0f) { lw = 480.0f; lh = lw / la; }
+      gfx_rect((GfxRect){ 80.0f, y - lh, lw, lh }, lt, tex_marca_escura(lg) ? GFX_MARCA : GFX_TEXTO,
+               0, 0, 0, 0.0f, 1, 1, 1, a);
+    } else { TxtLinha l = txt_linha_corta(TXT_V2_TIT, ci->titulo, 255, 255, 255, 255, w);
+      txt_desenhar_alpha(l, 80.0f, y - (float)l.h, a); } }
+}
+// Selo cheio vermelho ("Melhor para esta TV"). Devolve a largura.
+static float nlSeloVermelho(const char *rot, float x, float y, float a) {
+  TxtLinha t = txt_linha(TXT_V2_KBD18, rot, 255, 255, 255, 255);
+  GfxRect r = { x, y, (float)t.w + 18.0f, 26.0f };
+  gfx_cor(r, 4.0f / r.h, NLUI_BARRA_R, NLUI_BARRA_G, NLUI_BARRA_B, a);
+  txt_desenhar_alpha(t, x + 9.0f, y + (r.h - (float)t.h) * .5f, a);
+  return r.w;
+}
+// O cartao de uma fonte: cinza escuro; em foco, um degrau acima e anel branco.
+static void nlCartaoFonte(GfxRect r, int sel, float a) {
+  float raio = NLUI_RAIO / r.h, c = sel ? .165f : .098f;
+  gfx_cor(r, raio, c, c, c, a);
+  if (sel) gfx_anel_fora(r, raio, 0.0f, 4.0f, 1, 1, 1, a);
+}
 static void stream_folha_desenharCorpo_(Uint32 agora) {
   if(anim<.005f) return;
   folhaGeometria();
@@ -5796,8 +5855,10 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
   { Uint64 t0 = SDL_GetPerformanceCounter(), t1, t2; double f = 1000.0 / (double)SDL_GetPerformanceFrequency();
   { const int vid = ajustes_vidro();
     GfxRect corpo={x,FOLHA_MARGEM,FOLHA_W,NV_TELA_H-2*FOLHA_MARGEM};
-    gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,0,0,(vid?.30f:.42f)*anim);
-    if (vid) gfx_vidro_folha(corpo,FOLHA_RAIO_IL/corpo.h,anim);
+    if (nlFt()) nlFundoFontes(NV_TELA_W-FOLHA_W-FOLHA_MARGEM, anim);
+    else gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,0,0,(vid?.30f:.42f)*anim);
+    if (nlFt()) { }
+    else if (vid) gfx_vidro_folha(corpo,FOLHA_RAIO_IL/corpo.h,anim);
     else plrui_material_s(corpo,FOLHA_RAIO_IL,0,anim,1); }
   t1 = SDL_GetPerformanceCounter();
   corpoFolha(x, FOLHA_W, anim, agora, 0);
@@ -5914,7 +5975,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     memcpy(cnt, folhaContagens, sizeof cnt);
     for(int i=-1;i<nProvedores;i++){
       int qidx=i+1;
-      int sel=i==filtro, foc=sel&&grupo==0, c=foc?ajustes_tinta_foco():sel?250:150;
+      int sel=i==filtro, foc=sel&&grupo==0, c=foc?(nlFt()?NLUI_TINTA:ajustes_tinta_foco()):sel?250:150;
       char q[16];
       const char *cont = contagemProvedorAba(i);
       if (cont) snprintf(q, sizeof q, "%s", cont);
@@ -5940,7 +6001,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     }
 #endif
     sx=lx-2.0f;
-    if (ajustes_vidro()) gfx_vidro_folha((GfxRect){sx,segY,soma-6.0f,FOLHA_ABAS_H},.5f,anim);
+    if (nlFt()) { }
+    else if (ajustes_vidro()) gfx_vidro_folha((GfxRect){sx,segY,soma-6.0f,FOLHA_ABAS_H},.5f,anim);
     else gfx_cor((GfxRect){sx,segY,soma-6.0f,FOLHA_ABAS_H},.5f,.113f,.118f,.137f,anim);
     sx+=pin;
 #ifdef NV_TOUCH_UI
@@ -5956,7 +6018,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       { float e=trocaEase(agora);
         pillX=pillDeX+(tx0-pillDeX)*e; pillW=pillDeW+(tw-pillDeW)*e; }
       { GfxRect r={lx+pillX,segY+pin,pillW,FOLHA_ABA_H};
-        if(grupo==0) focoFonte(r,.5f,anim);
+        if (nlFt()) { if (grupo==0) nlui_foco(r,anim); else nlui_sublinha(r.x+22.0f,r.y+r.h-3.0f,r.w-44.0f,anim); }
+        else if(grupo==0) focoFonte(r,.5f,anim);
         else if (ajustes_vidro()) gfx_cor(r,.5f,1,1,1,.12f*anim); else gfx_cor(r,.5f,.204f,.212f,.243f,anim); } }
     for(int i=ini;i<fim;i++){
       int qidx=i+1;
@@ -5981,7 +6044,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       GfxRect r = {lx-2.0f, FOLHA_ABAS_Y+oy+FOLHA_ABAS_H+6.0f, fminf(tw+48.0f, rw+4.0f), folhaDica-6.0f};
       if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFolhaDica, NULL, 0, 0);
       chipFolha(r, "", r.w-48.0f, NULL, grupo==2, 1, anim);
-      int c = ajustes_tinta_foco();
+      int c = nlFt() ? NLUI_TINTA : ajustes_tinta_foco();
       txt_bloco(TXT_HERO_META, dica, grupo==2?c:ai, grupo==2?c:(int)(ag*255),
                 grupo==2?c:(int)(ab*255), r.x+24.0f, r.y+6.0f, r.w-48.0f, 28.0f, anim, 0);
     } }
@@ -6034,7 +6097,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     if (i <= -2) {
       OndeVer o;
       if (ptr) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroFolhaLinha,NULL,row,0);
-      if (sel) {
+      if (nlFt()) nlCartaoFonte(r, sel, anim);
+      else if (sel) {
         if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
           if (ajustes_vidro()) gfx_cor(r,FOLHA_RAIO/h,1,1,1,.12f*anim);
           else gfx_cor(r,FOLHA_RAIO/h,.17f,.176f,.204f,anim);
@@ -6050,7 +6114,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       float b = y + r.h > NV_TELA_H ? NV_TELA_H : y + r.h;
       if (b > t) ponteiro_alvo(r.x, t, r.w, b - t, ponteiroFolhaLinha, NULL, row, 0);
     }
-    if(sel){
+    if (nlFt()) nlCartaoFonte(r, sel, anim);
+    else if(sel){
       // Foco so pela superficie clara: o contorno saiu a pedido do dono (02/10).
       // No solido a superficie e um cinza opaco um degrau acima do miolo.
       if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
@@ -6109,12 +6174,13 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       // pilula cheia de acento era a forma mais pesada da lista.
       if(i==melhor && nOrdem>1){
         (void)tf;
-        gfx_cor((GfxRect){mx,cy+5,7,7},.5f,ar,ag,ab,anim);
+        if (nlFt()) mx += nlSeloVermelho(fitPesada(i) ? "Escolha automática" : "Melhor para esta TV", mx, cy - 5.0f, anim) + 18;
+        else { gfx_cor((GfxRect){mx,cy+5,7,7},.5f,ar,ag,ab,anim);
         // StreamFit (F03): the automatic pick is NOT changed by the measurement.
         // When its host was measured too slow for it, the mark keeps naming the
         // real choice but stops calling it the best for this TV.
         mx+=16+caixaAlta(fitPesada(i) ? "Escolha automática" : "Melhor para esta TV",
-                         ai,(int)(ag*255),(int)(ab*255),mx+16,cy,anim)+18;
+                         ai,(int)(ag*255),(int)(ab*255),mx+16,cy,anim)+18; }
         // #284: no modo "do addon" a fileira de selos nao existe e a linha
         // nao dizia a resolucao; ela vai junto da marca ("4K · HDR10").
         if(ajustes_fonte_texto_addon()){

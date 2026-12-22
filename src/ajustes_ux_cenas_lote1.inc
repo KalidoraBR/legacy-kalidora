@@ -500,7 +500,7 @@ static int ajcNovaLote1(int sec, int op) {
     case AJ_NV_ADD_RESTAURAR: l1NvRestaurar(); return 1;
     case AJ_NV_SEGUIR: l1NvSeguir(); return 1;
     case AJ_PERFIL_INFANTIL: l1Infantil(op); return 1;
-    case AJ_MINUTAGEM_URL: l1Minutagem(); return 1;
+    case AJ_MINUTAGEM_URL: case AJ_MINUTAGEM_BUSCAR: l1Minutagem(); return 1;
     case AJ_BOTOES_PLAYER: l1Botoes(); return 1;
     case AJ_PULAR_ABERTURA: l1Pular(op, 0.22f, 0.40f, "aj_music"); return 1;
     case AJ_PULAR_RESUMO: l1Pular(op, 0.10f, 0.28f, "aj_rotate-ccw-clock"); return 1;

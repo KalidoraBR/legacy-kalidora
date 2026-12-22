@@ -63,6 +63,7 @@
 //      ao topo empurra o cabecalho para fora da tela na primeira descida.
 #include "menu.h"
 #include "biblioteca.h"
+#include "nlui.h"
 #include "home.h"
 #include "posterprov.h"
 #include "posterloc.h"
@@ -433,7 +434,7 @@ static int gradeIni(void) { return estado() == EST_ITENS ? 1 : BIB_FIL_GRADE; }
 // esquerda, e quem nao cabe e COLUNA, nao pixel.
 static float bibX(void) {
   float x;
-  ajustes_area_conteudo(NV_BIB_X, NV_TELA_W - NV_BIB_DIR, &x, NULL);
+  ajustes_area_conteudo(nlui_ativo() ? NV_CONTENT_PAD : NV_BIB_X, NV_TELA_W - NV_BIB_DIR, &x, NULL);
   return x;
 }
 // Right edge in text-layer units. NV_TELA_W changes with the active layer (the
@@ -449,7 +450,7 @@ static float bibDireita(void) {
 }
 static float bibW(void) {
   float x;
-  ajustes_area_conteudo(NV_BIB_X, 0.0f, &x, NULL);
+  ajustes_area_conteudo(nlui_ativo() ? NV_CONTENT_PAD : NV_BIB_X, 0.0f, &x, NULL);
   return bibDireita() - x;
 }
 // O TOPO (modos, chips, botoes, titulo, resumo e selo) NASCE A 120% E ACOMPANHA
@@ -1576,7 +1577,32 @@ static void ponteiroCelula(int i, int b) {
   foco.fileira = gradeIni() + i / nc; foco.coluna = i % nc;
 }
 
+// LAYOUT NOVO: as abas sao so texto; a escolhida com o fio vermelho, a em foco
+// branca cheia com texto escuro. Mesmas medidas, mesmos alvos.
+static void nlModos(void) {
+  float x = hdrX() + BIB_SEG_PAD;
+  for (int a = 0; a < BIB_N_MODOS; a++) {
+    float w = larguraModo(a), v = anim_clamp(animModo[a], 0.0f, 1.0f);
+    GfxRect r = { x, BIB_FAIXA_Y + BIB_SEG_PAD, w, BIB_SEG_H - BIB_SEG_PAD * 2.0f };
+    int sel = a == modo, t = v > 0.5f ? 18 : sel ? 255 : 143, tn = v > 0.5f ? 84 : 143;
+    char num[16];
+    TxtLinha l;
+    ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroModo, NULL, a, 0);
+    nlui_foco(r, v);
+    if (sel) nlui_sublinha(r.x + BIB_SEG_ITEM_PADX, r.y + r.h + 4.0f, r.w - BIB_SEG_ITEM_PADX * 2.0f, 1.0f);
+    textoModo(a, num, sizeof num);
+    l = txt_linha(TXT_ROW_TITULO, ROT_MODO[a], t, t, t, 255);
+    txtEsc(l, r.x + BIB_SEG_ITEM_PADX, r.y + (r.h - (float)l.h * BIB_ESC_MODO) * 0.5f, BIB_ESC_MODO, 1.0f);
+    if (num[0]) {
+      TxtLinha n = txt_linha(TXT_CAPTION2, num, tn, tn, tn, 255);
+      txtEsc(n, r.x + BIB_SEG_ITEM_PADX + (float)l.w * BIB_ESC_MODO + 9.0f,
+             r.y + (r.h + (float)l.h * BIB_ESC_MODO) * 0.5f - (float)n.h * BIB_ESC_N - 1.0f, BIB_ESC_N, 1.0f);
+    }
+    x += w + BIB_SEG_ITEM_GAP;
+  }
+}
 static void desenhaModos(void) {
+  if (nlui_ativo() && !bibRetrato()) { nlModos(); return; }
   GfxRect c = { hdrX(), BIB_FAIXA_Y, larguraSeletor(), BIB_SEG_H };
   float x = c.x + BIB_SEG_PAD, ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);

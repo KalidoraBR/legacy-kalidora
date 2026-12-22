@@ -23,7 +23,9 @@
 #include "gfx.h"
 
 // Ordem FIXA das linhas (a do uso: o trailer e o que mais se procura).
-enum { DMAIS_TRAILER = 0, DMAIS_EXPLORAR, DMAIS_ARTE, DMAIS_RECOMENDAR, DMAIS_SINOPSE, DMAIS_N };
+enum { DMAIS_TRAILER = 0, DMAIS_EXPLORAR, DMAIS_ARTE, DMAIS_RECOMENDAR, DMAIS_SINOPSE,
+       // So no layout novo (KALIDORA, 22/12): la a lista guarda poucos botoes.
+       DMAIS_FONTES, DMAIS_ASSISTIDO, DMAIS_ALEATORIO, DMAIS_LEMBRAR, DMAIS_AMIGOS, DMAIS_N };
 
 // Abre com as acoes que existem neste titulo (`disp[i]` != 0), foco na
 // primeira. Sem nenhuma disponivel, nao abre.

@@ -778,6 +778,9 @@ typedef enum {
   // R7 (lista 6, 19/12): "Botoes do player" — esconder, mudar a ordem e
   // restaurar. ACAO: abre o editor (plrbotoes.h); mora em botoes-player.txt.
   AJ_BOTOES_PLAYER,
+  // KALIDORA (22/12, dono): le a planilha de novo na hora, em vez de esperar o
+  // app reabrir. ACAO, sem valor guardado.
+  AJ_MINUTAGEM_BUSCAR,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -985,7 +988,7 @@ static const char *V_POSTER_PROV[] = { "Desligado", "SpatialPosters", "RPDB", "M
 // A terceira e so "Dinâmica" (dono, 13/10: "pode tirar o apple tv"). A chave
 // era a do antigo tema de cor, que desde 03/10 se chama "Da arte"; a traducao
 // dela agora e a do layout. O valor gravado continua HOME_LAYOUT_DINAMICA.
-static const char *V_HOME_LAYOUT[] = { "Moderna", "Padrão", "Dinâmica" };
+static const char *V_HOME_LAYOUT[] = { "Moderna", "Padrão", "Dinâmica", "Netflix (teste)" };
 // "Fonte automatica" (issue #130). O INDICE e o gravado (fonteAutoLocal) e o
 // FONTEAUTO_* de fonteauto.h: 0 = a regra de pontuacao, 1 = a primeira da
 // lista do addon, e so ela — o "Auto-play first source" do Nuvio.
@@ -1631,7 +1634,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Chave do RPDB"),
   ACAO("Modelo de URL dos pôsteres"),
   ACAO("Testar pôsteres"),
-  ESC("Layout da home",             V_HOME_LAYOUT, 3), // local: ver V_HOME_LAYOUT
+  ESC("Layout da home",             V_HOME_LAYOUT, HOME_LAYOUT_OPCOES), // local: ver V_HOME_LAYOUT
   ACAO("Chave do AllDebrid"),
   ACAO("Testar chave do AllDebrid"),
   ACAO("Chave do Real-Debrid"),
@@ -1952,6 +1955,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Recarregar a fonte após pausa longa", V_LIGA, 2), // local: recarregaPausaLocal
   ACAO("Link do banco de minutagem"),   // KALIDORA (19/12): minutagem.txt
   ACAO("Botões do player"),             // R7 (lista 6): botoes-player.txt
+  ACAO("Buscar novidades da planilha"), // KALIDORA (22/12): minutagem_fixas_atualizar
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2305,6 +2309,7 @@ static const char *CHAVE[] = {
   "-minutagemUrl",
   // R7: a escolha mora em botoes-player.txt (dados), por aparelho.
   "-botoesPlayer",
+  "-minutagemBuscar",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3021,7 +3026,9 @@ int ajustes_fonte_prioridade(void) { int v = valor[AJ_FONTE_PRIORIDADE]; return 
 int ajustes_enquetes(void)         { return lig(AJ_ENQUETES); }
 int ajustes_busca_cinemeta(void)   { return lig(AJ_BUSCA_CINEMETA); }
 int ajustes_esmaecer(void)         { int v = valor[AJ_ESMAECER]; return v < 0 || v > 5 ? 3 : v; }
-int ajustes_descanso_estilo(void)  { int v = valor[AJ_DESCANSO_ESTILO]; return v < 0 || v > 2 ? 0 : v; }
+// KALIDORA (22/12): no layout novo a vitrine ja traz a hora no canto; o relogio
+// sozinho vira vitrine. "So escurecer" continua valendo.
+int ajustes_descanso_estilo(void)  { int v = valor[AJ_DESCANSO_ESTILO]; return v < 0 || v > 2 || (v == 1 && ajustes_layout_novo()) ? 0 : v; }
 int ajustes_descanso_fonte(void)   { int v = valor[AJ_DESCANSO_FONTE]; return v < 0 || v > 1 ? 0 : v; }
 // #202: -1 = ultimo modo usado; 0..7 = PlrAspecto a aplicar ao abrir o video.
 int ajustes_proporcao_padrao(void) { int v = valor[AJ_PROPORCAO_PADRAO]; return v < 1 || v > 8 ? -1 : v - 1; }
@@ -3130,7 +3137,7 @@ int ajustes_idioma_ingles(void)       { return ajustes_idioma() == IDIOMA_EN; }
 static int temaEhDinamico(int v) {
   return v >= 0 && v < AJ_N_TEMAS_OPC && v >= AJ_N_TEMAS && !TEMA_ACENTO[v].fam;
 }
-static int temaDinamico(void) { return temaEhDinamico(valor[AJ_TEMA]); }
+static int temaDinamico(void) { return !ajustes_layout_novo() && temaEhDinamico(valor[AJ_TEMA]); }
 // LOCAL = nao existe no app web: os dinamicos e os seis fixos de 03/10. Nao
 // sobe para a conta e a conta nao o desfaz (ajustes_aplicar_blob,
 // ajustes_mesclar_blob).
@@ -3159,7 +3166,7 @@ int ajustes_fundo(void) {
 #ifdef NV_TIZEN3_LITE
   return 0;  // No frost background in the experimental 2017 build.
 #else
-  int v = valor[AJ_FUNDO]; return v >= 0 && v < 4 ? v : 0;
+  int v = ajustes_layout_novo() ? 3 : valor[AJ_FUNDO]; return v >= 0 && v < 4 ? v : 0;
 #endif
 }
 int ajustes_vidro_contorno(void) {
@@ -3167,7 +3174,7 @@ int ajustes_vidro_contorno(void) {
 }
 int ajustes_addons_do_principal(void) { return lig(AJ_ADDONS_PRINCIPAL); }
 #endif
-int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
+int ajustes_foco_acento(void) { return !ajustes_layout_novo() && lig(AJ_FOCO_ACENTO); }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
   int v = valor[AJ_VIDRO_OPAC];
@@ -3548,6 +3555,7 @@ void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valo
 void ajustes_acento(float *r, float *g, float *b) {
   int i = valor[AJ_TEMA];
   if (SEGURO && temaDinamico()) i = 0;    // sem cor viva, o realce fixo padrao
+  else if (ajustes_layout_novo()) i = 0;
   else if (temaDinamico()) { corviva_acento(r, g, b); return; }
   if (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) i = 0;   // arquivo de outra versao: branco
   corDeHex(TEMA_ACENTO[i].fill, r, g, b);
@@ -3564,13 +3572,14 @@ static const CorvivaTokens *tokensVivos(void) {
   return &t;
 }
 static int temaFixoAtual(void) {
+  if (ajustes_layout_novo()) return 0;   // o foco do layout novo e sempre branco
   int i = valor[AJ_TEMA];
   if (SEGURO && temaDinamico()) return 0;
   if (temaDinamico()) return -1;
   return (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) ? 0 : i;
 }
 static int texturaAtiva(void) {
-  return !SEGURO && (valor[AJ_TEMA] == AJ_TEMA_TEXTURA || valor[AJ_TEMA] == AJ_TEMA_TEXTURA_SUTIL) &&
+  return !SEGURO && !ajustes_layout_novo() && (valor[AJ_TEMA] == AJ_TEMA_TEXTURA || valor[AJ_TEMA] == AJ_TEMA_TEXTURA_SUTIL) &&
          nv_textura_viva.ok;
 }
 
@@ -3749,6 +3758,7 @@ int ajustes_home_layout(void) {
   int v = valor[AJ_HOME_LAYOUT];
   return v >= 0 && v < HOME_LAYOUT_N ? v : HOME_LAYOUT_MODERNA;
 }
+int ajustes_layout_novo(void) { return valor[AJ_HOME_LAYOUT] == HOME_LAYOUT_NOVO; }
 int ajustes_hero_arte_diferente(void) { return lig(AJ_HERO_ARTE_DIF); }
 int ajustes_hero_fonte(void) {
   int v = valor[AJ_HERO_FUNDO];
@@ -4005,7 +4015,7 @@ int   ajustes_raio_poster_dp(void)    { return valor[AJ_RAIO_DP]; }
 // e artehero (qual url pedir para a arte de tela cheia).
 int   ajustes_qualidade_imagem(void)  { return SEGURO && valor[AJ_QUALIDADE_IMG] == 2 ? 1 : valor[AJ_QUALIDADE_IMG]; }
 // dpToPx = 2 em buildModernHomeSizingStyle. 12dp -> 24px, que e o raio medido.
-float ajustes_raio_poster_px(void)    { return (float)valor[AJ_RAIO_DP] * 2.0f; }
+float ajustes_raio_poster_px(void)    { return ajustes_layout_novo() ? 4.0f : (float)valor[AJ_RAIO_DP] * 2.0f; }
 
 // A regra do web, e nao dois layouts: o conteudo tem sempre 104 de recuo e a
 // rail acrescenta os 144 dela quando esta fixa.
@@ -4022,6 +4032,7 @@ float ajustes_rail_largura_fixa(void) {
   // Layout Dinamica: a barra e a pilula da Apple TV (menu.c), sem rail fixa.
   if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA) return 0.0f;
   if (ajustes_rail_recolhida() || ajustes_menu_topo()) return 0.0f;
+  if (ajustes_layout_novo()) return 8.0f;   // icones soltos em 38..72, conteudo em 112
   borda = ajustes_home_layout() == HOME_LAYOUT_PADRAO ? NV_MENU_RAIL_BORDA_PADRAO
                                                       : NV_MENU_RAIL_BORDA_MODERNA;
   // The menu grows with the text scale (menuEscala, menu.c): real-space callers
@@ -7478,6 +7489,17 @@ static const char *textoLeitura(int op) {
   if (op == AJ_P2P_URL) return p2pEndereco[0] ? p2pEndereco : i18n("Não configurado");
   if (op == AJ_CURADORIA_URL) return curadoria_url()[0] ? curadoria_url() : i18n("Não configurado");
   if (op == AJ_MINUTAGEM_URL) return minutagem_url()[0] ? i18n("Configurado") : i18n("Não configurado");
+  if (op == AJ_MINUTAGEM_BUSCAR) {
+    static char b[64];
+    int n = 0, e = minutagem_fixas_estado(&n), fila = minutagem_na_fila();
+    if (!minutagem_url()[0]) return i18n("Falta o link");
+    if (e == 1) return i18n("Buscando…");
+    if (e == 3) return i18n("Não respondeu, tente de novo");
+    if (fila > 0) { snprintf(b, sizeof b, i18n(fila == 1 ? "%d envio na fila" : "%d envios na fila"), fila); return b; }
+    if (e != 2) return i18n("Buscar agora");
+    snprintf(b, sizeof b, i18n(n == 1 ? "%d série com fixa" : "%d séries com fixa"), n);
+    return b;
+  }
   if (op == AJ_BOTOES_PLAYER) return plrbotoes_resumo();
   if (op == AJ_P2P_TESTAR) return p2pTesteTexto();
   if (op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) return pstTexto(op);
@@ -8284,6 +8306,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_P2P_LIMITE: return "Quanto do armazenamento da TV o P2P pode usar enquanto toca; Automático usa até metade do espaço livre. Se o vídeo for maior, ele continua tocando e a TV guarda só o trecho perto de onde você está (em pendrive FAT ou exFAT, ele para no limite).";
     case AJ_P2P_DESTINO: return "Onde o motor P2P guarda o cache temporário enquanto toca. Interno usa o armazenamento da TV; Pendrive USB tenta um pendrive conectado e, se não houver ou falhar, volta para o interno. Não é download offline.";
     case AJ_P2P_TESTAR: return "Pergunta ao servidor se ele responde e qual a versão. Funciona mesmo com o P2P desligado, para conferir o endereço antes de ligar.";
+    case AJ_MINUTAGEM_BUSCAR: return "Lê a planilha agora e traz as minutagens fixas das séries que você cadastrou ou mudou no celular, sem fechar o app. Também tenta mandar de novo os envios que ficaram na fila.";
     case AJ_BOTOES_PLAYER: return "Escolha quais botões aparecem na barra do player e em que ordem. Os que você esconder continuam a um clique, no botão Mais opções (⋯) no fim da barra. Dá para restaurar o padrão a qualquer hora.";
     case AJ_MINUTAGEM_URL: return "O link do App da Web da sua planilha do Banco de Minutagens (o mesmo que o app do celular usa em Ajustes › Google Sheets). Com ele, o botão do cronômetro no player, com o episódio pausado, manda abertura, recap e encerramento para o banco, que pergunta no celular se está certo. Vazio desliga.";
     case AJ_CURADORIA_URL: return "A fileira Herói mostra um único cartão do tamanho da fileira. Com este endereço, o título vem da curadoria do Nuvio Legacy (um JSON com imdb e texto); sem resposta, o primeiro título da fileira. Vazio desliga.";
@@ -8296,7 +8319,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_POSTER_TESTAR: return "Baixa o cartaz de um filme conhecido com a configuração atual e mostra se deu certo. O primeiro cartaz de cada título é montado no servidor e pode levar alguns segundos.";
     case AJ_COLECAO_EXIBICAO: return "Vale para coleções sem escolha própria neste perfil. Automático mantém a exibição original. Em Exibição, escolha Padrão para seguir este ajuste novamente.";
     case AJ_MURAL_TITULOS: return "Ligado (padrão): cada ladrilho do Mural mostra o nome do título. Desligado: o nome fica só no painel da direita. Vale só nesta TV.";
-    case AJ_HOME_LAYOUT: return "Moderna: destaque atrás das fileiras. Padrão: destaque num banner no topo. Dinâmica: estilo Apple TV, com destaques grandes e Top 10.";
+    case AJ_HOME_LAYOUT: return "Moderna: destaque atrás das fileiras. Padrão: destaque num banner no topo. Dinâmica: estilo Apple TV, com destaques grandes e Top 10. Netflix (teste): o visual novo, que por enquanto muda só a página do título; o resto fica como na Moderna.";
     case AJ_VIDRO: return "Painéis, botões e menus viram ilhas translúcidas que deixam a arte aparecer. Desligado, as mesmas ilhas ficam opacas. Só muda o visual; nada muda de lugar.";
     case AJ_PROVEDORES_ESCOPO: return "Compartilhada usa as mesmas contas de provedores neste aparelho. Separada guarda uma cópia para este perfil. Trocar de opção mantém as duas configurações.";
     case AJ_ADDONS_PRINCIPAL: return "Os outros perfis desta conta usam os addons do perfil principal. Desligado, cada perfil usa os seus — a não ser que a conta já diga para usar os do principal.";
@@ -8589,7 +8612,10 @@ static const char *beneficioProprio(int op) {
     case AJ_SAIDA_PLAYER: return "O filme pode ficar na ilha do relógio para você voltar depois.";
     case AJ_LEG_FORCADA: return "Placas e falas em outra língua aparecem; o resto, não.";
     case AJ_BUSCA_CINEMETA: return "A busca também consulta o Cinemeta se o catálogo do Nuvio falhar.";
-    case AJ_HOME_LAYOUT: return "Como a Home se organiza: Moderna, Padrão ou Dinâmica.";
+    case AJ_HOME_LAYOUT:
+      if (valor[AJ_HOME_LAYOUT] == HOME_LAYOUT_NOVO)
+        return "Visual novo, em teste: muda a página do título e a lista de episódios.";
+      return "Como a Home se organiza: Moderna, Padrão ou Dinâmica.";
     case AJ_MENU_TOPO: return "Onde fica o menu: na esquerda ou no alto da tela.";
     case AJ_ABAS_ESTILO: return "Como as abas de uma coleção de streaming aparecem: chips, menu suspenso, barra central ou páginas.";
     case AJ_HERO_FUNDO: return "De onde vem a arte grande do destaque e da página do título.";
@@ -10296,6 +10322,7 @@ static void eventoTela(const SDL_Event *e) {
                         64, ST_ALFA_PORTAL, p2pEndereco[0] ? p2pEndereco : NULL);
       return;
     }
+    if (focoOp == AJ_MINUTAGEM_BUSCAR) { minutagem_fila_agora(); minutagem_fixas_atualizar(); return; }   // KALIDORA (22/12)
     if (focoOp == AJ_BOTOES_PLAYER) { plrbotoes_editor_abrir(); return; }   // R7 (lista 6)
     if (focoOp == AJ_MINUTAGEM_URL) {   // KALIDORA (19/12)
       stCampo = focoOp;

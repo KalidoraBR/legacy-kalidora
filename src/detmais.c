@@ -4,6 +4,7 @@
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
+#include "nlui.h"
 #include "plrui.h"
 #include "ponteiro.h"
 #include "text.h"
@@ -51,6 +52,11 @@ const char *detmais_rotulo(int acao) {
     case DMAIS_ARTE:       return "Trocar arte";
     case DMAIS_RECOMENDAR: return "Recomendar a um amigo";
     case DMAIS_SINOPSE:    return "Ler sinopse";
+    case DMAIS_FONTES:     return "Escolher a fonte";
+    case DMAIS_ASSISTIDO:  return "Marcar como assistido";
+    case DMAIS_ALEATORIO:  return "Episódio aleatório";
+    case DMAIS_LEMBRAR:    return "Ligar ou desligar o aviso";
+    case DMAIS_AMIGOS:     return "O que os amigos acharam";
   }
   return "";
 }
@@ -63,6 +69,11 @@ const char *detmais_icone(int acao) {
     case DMAIS_ARTE:       return "arte";
     case DMAIS_RECOMENDAR: return "recomendar";
     case DMAIS_SINOPSE:    return "aj_file-text";
+    case DMAIS_FONTES:     return "aj_layers";
+    case DMAIS_ASSISTIDO:  return "aj_eye";
+    case DMAIS_ALEATORIO:  return "aj_shuffle";
+    case DMAIS_LEMBRAR:    return "aj_bell";
+    case DMAIS_AMIGOS:     return "aj_user-plus";
   }
   return "";
 }
@@ -139,7 +150,8 @@ void detmais_desenhar(GfxRect anc, float a) {
   raio = anc.h * 0.5f + (DM_RAIO - anc.h * 0.5f) * p;
   ponteiro_camada();
   if (aberto) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFora, 0, 0);
-  plrui_cartao(r, raio, a * anim_clamp(p * 2.0f, 0.0f, 1.0f));
+  if (nlui_ativo()) nlui_caixa(r, a * anim_clamp(p * 2.0f, 0.0f, 1.0f));
+  else plrui_cartao(r, raio, a * anim_clamp(p * 2.0f, 0.0f, 1.0f));
   pc = anim_clamp((p - 0.45f) / 0.55f, 0.0f, 1.0f) * a;
   if (pc <= 0.002f) return;
   gfx_recorte(r.x, r.y, r.w, r.h);
@@ -152,6 +164,11 @@ void detmais_desenhar(GfxRect anc, float a) {
                   fim.w - DM_PAD * 2.0f, DM_LINHA };
     float f = focoAnim[i], lum = .72f + .28f * f;
     TxtLinha t;
+    if (nlui_ativo()) {
+      nlui_linha(l, i18n(detmais_rotulo(linhas[i])), detmais_icone(linhas[i]), f, pc);
+      if (aberto && p > 0.85f) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);
+      continue;
+    }
     if (f > 0.01f) plrui_linha_foco(l, DM_LINHA * 0.5f, f * pc);
     gfx_icone((GfxRect){ l.x + 20.0f, l.y + (l.h - DM_ICONE) * 0.5f, DM_ICONE, DM_ICONE },
               detmais_icone(linhas[i]), .953f, .949f, .937f, lum * pc);

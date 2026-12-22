@@ -2237,6 +2237,7 @@ int main(int argc, char **argv) {
                    ajustes_animacoes_reduzidas());
     // R8 (lista 6): tema Preto. O fundo de todas as telas (clear, rampas do
     // destaque) vira #000 e o gfx neutraliza os cinzas azulados das superficies.
+    gfx_plano = ajustes_layout_novo();
     gfx_tema_preto = ajustes_fundo() == 3;
     if (gfx_tema_preto) nv_cor_fundo_viva[0] = nv_cor_fundo_viva[1] = nv_cor_fundo_viva[2] = 0.0f;
     ajustes_textura_quadro();   // Textura: a do titulo em cena vai ao gfx

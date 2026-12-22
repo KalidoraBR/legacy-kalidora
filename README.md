@@ -163,6 +163,7 @@ Todo o crédito do app vai para quem o criou:
 
 - **[Nuvio](https://github.com/NuvioMedia)**, o app original, da NuvioMedia.
 - **[Nuvio Native Legacy](https://github.com/VRF-Tech/nuvio-native-legacy)**, o cliente nativo em C para TVs, base deste fork.
+- O layout "Netflix (teste)" foi inspirado no *Netflix Design System 2024 (Website ver.)*, de Ivanna Heraskina, Figma Community, sob a licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), com adaptações. O app não tem ligação com a Netflix.
 
 O Legacy Kalidora não é afiliado à NuvioMedia nem aos autores do Nuvio Native
 Legacy. O código segue a licença **GPL v3** do projeto original (veja [LICENSE](LICENSE)).

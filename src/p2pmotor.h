@@ -1,8 +1,7 @@
 // MOTOR P2P EMBUTIDO: o proprio aparelho baixa o torrent (#171, F10).
 //
 // E o nuvio-engine (github.com/NuvioMedia/nuvio-engine, GPL-3.0, commit
-// 02938d7 = 0.1.3, mais tools/p2p-motor/janela-334.patch = API 4, janela de
-// streaming): libtorrent 2.0.12 por baixo, agendamento de pecas pela
+// 735b891 = 0.1.9, API 3, sem remendo): libtorrent 2.0.12 por baixo, agendamento de pecas pela
 // posicao que o player pede e um servidor HTTP com Range em 127.0.0.1 (porta
 // livre). O player (Media3 no Android, uMS na LG, Tizen.Multimedia no .tpk)
 // toca a URL local como qualquer link direto.
@@ -51,7 +50,7 @@
 #endif
 #ifndef P2PM_DURO_MAX_MB   // teto DURO absoluto da pasta; nunca > 1/2 do livre ao subir
 #ifdef NV_ANDROID
-#define P2PM_DURO_MAX_MB 192 // 160 MiB streaming window plus 32 MiB headroom
+#define P2PM_DURO_MAX_MB 1024 // B19: era 192; mais video guardado = menos parada
 #else
 #define P2PM_DURO_MAX_MB 1536
 #endif
@@ -62,7 +61,7 @@
 #ifndef P2PM_JANELA_MIN_MB      // #334: menor janela que toca um 4K (read-ahead + cabeca/cauda)
 #define P2PM_JANELA_MIN_MB 160
 #endif
-#define P2PM_JANELA_FOLGA_MB 32 // #334: janela = teto duro menos isto (resume, pecas de borda)
+#define P2PM_JANELA_FOLGA_MB 32 // #334: janela = teto duro menos isto, ou 1/8 dele se for mais
 #define P2PM_RAM_MB       16    // cache em memoria do motor
 #define P2PM_RAM_DURO_MB  32    // vigia: memory_cache_used acima disto: para
 #define P2PM_VIGIA_MS     2000

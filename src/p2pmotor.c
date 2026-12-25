@@ -733,6 +733,9 @@ void p2pmotor_usb_info(P2pmUsbInfo *o) {
 // so usa a janela para arquivo MAIOR que ela; menor fica inteiro, como antes.
 uint64_t p2pmotor_janela(uint64_t duro) {
   uint64_t folga = (uint64_t)P2PM_JANELA_FOLGA_MB << 20;
+  // B19: o motor passa um pouco do orcamento (13 MB medidos com pecas de 256 KB;
+  // um 4K tem pecas de ate 32 MB) e passar do teto duro PARA o video.
+  if (duro / 8 > folga) folga = duro / 8;
   return duro > folga ? duro - folga : 0;
 }
 int p2pmotor_cabe(uint64_t tam, uint64_t duro) {
@@ -1446,7 +1449,7 @@ static void soltarTorrent(Pedido *p) {
 
 static int resolverCom(Pedido *p, const char *h, int fileIdx, const char *fontes,
                        int temporada, int episodio, char *url, unsigned n) {
-  char magnet[2400], tid[65], sidVelho[65];
+  char magnet[6000], tid[65], sidVelho[65];
   P2pmEvento ev;
   uint64_t rid = 0;
   size_t qtd = 0, i;

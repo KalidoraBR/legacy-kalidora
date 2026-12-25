@@ -45,12 +45,13 @@ typedef enum {
 
 } P2pErro;
 
-// Prazos em segundos. Metadados de um torrent com peers chegam em 1 a 5 s; 30
-// cobre swarm pequeno sem deixar a TV parada. Os primeiros bytes incluem
+// Prazos em segundos. Metadados de um torrent com peers chegam em 1 a 5 s; so
+// pela rede DHT (sem tracker que responda) medimos 18 a 19 s no PC, e a TV e
+// mais lenta: 30 s cortava fonte boa (B19). 60 cobre swarm pequeno. Os primeiros bytes incluem
 // conectar em peers e baixar a primeira peca (alguns MB em torrent mal semeado).
 #define P2P_PRAZO_TESTE     6
-#define P2P_PRAZO_METADADOS 30
-#define P2P_PRAZO_BYTES     25
+#define P2P_PRAZO_METADADOS 60
+#define P2P_PRAZO_BYTES     45
 
 // Normaliza o que a pessoa digitou: "192.168.1.5", "192.168.1.5:11470",
 // "http://nas.local:11470/". Sem esquema vira http://; sem porta vira 11470;

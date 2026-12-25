@@ -619,6 +619,7 @@ extern int gfx_tema_preto;
 // LAYOUT NOVO (nlui.h): superficies chapadas, canto de 4 px, sem sombra nem
 // brilho. Um interruptor so, ligado por quadro em main.c; 0 = nada muda.
 extern int gfx_plano;
+extern int gfx_canto_livre;   // 1 = o canto pedido vale mesmo no layout novo (A42, lista 7)
 void gfx_tema_neutro(float *r, float *g, float *b);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
 // da interface do player (esmaecer.h). 1 = sem efeito; quem muda restaura.

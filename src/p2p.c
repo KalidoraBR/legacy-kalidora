@@ -194,15 +194,44 @@ int p2p_escolher_arquivo(const char *json, int fileIdx, int temporada, int episo
   return r;
 }
 
-// Trackers de reserva para o magnet quando o addon nao manda "sources": os
-// mesmos que o Torrentio poe na maioria dos streams.
+// Trackers SEMPRE somados aos do addon (B19, KALIDORA): a mesma lista do Nuvio
+// TV (DefaultTorrentTrackers). Antes eram quatro e so entravam quando o addon
+// nao mandava nenhum; um addon com um unico tracker morto ficava sem pares.
 static const char *TRACKERS_RESERVA[] = {
   "udp://tracker.opentrackr.org:1337/announce",
   "udp://open.stealth.si:80/announce",
   "udp://tracker.torrent.eu.org:451/announce",
   "udp://exodus.desync.com:6969/announce",
+  "udp://open.demonii.com:1337/announce",
+  "udp://zer0day.ch:1337/announce",
+  "udp://tracker.publictracker.xyz:6969/announce",
+  "http://tracker.renfei.net:8080/announce",
+  "udp://udp.tracker.projectk.org:23333/announce",
+  "udp://tracker.tryhackx.org:6969/announce",
+  "udp://tracker.theoks.net:6969/announce",
+  "udp://tracker.startwork.cv:1337/announce",
+  "udp://tracker.qu.ax:6969/announce",
+  "udp://tracker.plx.im:6969/announce",
+  "udp://tracker.nyaa.vc:6969/announce",
+  "udp://tracker.iperson.xyz:6969/announce",
+  "udp://tracker.gmi.gd:6969/announce",
+  "udp://tracker.fnix.net:6969/announce",
+  "udp://tracker.flatuslifir.is:6969/announce",
+  "udp://tracker.ducks.party:1984/announce",
+  "udp://tracker.bluefrog.pw:2710/announce",
   NULL
 };
+// O addon ja mandou este? `fontes` tem um por linha, "tracker:<url>".
+static int trackerJaVeio(const char *fontes, const char *t) {
+  size_t L = strlen(t);
+  for (const char *p = fontes; p && *p;) {
+    const char *nl = strchr(p, '\n');
+    if (!strncmp(p, "tracker:", 8) && !strncmp(p + 8, t, L) &&
+        (p[8 + L] == 0 || p[8 + L] == '\n')) return 1;
+    p = nl ? nl + 1 : NULL;
+  }
+  return 0;
+}
 
 static int pctCodificar(const char *s, size_t L, char *out, unsigned n) {
   static const char hx[] = "0123456789ABCDEF";
@@ -223,7 +252,7 @@ static int pctCodificar(const char *s, size_t L, char *out, unsigned n) {
 
 int p2p_magnet(const char *hash, const char *fontes, char *out, unsigned n) {
   unsigned u;
-  int i, e, k = 0;
+  int i, e;
   if (!p2p_hash_valido(hash) || !out || n < 64) return 0;
   e = snprintf(out, n, "magnet:?xt=urn:btih:");
   u = (unsigned)e;
@@ -238,13 +267,14 @@ int p2p_magnet(const char *hash, const char *fontes, char *out, unsigned n) {
     if (ok && u + 5 < n) {
       memcpy(out + u, "&tr=", 4);
       e = pctCodificar(p + 8, L - 8, out + u + 4, n - u - 4);
-      if (e > 0) { u += 4 + (unsigned)e; k++; }
+      if (e > 0) u += 4 + (unsigned)e;
       else out[u] = 0;                         // nao coube: o resto fica de fora
     }
     p = nl ? nl + 1 : p + L;
   }
-  for (i = 0; !k && TRACKERS_RESERVA[i]; i++) {
+  for (i = 0; TRACKERS_RESERVA[i]; i++) {
     if (u + 5 >= n) break;
+    if (trackerJaVeio(fontes, TRACKERS_RESERVA[i])) continue;
     memcpy(out + u, "&tr=", 4);
     e = pctCodificar(TRACKERS_RESERVA[i], strlen(TRACKERS_RESERVA[i]), out + u + 4, n - u - 4);
     if (e > 0) u += 4 + (unsigned)e; else { out[u] = 0; break; }

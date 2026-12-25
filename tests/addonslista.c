@@ -224,6 +224,7 @@ void stream_definir_lista_idade(const Stream *l, int n, Uint32 idade) {
 void stream_lista_acrescentar(const Stream *l, int n, int o) { (void)l; (void)n; (void)o; }
 void stream_invalidar(const char *p) { (void)p; }
 int stream_n(void) { return 0; }
+const char *stream_alvo_pedido(void) { return ""; }
 int stream_lista_do_alvo(const char *id) { (void)id; return 0; }
 // addons.c recarimba o id normalizado ("tt:1:1") do pedido.
 void stream_definir_alvo(const char *id) { (void)id; }

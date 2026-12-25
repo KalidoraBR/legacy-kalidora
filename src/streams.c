@@ -364,6 +364,15 @@ int stream_lista_do_alvo(const char *id) {
   if (!id || !*id || !alvoLista[0] || n < 1) return 0;
   return !strcmp(alvoLista, id);
 }
+int stream_lista_serve(const char *id) {
+  size_t k;
+  if (stream_lista_do_alvo(id)) return 1;
+  if (!id || !*id || !alvoLista[0] || n < 1) return 0;
+  k = strlen(id);
+  return !strncmp(alvoLista, id, k) && !strcmp(alvoLista + k, ":1:1");
+}
+const char *stream_lista_alvo(void) { return alvoLista; }
+const char *stream_alvo_pedido(void) { return alvoPedido; }
 void stream_definir_atual(int i) { atual = i >= 0 && i < n ? i : -1; }
 int stream_atual(void) { return atual; }
 
@@ -5819,7 +5828,7 @@ static float nlSeloVermelho(const char *rot, float x, float y, float a) {
 }
 // O cartao de uma fonte: cinza escuro; em foco, um degrau acima e anel branco.
 static void nlCartaoFonte(GfxRect r, int sel, float a) {
-  float raio = NLUI_RAIO / r.h, c = sel ? .165f : .098f;
+  float raio = NLUI_RAIO_SOLTO / r.h, c = sel ? .165f : .098f;
   gfx_cor(r, raio, c, c, c, a);
   if (sel) gfx_anel_fora(r, raio, 0.0f, 4.0f, 1, 1, 1, a);
 }
@@ -5838,6 +5847,7 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
       p.h = folhaIlhaH();
       p.semSombra = 1;
       p.corpo = corpoIlhaFolha;
+      p.cantos = 1;
       plrilha_pedir(&p); }
     return;
   }
@@ -5861,7 +5871,9 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
     else if (vid) gfx_vidro_folha(corpo,FOLHA_RAIO_IL/corpo.h,anim);
     else plrui_material_s(corpo,FOLHA_RAIO_IL,0,anim,1); }
   t1 = SDL_GetPerformanceCounter();
+  gfx_canto_livre = 1;   // A42: cartoes e filtros com canto redondo
   corpoFolha(x, FOLHA_W, anim, agora, 0);
+  gfx_canto_livre = 0;
   t2 = SDL_GetPerformanceCounter();
   if ((double)(t2 - t0) * f > 20.0)
     printf("[folha] quadro lento: fundo %.1f ms, corpo %.1f ms (anim %.2f, %d fontes)\n",

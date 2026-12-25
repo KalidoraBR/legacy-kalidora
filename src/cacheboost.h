@@ -76,6 +76,9 @@ double cacheboost_volume_db(int pct);
 // Implemented by video_android.c; the other targets get the no-ops in
 // cacheboost.c. `pct` 0..200; `mb` = cache limit for the NEXT open (0 = off).
 void cacheboost_backend_ganho(int pct);
+// AUMENTO DE DIALOGO: 0 desligado, 1 leve, 2 medio, 3 forte. Vale para esta e
+// para as proximas aberturas (DialogoAudioProcessor.kt).
+void cacheboost_backend_dialogo(int nivel);
 void cacheboost_backend_cache(int mb);
 // Warm resume (#492): the title of the NEXT open (arms with the cache; empty =
 // none), and the order to drop the cache kept from the last title (profile

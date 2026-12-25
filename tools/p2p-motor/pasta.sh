@@ -56,18 +56,14 @@ nv_p2p_resolver() {  # $1 = android | arm | tpk
   echo "  motor P2P: LIGADO ($d)" >&2
 }
 
-# Fonte do motor: o commit fixado do nuvio-engine + tools/p2p-motor/janela-334.patch
-# (#334, janela de streaming, API 4; vive aqui ate subir para o nuvio-engine).
-# Idempotente: patch ja aplicado = nada; outro estado = volta ao commit e aplica.
+# Fonte do motor: o commit fixado do nuvio-engine, sem remendo. Ate o 0.1.3 ia
+# junto o janela-334.patch (#334); do 0.1.6 em diante o motor ja limita sozinho o
+# espaco do video que esta tocando. O arquivo do patch fica so de historico.
 # So mexe em src/ include/ tests/ cmake/ do clone (o build pode estar dentro dele).
-NV_P2P_COMMIT=02938d7
+NV_P2P_COMMIT=735b891   # 0.1.9
 nv_p2p_fonte() {  # $1 = clone do nuvio-engine
-  local p
-  p="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/janela-334.patch"
-  git -C "$1" checkout -q "$NV_P2P_COMMIT"
-  if git -C "$1" apply -R --check "$p" 2>/dev/null; then return 0; fi
+  git -C "$1" cat-file -e "$NV_P2P_COMMIT^{commit}" 2>/dev/null || git -C "$1" fetch -q origin
   git -C "$1" reset -q --hard "$NV_P2P_COMMIT"
   git -C "$1" clean -fdq -- src include tests cmake
-  git -C "$1" apply "$p"
-  echo "  motor P2P: $NV_P2P_COMMIT + janela-334.patch" >&2
+  echo "  motor P2P: $NV_P2P_COMMIT" >&2
 }

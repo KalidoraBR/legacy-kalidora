@@ -284,11 +284,14 @@ int main(void) {
     assert(strstr(m, "&tr=udp%3A%2F%2Ft.example%3A1337%2Fannounce"));
     assert(strstr(m, "&tr=http%3A%2F%2Fa.b%2Fan%3Fx%3D1"));
     assert(!strstr(m, "dht"));
-    assert(!strstr(m, "opentrackr"));                     // reserva so sem trackers
+    assert(strstr(m, "opentrackr") && strstr(m, "bluefrog.pw"));   // B19: always added                     // reserva so sem trackers
     // sem trackers: os de reserva
     assert(p2p_magnet(HASH, NULL, m, sizeof m) && strstr(m, "&tr=udp%3A%2F%2Ftracker.opentrackr.org"));
     // tracker com espaco/controle nao entra
     assert(p2p_magnet(HASH, "tracker:udp://a b", m, sizeof m) && strstr(m, "opentrackr"));
+    // B19: a tracker the add-on already sent is not repeated.
+    assert(p2p_magnet(HASH, "tracker:udp://tracker.opentrackr.org:1337/announce", m, sizeof m));
+    assert(strstr(strstr(m, "opentrackr") + 1, "stealth") && !strstr(strstr(m, "opentrackr") + 1, "opentrackr"));
     assert(!p2p_magnet("xyz", NULL, m, sizeof m));
     // buffer curto: o hash cabe, o tracker que nao cabe fica de fora inteiro
     assert(p2p_magnet(HASH, "tracker:udp://muito-longo.example:1337/announce", m, 70) && strlen(m) < 70);

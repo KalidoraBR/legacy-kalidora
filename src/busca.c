@@ -134,7 +134,8 @@ static float buTopoEsq(void) {
 #define BU_MAX_POR_FIL  DESC_BUSCA_POR_ALVO
 // Rotulo em caixa alta (15/700) 18 acima do conteudo; melhor resultado 226 de
 // altura (capa 330x186 + padding 20); cartaz 180x270, nome 17 a 10 abaixo.
-#define BU_KICK_H       34.0f
+// Layout novo (A43, lista 7): titulo de secao do tamanho do da Home.
+#define BU_KICK_H       (nlui_ativo() && !buTelefone() ? 68.0f : 34.0f)
 #define BU_MELHOR_H    fmaxf(226.0f, 186.0f * gfx_poster_k() + 40.0f)
 #define BU_CARTAZ_W    (180.0f * gfx_poster_k())
 #define BU_CARTAZ_H    (270.0f * gfx_poster_k())
@@ -1590,6 +1591,12 @@ static void buAlvoResultado(GfxRect r, PonteiroFn focar, int a, int b) {
   }
 }
 
+static float buTituloSecao(const char *s, float y, float larg) {
+  if (!nlui_ativo()) return ajustes_ui_kicker(s, BU_RES_X, y, 1.0f);
+  { TxtLinha t = txt_linha_corta(TXT_ROW_TITULO, s, 243, 243, 243, 255, larg);
+    txt_desenhar(t, BU_RES_X, y);
+    return (float)t.w; }
+}
 static void buCabecalho(int r, float y, float larg) {
   const char *titulo = fil[r].melhor ? i18n("Melhor resultado") : fil[r].titulo;
 #ifdef NV_TOUCH_UI
@@ -1615,12 +1622,12 @@ static void buCabecalho(int r, float y, float larg) {
   }
 #endif
   {
-  float kw = ajustes_ui_kicker(titulo, BU_RES_X, y, 1.0f);
+  float kw = buTituloSecao(titulo, y, larg);
   if (!fil[r].melhor && fil[r].origem) {
     char org[96];
     snprintf(org, sizeof org, i18n("de %s"), fil[r].origem);
     TxtLinha ts = txt_linha_corta(TXT_ILHA_APOIO, org, BU_TX, larg - kw - 16.0f);
-    txt_desenhar_alpha(ts, BU_RES_X + kw + 16.0f, y, 0.36f);
+    txt_desenhar_alpha(ts, BU_RES_X + kw + 16.0f, y + (nlui_ativo() ? 10.0f : 0.0f), 0.36f);
   }
   }
 }
@@ -1801,7 +1808,7 @@ static void desenhaRecentes(Uint32 agora, float dy) {
     txt_desenhar_alpha(t, BU_RES_X, BU_RES_Y + dy, 0.45f);
   } else
 #endif
-  ajustes_ui_kicker(i18n("Buscas recentes"), BU_RES_X, BU_RES_Y + dy, 1.0f);
+  buTituloSecao(i18n("Buscas recentes"), BU_RES_Y + dy, maxW);
   nRecLayout = 0;
   for (i = 0; i <= n && i < BU_REC_ITENS; i++) {
     float f = animRec[i];
@@ -2031,6 +2038,8 @@ static void desenhaResultados(Uint32 agora) {
               gfx_esqueleto(p, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1.0f);
             else
               gfx_cor(p, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1.0f); }
+          // B20 (lista 7): o mesmo contorno branco dos cartazes da Home.
+          if (nlui_ativo() && ajustes_borda_foco()) gfx_vidro_cartao(p, raio, f, 1.0f);
           { TxtLinha tn = txt_linha_corta(buTecladoNativo() ? TXT_ILHA_NOME : TXT_ILHA_GENERO,
                                          ci->titulo, BU_TX, cw);
             txt_desenhar_alpha(tn, p.x, p.y + p.h + 10.0f, anim_mistura(0.62f, 1.0f, f)); }

@@ -126,6 +126,7 @@ void stream_invalidar(const char *p) {
   listaAlvo[0] = 0;                                          // streams.c:486
 }
 int stream_n(void) { return nLista; }
+const char *stream_alvo_pedido(void) { return pedidoAlvo; }
 int stream_lista_do_alvo(const char *id) {
   return id && *id && listaAlvo[0] && nLista > 0 && !strcmp(listaAlvo, id);
 }

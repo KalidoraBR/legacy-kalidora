@@ -43,6 +43,7 @@ void plrbotoes_shot(int focoEm);
 #include "ilha.h"
 #include "ondever.h"
 #include "estatvivoui.h"
+#include "capmkv.h"
 void ponteiro_teste_toque(int ligado);
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -473,6 +474,21 @@ int main(int argc, char **argv) {
     quadros(60);
     salvar("osd-serie");
   }
+  // Capitulos: riscos na barra e o quarto botao de baixo (23/12).
+  if (quer(argc, argv, "osd-capitulos") || quer(argc, argv, "osd-capitulos-foco")) {
+    static const MkvCap cp[6] = { { 0, "Recap" }, { 95, "Abertura" }, { 185, "Parte 1" }, { 1180, "Parte 2" }, { 2300, "Parte 3" }, { 3130, "Cr\xc3\xa9" "ditos" } };
+    int q;
+    for (q = 0; q < 2; q++) {
+      if (!quer(argc, argv, q ? "osd-capitulos-foco" : "osd-capitulos")) continue;
+      abrir(&serie); simular(1920, 1080, "", 0, 0);
+      capmkv_aplicar(cp, 6);
+      quadros(10);
+      player_shot_estado(relogio, 1948.0f, 3360.0f, 1, q ? 9 : 0, !q, 0);   // 9 = PLR_CAPITULOS
+      quadros(60);
+      salvar(q ? "osd-capitulos-foco" : "osd-capitulos");
+      capmkv_zerar();
+    }
+  }
   if (quer(argc, argv, "osd-barra")) {
     abrir(&filme); simular(3840, 1606, "", 1, 1);
     quadros(10);
@@ -578,6 +594,27 @@ int main(int argc, char **argv) {
     quadros(90);
     salvar("reconectando");
     player_shot_video(0); simular(0, 0, "", 0, 0);
+  }
+  // Aumento de dialogo (23/12): so existe no Android, entao o suporte e simulado.
+  if (quer(argc, argv, "audio-dialogo")) {
+    int k;
+    cacheboost_simular_suporte(1); cacheboost_ganho_relato(CB_GANHO_PCM);
+    abrir(&filme); simularFaixas(); quadros(10);
+    player_shot_estado(relogio, 4360.0f, 9420.0f, 1, 0, 0, 0);
+    player_shot_esconder();
+    faixas_abrir_em(0);
+    for (k = 0; k < 8; k++) teclaFaixas(SDLK_UP);
+    salvar("audio-volume");
+    for (k = 0; k < 4 && !faixas_dialogo_foco(); k++) teclaFaixas(SDLK_DOWN);
+    printf("foco no dialogo: %d\n", faixas_dialogo_foco());
+    quadros(60); salvar("audio-dialogo-desligado");
+    teclaFaixas(SDLK_RIGHT); teclaFaixas(SDLK_RIGHT);
+    quadros(60); salvar("audio-dialogo-medio");
+    cacheboost_ganho_relato(CB_GANHO_PASSTHROUGH); quadros(20); salvar("audio-dialogo-receptor");
+    teclaFaixas(SDLK_LEFT); teclaFaixas(SDLK_LEFT); teclaFaixas(SDLK_DOWN);
+    quadros(20); salvar("audio-dialogo-saiu");
+    teclaFaixas(SDLK_ESCAPE); quadros(60);
+    cacheboost_simular_suporte(-1);
   }
   if (quer(argc, argv, "audio") || quer(argc, argv, "audio-direita")) {
     int dir;

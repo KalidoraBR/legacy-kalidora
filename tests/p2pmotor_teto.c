@@ -60,7 +60,8 @@ int main(void) {
   }
   // #334, janela: teto duro menos 32 MB; arquivo maior que o teto toca se a
   // janela tiver ao menos 160 MB, senao e recusado antes de tocar.
-  assert(p2pmotor_janela(MB(689)) == MB(657));               // a TV do #334
+  assert(p2pmotor_janela(MB(800)) == MB(700));               // folga de 1/8 (B19)
+  assert(p2pmotor_janela(MB(200)) == MB(168));               // ... e nunca menos de 32 MB
   assert(p2pmotor_janela(MB(20)) == 0);
   assert(p2pmotor_cabe(GB(15), p2pmotor_teto_duro(MB(1379), 0)));   // 4K de 15 GB na TV do #334: toca
   assert(p2pmotor_cabe(MB(600), MB(689)));                   // cabe inteiro: sem janela

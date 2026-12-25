@@ -559,6 +559,17 @@ static char *fichaBuscar(const char *tipo, const char *id) {
   pthread_mutex_unlock(&fichaTrava);
   return r;
 }
+int trakt_serie_no_fim(const char *id, int t, int e) {
+  char serie[64], dk[64], *corpo;
+  int fim;
+  if (!id || strncmp(id, "tt", 2) || t < 1 || e < 1) return 0;
+  snprintf(serie, sizeof serie, "%.*s", (int)strcspn(id, ":"), id);
+  corpo = fichaBuscar("series", serie);
+  if (!corpo) corpo = fichameta_ler(fichaChave(dk, sizeof dk, "series", serie), 6 * 3600);
+  fim = corpo && metaep_existe(corpo, t, e) && !metaep_proximo(corpo, t, e, NULL);
+  free(corpo);
+  return fim;
+}
 static void fichaGuardar(const char *tipo, const char *id, const char *corpo) {
   char k[64], *c;
   int i;
@@ -1757,8 +1768,11 @@ int trakt_agenda_ids(char (*ids)[24], int max) {
   return n;
 }
 
+// 1 = a ultima lista veio INTEIRA: so ai a ausencia de uma serie quer dizer algo.
+static int upNextInteiro;
 static int carregarUpNext(const char *const *cab, TkUpNext *v, int max) {
   int n = 0, pagina;
+  upNextInteiro = 0;
   for (pagina = 1; pagina <= (max + TK_UPNEXT_PAG - 1) / TK_UPNEXT_PAG; pagina++) {
     char url[160], *corpo;
     const char *p;
@@ -1809,6 +1823,7 @@ static int carregarUpNext(const char *const *cab, TkUpNext *v, int max) {
       if (*p == ',') p = filmesPula(p + 1);
     }
     free(corpo);
+    if (objetos < TK_UPNEXT_PAG && *p == ']') upNextInteiro = 1;
     if (objetos < TK_UPNEXT_PAG || n >= max) break;
   }
   printf("[trakt] up next do Trakt: %d serie(s) em andamento\n", n);
@@ -2249,6 +2264,32 @@ int trakt_continuar(CatItem *saida, int max) {
           }
           printf("[trakt] a seguir (up next): %s\n", d->imdb);
         }
+      }
+      // KALIDORA (24/12, Arquivo X): SERIE ENCERRADA NAO FICA POR UMA PAUSA
+      // VELHA. A pessoa viu o ultimo episodio (pulando alguns de proposito), o
+      // up next ja nao traz a serie, mas o Trakt guarda para sempre a pausa no
+      // T7E7. Pausa mais velha que o ultimo episodio visto, em serie que o up
+      // next nao lista: nao ha o que continuar.
+      if (nUp >= 0 && upNextInteiro) {
+        int k, w = 0;
+        for (k = 0; k < n; k++) {
+          int fora = 0, q;
+          size_t L = strcspn(saida[k].imdb, ":");
+          if (!strcmp(saida[k].tipo, "series") && saida[k].progresso > 0 && saida[k].retomadoMs > 0) {
+            for (q = 0; q < nUltLocal && !fora; q++)
+              fora = strlen(ultLocal[q].imdb) == L && !strncmp(ultLocal[q].imdb, saida[k].imdb, L) &&
+                     ultLocal[q].quandoMs > saida[k].retomadoMs;
+            for (q = 0; q < nUp && fora; q++)
+              if (strlen(up[q].imdb) == L && !strncmp(up[q].imdb, saida[k].imdb, L)) fora = 0;
+          }
+          if (fora) {
+            printf("[trakt] pausa velha de %s fora: serie encerrada no Trakt\n", saida[k].imdb);
+            continue;
+          }
+          if (w != k) saida[w] = saida[k];
+          w++;
+        }
+        n = w;
       }
       if (nUp >= 0) u = nUltLocal;   // up next valeu: o calculo antigo nao roda
       else u = 0;

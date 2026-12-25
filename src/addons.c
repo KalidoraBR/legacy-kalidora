@@ -767,6 +767,15 @@ const char *addons_base(int i) {
 int addons_tem_catalogo(int i) {
   return (i >= 0 && i < nAddon) ? (addon[i].ativo && addon[i].catalogo) : 0;
 }
+// B21 (KALIDORA): A RESPOSTA E DO TITULO QUE O APP QUER AGORA? A lista herda o
+// carimbo do PEDIDO, nao o da busca: publicar a busca de um titulo depois de o
+// app ja ter passado para outro carimbava as fontes erradas como certas.
+static int buscaDoPedido(const char *id) {
+  const char *p = stream_alvo_pedido();
+  size_t k = strlen(id);
+  return !p[0] || !strcmp(p, id) || (!strncmp(p, id, k) && !strcmp(p + k, ":1:1"));
+}
+
 AddEstado addons_estado(void) {
   AddEstado e = atomic_load(&estado);
   if (jfAlvo) {
@@ -811,7 +820,10 @@ AddEstado addons_estado(void) {
       // PUBLICADA AOS POUCOS, a lista da tela ja e a inteira: substitui-la
       // agora zeraria o foco da folha, a fonte tocando e a verificacao em
       // curso — exatamente o que a publicacao por addon existe para preservar.
-      if (!pendId[0] && !progPublicou) {
+      if (!pendId[0] && !progPublicou && !buscaDoPedido(alvoId))
+        printf("[addons] resposta de %s guardada sem mostrar: o titulo agora e %s\n",
+               alvoId, stream_alvo_pedido());
+      else if (!pendId[0] && !progPublicou) {
         if (alvoVod())
           stream_definir_lista_idade(resultado, nResultado, SDL_GetTicks() - resultadoQuando);
         else stream_definir_lista(resultado, nResultado);
@@ -823,6 +835,11 @@ AddEstado addons_estado(void) {
     progLigado = 0; progPublicou = 0; progExtraPublicou = 0;
     progLimpar();
     free(resultado); resultado = NULL; nResultado = 0;
+    if (pendId[0] && !buscaDoPedido(pendId)) {
+      printf("[addons] pedido de %s largado: o titulo agora e %s\n", pendId, stream_alvo_pedido());
+      pendId[0] = pendTipo[0] = pendBase[0] = 0;
+      pendRenovar = 0;
+    }
     if (pendId[0]) {
       char id[64], tipo[16];
       int renovar = pendRenovar;
@@ -875,7 +892,14 @@ static void progDrenar(void) {
   progN = 0;
   pthread_mutex_unlock(&progTrava);
   for (q = 0; q < k; q++) {
-    if (!pendId[0] && escopoAindaAtual(&fioEscopo)) {
+    int cabe = progPubN < (int)(sizeof progPub / sizeof *progPub);
+    // Outro titulo na tela: guarda sem mostrar. Se a pessoa VOLTAR a este antes
+    // de a busca acabar, progRepublicar devolve tudo (B21).
+    if (cabe && escopoAindaAtual(&fioEscopo) && (pendId[0] || !buscaDoPedido(alvoId))) {
+      progPub[progPubN++] = local[q];
+      continue;
+    }
+    if (!pendId[0] && escopoAindaAtual(&fioEscopo) && buscaDoPedido(alvoId)) {
       if (!progPublicou)
         printf("[addons] primeira resposta em %u ms: %s\n",
                (unsigned)(SDL_GetTicks() - progInicio),
@@ -902,6 +926,7 @@ static void progDrenar(void) {
 // em que chegaram — e o resto continua entrando aos poucos.
 static void progRepublicar(void) {
   int q, k = 0;
+  if (progPubN) progPublicou = 1;
   stream_definir_lista(NULL, 0);
   for (q = 0; q < progPubN; q++) {
     stream_lista_acrescentar(progPub[q].a, progPub[q].n, progPub[q].idx);
@@ -3858,6 +3883,9 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
   if (!imdb || !*imdb) return;
   stream_filtro_tipo(tipo);
   stream_folha_canal(nv_tipo_canal(tipo));
+  // B21: quem busca carimba, sempre. O canal do guia buscava sem carimbar e a
+  // lista dele saia com o nome do ultimo titulo aberto.
+  stream_definir_alvo(imdb);
   if (jfid_e(imdb)) {
     // PERSONAL SERVER ITEM. No addon, no source cache, no "where to watch":
     // the target is already the exact movie/episode item on that server.
@@ -3909,12 +3937,22 @@ static void buscarPedido(const char *imdb, const char *tipo, int forcar) {
       // The running search is now obsolete; its partial list must not feed
       // Play while the new target waits for this worker to finish (#413).
       stream_invalidar("pending source target");
-    } else if (progLigado && !pendId[0] && !stream_lista_do_alvo(id))
+    } else {
+      // B21: VOLTOU AO TITULO QUE JA ESTAVA SENDO BUSCADO. O pedido do outro,
+      // ainda na fila, morre aqui; antes ele rodava depois, e as fontes do
+      // outro titulo chegavam com o carimbo deste (Play abria o titulo errado).
+      if (pendId[0] && strcmp(pendId, imdb) && strcmp(pendId, id)) {
+        printf("[addons] voltou a %s: pedido de %s cancelado\n", id, pendId);
+        pendId[0] = pendTipo[0] = pendBase[0] = 0;
+        pendRenovar = 0;
+      }
+      if (progLigado && !pendId[0] && !stream_lista_do_alvo(id))
       // O MESMO alvo, com a busca dele no ar, e a lista da tela nao e mais
       // dela: devolve o que ja chegou em vez de esperar (ou perder) — senao so
       // as fontes que chegarem daqui em diante entram (as de plugin, quase
       // sempre as mais lentas) e o automatico escolhe entre elas.
-      progRepublicar();
+        progRepublicar();
+    }
     return;
   }
   // Um pedido novo desfaz a espera pelo prefetch do anterior; o prefetch em si

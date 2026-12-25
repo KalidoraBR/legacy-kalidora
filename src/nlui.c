@@ -6,6 +6,7 @@
 static float raio(GfxRect r, float px) {
   float m = r.w < r.h ? r.w : r.h;
   if (m <= 0.0f || r.h <= 0.0f) return 0.0f;
+  if (gfx_canto_livre) px = NLUI_RAIO_SOLTO;
   if (px > m * 0.5f) px = m * 0.5f;
   return px / r.h;
 }

@@ -311,6 +311,7 @@ static void cartaoCentro(Uint32 agora) {
 void plrilha_desenhar(Uint32 agora) {
   ESCALA_INI();
   plrilha_desenharCorpo_(agora);
+  gfx_canto_livre = 0;
   cartaoCentro(agora);
   ESCALA_FIM();
 }
@@ -388,6 +389,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // ele mesmo, na camada da folha, quando a ilha o chama abaixo.
     if (p->ponteiroOk && !corpo && A > 0.99f && fabsf(W - alvoW) < 1.0f && fabsf(H - alvoH) < 1.0f)
       ponteiro_alvo(R.x, R.y, R.w, R.h, p->ponteiroOk, NULL, 0, 0);
+    gfx_canto_livre = temUlt && ult.cantos;
     if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
     else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, temUlt ? ult.semSombra : 0);
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);

@@ -1239,6 +1239,7 @@ static void episodios_desenharCorpo_(void) {
     p.w = EP_W;
     p.h = alturaCorpo();
     p.corpo = corpoIlha;
+    p.cantos = 1;
     p.modal = vmAberto && !vmSo;
     plrilha_pedir(&p); }
 }

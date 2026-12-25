@@ -2474,10 +2474,12 @@ void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
 }
 
 int gfx_plano;
+int gfx_canto_livre;
 // Canto do layout novo: 4 px. Disco (canto 0,5 em peca quase quadrada) e barra
 // fina ficam como estao.
 static float planoRaio(GfxRect r, GfxModo modo, float raio) {
   float px = modo == GFX_ANEL ? 7.0f : 4.0f;
+  if (gfx_canto_livre) return raio;
   if (raio <= 0.0f || r.h < 16.0f || r.w < 16.0f) return raio;
   if (raio >= 0.44f && r.w < r.h * 1.25f && r.h < r.w * 1.25f) return raio;
   return raio * r.h > px ? px / r.h : raio;

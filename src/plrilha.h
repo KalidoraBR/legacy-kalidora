@@ -50,6 +50,7 @@ typedef struct {
   void (*ponteiroOk)(int a, int b);
   float insetEsq;           // recuo esquerdo do cabecalho do corpo (o titulo); 0 = 28
   int semSombra;            // 1 = material sem a sombra caida (Fontes)
+  int cantos;               // 1 = cantos redondos tambem no layout novo (Fontes e Episodios, A42)
   int tituloLeve;           // 1 = titulo delicado (PLR_TIT_*): Medium um degrau abaixo, cinza polido
 } PlrIlhaPedido;
 

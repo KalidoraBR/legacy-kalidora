@@ -19,6 +19,9 @@ void faixas_reiniciar(void);
 void faixas_reiniciar_preparada(void);
 #endif
 
+// Manda ao player o aumento de dialogo guardado (na abertura de cada video).
+void faixas_dialogo_aplicar(void);
+int  faixas_dialogo_foco(void);   // 1 = a linha dele tem o foco (testes)
 void faixas_abrir(void);
 // Abre com o foco JA na coluna pedida: 0 = audio, 1 = legenda. O player tem um
 // icone para cada, e abrir sempre no audio fazia os dois parecerem o mesmo

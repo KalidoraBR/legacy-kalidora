@@ -1215,10 +1215,64 @@ static void renovarListaDoPlayer(void) {
     printf("fonte: lista com %ums%s, renovando (%s)\n",
            (unsigned)stream_idade_ms(),
            stream_lista_do_alvo(alvoP) ? "" : " e de outro alvo", alvoP);
+    if (stream_n() > 0 && !stream_lista_serve(alvoP))
+      printf("[fonte] play: tela=%s lista=%s -> buscando a certa\n", alvoP, stream_lista_alvo());
     stream_definir_alvo(alvoP);
     origemFontes(ci);
     addons_buscar(alvoP, ci->tipo);
   }
+}
+
+// B21: A FONTE ESCOLHIDA E DO TITULO QUE VAI TOCAR? O indice da folha so diz a
+// posicao na lista; quem diz de que titulo ela e, e o carimbo. Nao bate: nada
+// toca, a lista certa e pedida e a folha continua aberta esperando por ela.
+// So o TITULO decide (episodio diferente do mesmo titulo so vai ao log): na
+// folha de um episodio travado o foco da pagina ja aponta para outro.
+static int fonteDoTituloNaTela(void) {
+  char alvo[64], a[64], b[64];
+  int titulo = player_aberto() ? player_indice() : detail_indice();
+  const CatItem *ci = cat_item(titulo);
+  if (player_aberto()) alvoPlayer(alvo, sizeof alvo);
+  else if (folhaTocarT >= 0 && folhaTocarE > 0)
+    cat_id_stream(titulo, folhaTocarT, folhaTocarE, alvo, sizeof alvo);
+  else idDoAlvo(ci, alvo, sizeof alvo);
+  if (!ci || !alvo[0] || !stream_lista_alvo()[0]) return 1;
+  fontepref_id_base(alvo, a, sizeof a);
+  fontepref_id_base(stream_lista_alvo(), b, sizeof b);
+  int serve = stream_lista_serve(alvo), mesmo = serve || !strcmp(a, b);
+  printf("[fonte] escolha: tela=%s lista=%s -> %s\n", alvo, stream_lista_alvo(),
+         serve ? "confere" : mesmo ? "mesmo titulo, outro episodio" : "OUTRO TITULO, nao toca");
+  fflush(stdout);
+  if (mesmo) return 1;
+  stream_invalidar("source of another title");
+  stream_definir_alvo(alvo);
+  origemFontes(ci);
+  addons_buscar(alvo, ci->tipo);
+  stream_folha_abrir();
+  return 0;
+}
+
+// B21: ultima conferencia antes de o automatico escolher. Lista de outro alvo:
+// pede a certa UMA vez e continua esperando; se vier errada de novo, sai vazia
+// e a tela de "sem fonte" responde — nunca o video de outro titulo.
+static int listaDoPlayerConfere(void) {
+  static char refeito[64];
+  char alvo[64];
+  alvoPlayer(alvo, sizeof alvo);
+  if (player_id_canal()[0] || !alvo[0] || stream_n() < 1 || !stream_lista_alvo()[0]) { refeito[0] = 0; return 1; }
+  if (stream_lista_serve(alvo)) {
+    printf("[fonte] play: tela=%s lista=%s -> confere\n", alvo, stream_lista_alvo());
+    refeito[0] = 0;
+    return 1;
+  }
+  if (strcmp(refeito, alvo)) {
+    snprintf(refeito, sizeof refeito, "%s", alvo);
+    renovarListaDoPlayer();
+    return 0;
+  }
+  refeito[0] = 0;
+  stream_invalidar("still another title after searching again");
+  return 1;
 }
 
 // RETOMAR PELA FONTE QUE ESTAVA TOCANDO (fontevolta.h).
@@ -3087,6 +3141,7 @@ static void vigiarPartes(void) {
 // de sempre. O automatico ja tem o proprio prazo (tentarProximaFonteVOD).
 static void vigiarAberturaManual(void) {
   FontevoltaSinais g;
+  const unsigned prazo = p2pmotor_e_url(video_url_atual()) ? FONTE_MANUAL_PRAZO_P2P_MS : FONTE_MANUAL_PRAZO_MS;
   Uint32 desde;
   registrarFonteVODTocando();
   if (!fonteManualDesde) return;
@@ -3118,8 +3173,8 @@ static void vigiarAberturaManual(void) {
     if (!player_fonte_falhou()) player_erro_fonte();   // the cause comes from the player error
     return;
   }
-  if (!fontevolta_abertura_vencida(&g, FONTE_MANUAL_PRAZO_MS) &&
-      !(desde > FONTE_MANUAL_PRAZO_MS && !g.pronto)) return;
+  if (!fontevolta_abertura_vencida(&g, prazo) &&
+      !(desde > prazo && !g.pronto)) return;
   printf("[fonte] escolha manual nao abriu em %u ms: erro de fonte\n", (unsigned)desde);
   fflush(stdout);
   fonteManualDesde = 0;
@@ -3574,6 +3629,7 @@ static void tocarCanal(const CatItem *it) {
     addons_buscar(it->imdb, guia_canal_tipo());
     addons_definir_origem(NULL);
   }
+  else stream_definir_alvo(it->imdb);   // B21: a lista do canal e do canal
   aguardandoFonte = 1;
   marco("guia: buscando fontes do canal");
 }
@@ -5882,9 +5938,14 @@ void app_atualizar(float dt, Uint32 agora) {
           if (strcmp(pendAlvo, alvo)) { snprintf(pendAlvo, sizeof pendAlvo, "%s", alvo); pendDesde = SDL_GetTicks(); }
           esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
         } }
+      // B21: a lista em memoria ficou de outro titulo (canal, episodio seguinte)
+      // e o id da pagina nao mudou: sem isto ninguem a refazia.
+      int deOutro = detail_aberto() && stream_n() > 0 && stream_lista_alvo()[0] && !stream_folha_aberta() &&
+                    !strcmp(alvo, ultimoAlvo) && !stream_lista_serve(alvo);
       if (!cwEspera && !player_aberto() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
-          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()))) {
-        if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
+          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()) || deOutro)) {
+        if (deOutro) printf("[fonte] a lista na memoria e de %s; buscando de novo a de %s\n", stream_lista_alvo(), alvo);
+        else if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
         snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
         ultimaVersao = addons_versao();
         // A FICHA (meta) SAI ANTES DAS FONTES (R2): a pagina espera a ficha, nao
@@ -6037,7 +6098,8 @@ void app_atualizar(float dt, Uint32 agora) {
   // ordem, ate achar uma que leve ao arquivo — e so entao liga o video.
   if (aguardandoFonte == 1 &&
       (addons_estado() != ADD_BUSCANDO ||
-       ((player_id_canal()[0] || !fontefalha_ativa()) && autoParcialPronto()))) {
+       ((player_id_canal()[0] || !fontefalha_ativa()) && autoParcialPronto())) &&
+      listaDoPlayerConfere()) {
     unsigned geracao = novaGeracaoFonte();
     // QUANTO O PLAY ESPEROU PELA DECISAO, e por que ela saiu (#202). Medido no
     // D1 so havia a decisao parcial; a completa nao deixava rastro.
@@ -6565,7 +6627,7 @@ void app_atualizar(float dt, Uint32 agora) {
   { int pf, pk; static PartesLista pl;
     if (aguardandoFonte != 2 && stream_partes_escolheu(&pf, &pl, &pk)) abrirParte(pf, &pl, pk); }
   int fonte;
-  if (aguardandoFonte != 2 && stream_folha_escolheu(&fonte)) {
+  if (aguardandoFonte != 2 && stream_folha_escolheu(&fonte) && fonteDoTituloNaTela()) {
     const Stream *s = stream_item(fonte);
     // Outra fonte escolhida: o filme em partes deste titulo acabou, e o ponto
     // da parte nao vale mais (o Retomar segue a fonte nova).

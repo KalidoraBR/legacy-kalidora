@@ -125,6 +125,9 @@ int fontevolta_decidir(const FontevoltaSinais *g, const char **motivo);
 // de sempre (Abrir Fontes, Voltar). So conta ate o primeiro quadro: depois
 // de pronto, buffering lento nao entra aqui.
 #define FONTE_MANUAL_PRAZO_MS 25000u
+// P2P: o video sai de quem compartilha, e um 4K le varios MB antes do primeiro
+// quadro. 25 s derrubava torrent que ia abrir (B19).
+#define FONTE_MANUAL_PRAZO_P2P_MS 60000u
 // 1 quando a abertura vencida deve virar erro: carregando, sem "pronto", sem
 // erro ja mostrado, e passou do prazo. Usa os mesmos sinais do vigia acima.
 int fontevolta_abertura_vencida(const FontevoltaSinais *g, unsigned prazoMs);

@@ -48,6 +48,7 @@
 
 // Optional imports belong to consumers: public declarations keep producers strong.
 extern int contapend_reenviar(void) NV_PERFIL_OPCIONAL;
+extern int trakt_serie_no_fim(const char *id, int t, int e) NV_PERFIL_OPCIONAL;
 // Isolated legacy fixtures may omit this boundary: missing means DEFER,
 // never a fabricated empty/complete account list. Complete apps link addons.c.
 extern int addons_copiar_identidades(AddonIdentidade *, int, unsigned, int) NV_PERFIL_OPCIONAL;
@@ -3065,6 +3066,27 @@ static int continuarLocal(CatItem *saida, int max) {
       if (L == strlen(r->contentId) && !strncmp(saida[j].imdb, r->contentId, L)) { repetido = 1; break; }
     }
     if (repetido) continue;
+    // KALIDORA (24/12, Arquivo X): pausa velha (T11E8) de uma serie em que um
+    // episodio MAIS ADIANTE ja terminou depois dela (T11E10) nao volta para a
+    // fileira. Com Trakt, o proximo de quem segue a serie vem dele; sem Trakt,
+    // so sai quando o terminado era o ultimo episodio. `regs` vem do mais novo.
+    if (r->episodio > 0) {
+      for (j = 0; j < i && !repetido; j++) {
+        const ProgRegistro *f = &regs[j];
+        if (f->episodio < 1 || f->durSeg < 60.0 || strcmp(f->contentId, r->contentId) ||
+            f->lastWatchedMs <= r->lastWatchedMs ||
+            100.0 * f->posSeg / f->durSeg < ajustes_cw_concluido() ||
+            !(f->temporada > r->temporada ||
+              (f->temporada == r->temporada && f->episodio > r->episodio))) continue;
+        repetido = trakt_ativo() || (trakt_serie_no_fim &&
+                   trakt_serie_no_fim(f->contentId, f->temporada, f->episodio));
+      }
+      if (repetido) {
+        printf("[desc] continuar assistindo: pausa velha %s T%dE%d fora; a serie ja passou dela\n",
+               r->contentId, r->temporada, r->episodio);
+        continue;
+      }
+    }
     d = &saida[n];
     memset(d, 0, sizeof *d);
     cat_copiar_por_id(r->contentId, r->episodio > 0 ? "series" : "movie", d);
@@ -3380,6 +3402,14 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
       }
     }
     if (!ajustes_cw_proximo() && !emAndamento(v[i].progresso)) { (*fora)++; continue; }
+    // KALIDORA (24/12, Arquivo X): o ULTIMO episodio da serie terminou. Nao ha
+    // proximo para o cartao anunciar: a serie sai, mesmo com episodios pulados.
+    if (v[i].episodio > 0 && v[i].progresso >= ajustes_cw_concluido() &&
+        trakt_serie_no_fim && trakt_serie_no_fim(v[i].imdb, v[i].temporada, v[i].episodio)) {
+      printf("[desc] continuar assistindo: %s era o ultimo episodio; serie fora\n", v[i].imdb);
+      (*fora)++;
+      continue;
+    }
     // "A seguir" que passa da desmarcacao da pessoa recua (ajustarASeguir).
     if (v[i].progresso == 0 && v[i].temporada >= 0 && v[i].episodio > 0 &&
         aSeguir(v[i].imdb)) ajustarASeguir(&v[i]);

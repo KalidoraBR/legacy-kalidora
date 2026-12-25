@@ -119,6 +119,9 @@ int  trakt_continuar_falhou(void);
 // O id ("tt:S:E") e um item "a seguir" da ultima leitura — proximo episodio de
 // serie cujo ultimo visto terminou. Entra na fileira com progresso 0.
 int trakt_e_a_seguir(const char *id);
+// KALIDORA: 1 = T/E e o ULTIMO episodio da serie na ficha ja guardada (sem
+// rede). 0 = ha outro depois, ou nao se sabe.
+int trakt_serie_no_fim(const char *id, int t, int e);
 // KALIDORA: series que a conta acompanha (up next + calendario + vistas no ano).
 int trakt_agenda_ids(char (*ids)[24], int max);
 // KALIDORA: notas que a conta deu no Trakt (filmes, series e episodios).

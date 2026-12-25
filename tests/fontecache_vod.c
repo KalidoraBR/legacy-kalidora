@@ -105,6 +105,7 @@ void stream_lista_acrescentar(const Stream *l, int n, int o) {
 }
 void stream_invalidar(const char *p) { (void)p; stream_definir_lista(NULL, 0); listaAlvo[0] = 0; }
 int stream_n(void) { return nLista; }
+const char *stream_alvo_pedido(void) { return pedidoAlvo; }
 int stream_lista_do_alvo(const char *id) { return nLista > 0 && !strcmp(listaAlvo, id); }
 
 static void buscarTituloModo(const char *id, const char *tipo, int renovar) {

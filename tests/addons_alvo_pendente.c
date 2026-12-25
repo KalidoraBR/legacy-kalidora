@@ -31,11 +31,24 @@ int main(void) {
   addons_buscar("tt90000414", "movie");
   assert(stream_n() == 0);
 
-  // Same-target recovery still republishes sources already received.
-  pendId[0] = 0; stream_definir_alvo(alvoId);
+  // B21: going BACK to Film A cancels the queued Film B (it used to run later
+  // and its sources were stamped as Film A) and returns everything received,
+  // including the answer that arrived while B was on screen.
+  stream_definir_alvo(alvoId);
   addons_buscar(alvoId, "movie");
-  assert(stream_n() == 1 && stream_lista_do_alvo(alvoId));
+  assert(!pendId[0]);
+  assert(stream_n() == 2 && stream_lista_do_alvo(alvoId));
   assert(!strcmp(stream_item(0)->url, old.url));
+
+  // B21: the app moved on without a new search (prepared next episode): the
+  // running answer must not join that list.
+  stream_definir_alvo("tt90000415"); stream_definir_lista(&old, 1);
+  progMarcar(0, &old, 1, 2); addons_drenar();
+  assert(stream_n() == 1 && stream_lista_do_alvo("tt90000415"));
+  // The raw series id accepts its 1x1 list, never another title's.
+  stream_definir_alvo("tt9:1:1"); stream_definir_lista(&old, 1);
+  assert(stream_lista_serve("tt9") && stream_lista_serve("tt9:1:1"));
+  assert(!stream_lista_serve("tt9:1:2") && !stream_lista_serve("tt90"));
 
   // The personal-server path also queues behind an addon worker.
   stream_definir_alvo("jf:fixture:item");

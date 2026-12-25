@@ -23,6 +23,8 @@ static int cwlocal_enfeitar_lote(CatItem *v, int n) {
   enriquecidos = w;
   return w;
 }
+static long long relogioFim = 2000000;
+static long long relogioCwFim(void) { return relogioFim; }
 static CatItem *porId(CatItem *v, int n, const char *id) {
   for (int i = 0; i < n; i++) if (!strcmp(v[i].imdb, id)) return &v[i];
   assert(0 && "local progress disappeared"); return NULL;
@@ -91,6 +93,16 @@ int main(void) {
   fonteTeste = AJ_CWF_TRAKT; traktAtivoTeste = 0; traktFalhouTeste = 1;
   n = montarContinuar(lote, 12);
   assert(n == 5 && porId(lote, n, "tt101:1:3")->progresso == 40);
+  // KALIDORA 24/12 (Arquivo X): a pausa velha de uma serie ja passada nao volta.
+  prog_definir_relogio(relogioCwFim); prog_esquecer_tudo();
+  assert(prog_gravar_local("tt101", 1, 3, 120, 300, -1));
+  relogioFim += 1000;
+  assert(prog_gravar_local("tt101", 1, 5, 299, 300, -1));
+  traktAtivoTeste = 0; assert(continuarLocal(lote, 12) == 1);  // sem Trakt e sem saber do fim: fica
+  traktAtivoTeste = 1; assert(continuarLocal(lote, 12) == 0);  // com Trakt: sai
+  relogioFim += 1000;
+  assert(prog_gravar_local("tt101", 1, 2, 120, 300, -1));      // voltou a assistir: entra
+  assert(continuarLocal(lote, 12) == 1 && lote[0].episodio == 2);
   prog_esquecer_tudo();
   puts("cwlocal: IMDb/TMDB/Kitsu/provider cache, offline/uncached progress, base+type identity and original thresholds ok");
 }

@@ -223,6 +223,12 @@ int  stream_n_candidatas(void);
 // lado e uma busca a mais.
 void stream_definir_alvo(const char *id);
 int  stream_lista_do_alvo(const char *id);
+// Igual, mas aceita a lista do 1x1 quando `id` e a serie sem episodio ("tt9"):
+// e assim que addons.c pergunta quando a lista de episodios nao chegou.
+int  stream_lista_serve(const char *id);
+// Dono da lista em memoria e dono do ultimo pedido ("" = nenhum). So leitura.
+const char *stream_lista_alvo(void);
+const char *stream_alvo_pedido(void);
 // Descarta a lista porque ela e de outro alvo. `porque` so entra no log.
 void stream_invalidar(const char *porque);
 struct AddonsConsulta;

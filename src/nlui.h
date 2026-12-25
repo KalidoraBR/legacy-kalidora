@@ -14,6 +14,7 @@
 
 #define NLUI_RAIO        4.0f    // linha em foco, miniatura, chip
 #define NLUI_RAIO_CAIXA  4.0f    // caixa de menu
+#define NLUI_RAIO_SOLTO 14.0f    // dentro de Fontes e Episodios (A42, lista 7)
 #define NLUI_TINTA      18       // texto sobre o foco branco
 #define NLUI_TINTA2     84       // apoio sobre o foco branco
 #define NLUI_TXT        235      // texto

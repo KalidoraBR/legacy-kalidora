@@ -100,9 +100,12 @@
              EFEITO COLATERAL NA ATUALIZACAO: o componente do launcher passa de
              .NuvioActivity para .Icone_original. Um atalho fixado na tela
              inicial (launcher de celular) ou um favorito do Android TV que
-             guarde o componente pode sumir e precisar ser fixado de novo. -->
+             guarde o componente pode sumir e precisar ser fixado de novo.
+             KALIDORA (27/12/2026): o do Original chama-se .Icone_kalidora. O
+             launcher guarda a imagem pelo nome do componente, e com o nome
+             antigo seguia mostrando a arte velha mesmo depois de reiniciar. -->
         <activity-alias
-            android:name=".Icone_original"
+            android:name=".Icone_kalidora"
             android:targetActivity=".NuvioActivity"
             android:enabled="true"
             android:exported="true"

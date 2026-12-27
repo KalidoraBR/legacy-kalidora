@@ -110,6 +110,8 @@ int  trailerfonte_imdb_tizen(void);
 void trailerfonte_definir_imdb_tizen(int sim);
 
 // Atalhos com o ajuste gravado e a plataforma deste build.
+// KALIDORA: o player nativo toca o YouTube (Android, trailerytb.h). Testes injetam.
+void trailerfonte_definir_ytb_nativo(int sim);
 int  trailerfonte_ajuste(void);
 int  trailerfonte_tizen(void);
 

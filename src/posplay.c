@@ -95,6 +95,7 @@ static double durEstavel;
 // dono viu. So volta a valer quando a reproducao SAI da zona, ou quando o
 // player abre outro titulo.
 static int    dispensado;
+static int    segurado;              // ver posplay_segurar
 static float  anim;
 static Uint32 fecharEm;              // 0 = sem contagem
 static int    pedT, pedE, pedTitulo = -1;
@@ -235,6 +236,7 @@ void posplay_recuar(void) {
 
 // A posicao da barra pode mostrar o destino antes de o seek chegar ao motor.
 // Enquanto o player espera progresso real, Next continua sendo uma escolha.
+void posplay_segurar(int sim) { segurado = sim != 0; }
 void posplay_aguardar_busca(int aguardar) {
   aguardaBusca = aguardar != 0;
   if (aguardaBusca) cancelarAutomatico();
@@ -515,7 +517,7 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
     if (cenaNoFim && cenaPendente) { cenaPendente = 0; dispensado = 0; }
   }
 
-  if (deveAparecer && !visivel && !dispensado) {
+  if (deveAparecer && !visivel && !dispensado && !segurado) {
     if (!ehSerie)
       printf("[posplay] relacionados em %.0fs de %.0fs (%s)\n", posSeg, durSeg,
              credAceito(durSeg, creditosSeg) ? "marcador de creditos"

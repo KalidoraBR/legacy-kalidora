@@ -2441,6 +2441,17 @@ static void ambPintarVeu(float cr, float cg, float cb, float va);
 
 
 int gfx_cortar_invisiveis;
+static int mudo;
+static GLint mudoFbo;
+void gfx_mudo(int sim) { mudo = sim; if (sim) glGetIntegerv(GL_FRAMEBUFFER_BINDING, &mudoFbo); }
+// So o que iria para a TELA: o que e assado num FBO (luz, miniaturas, borrao) fica
+// guardado para depois e precisa sair certo.
+static int estaMudo(void) {
+  GLint f = 0;
+  if (!mudo) return 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &f);
+  return f == mudoFbo;
+}
 void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
                     float parx, float pary, float raio, float cr, float cg,
                     float cb, float ca, const GfxRect *furos, int n) {
@@ -2487,6 +2498,7 @@ static float planoRaio(GfxRect r, GfxModo modo, float raio) {
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio,
               float cr, float cg, float cb, float ca) {
+  if (mudo && estaMudo()) return;
   int comAmb = 0, veuAmb = 0, opaco = 0, cheia, clearCor, duplo = 0;
   float din[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, dinResto = -1.0f;
   if ((int)modo < 0 || (int)modo >= GFX_NMODOS) return;

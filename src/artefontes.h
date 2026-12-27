@@ -45,6 +45,12 @@ int af_tmdb_fundo_padrao(const char *corpo, const char *base, const char *raiz,
                          char *out, size_t n);
 // O logo automatico: o primeiro de `base`, senao o ingles, senao o sem idioma
 // (SVG fora). `iso` recebe base/"en"/"und". 1 se achou.
+// KALIDORA (27/12): `base` pode trazer o pais ("pt-BR"). O do pais vem antes do
+// sem pais, e este antes do de outro pais. Em pt-BR o de Portugal nao entra
+// ("Ficheiros Secretos" no lugar de "Arquivo X"): o original serve melhor.
+// A classe do pais: 0 = o pedido (ou nenhum pedido), 1 = sem pais, 2 = de outro,
+// 3 = nao serve (Portugal para pt-BR).
+int af_logo_pais(const char *lingua, const char *pais);
 int af_tmdb_logo(const char *corpo, const char *base, char *fp, size_t n,
                  char *iso, size_t ni);
 

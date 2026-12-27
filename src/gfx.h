@@ -362,6 +362,10 @@ void gfx_veu_card_limpar(void);
 extern float gfx_opacidade_grupo;
 // Opt-in for axis-aligned card rows; restores legacy submission elsewhere.
 extern int gfx_cortar_invisiveis;
+// KALIDORA: a tela corre inteira (pede artes, mede textos) sem pintar nada. Usado
+// por main.c enquanto a abertura a cobre: o primeiro uso de cada shader custa caro
+// e caia no meio da animacao.
+void gfx_mudo(int sim);
 // Transformacao de grupo (Ajustes v2: a lista que cresce por cima do menu):
 // todo retangulo e recorte desenhado ate gfx_sem_transformar sai escalado por
 // `s` em torno de (ox, oy) e deslocado por (dx, dy), em coordenadas de layout.

@@ -630,7 +630,7 @@ static void fotosDoElenco(CatItem *d, const char *imdbSerie, int serie, int mant
           char *imCopia = (char *)malloc(tam + 1);
           if (imCopia) {
             memcpy(imCopia, imObj, tam); imCopia[tam] = 0;
-            af_tmdb_logo(imCopia, base, esc, sizeof esc, escIso, sizeof escIso);
+            af_tmdb_logo(imCopia, desc_tmdb_idioma(), esc, sizeof esc, escIso, sizeof escIso);
             // O FUNDO do TMDB tambem: o backdrop_path da raiz pode ter letreiro
             // em qualquer lingua (af_tmdb_fundo_padrao).
             if (d->backdropTmdb[0]) {
@@ -3248,7 +3248,8 @@ static int candidatoVence(const CatItem *novo, const CatItem *velho) {
 }
 
 // Um candidato da fileira, com o que se sabe sobre QUANDO ele aconteceu.
-typedef struct { CatItem *item; long long ms; int ord; } Cand;
+// `lanc`: estreia de um lancamento em 1o (cwo_lanc_posicao); 0 nos demais.
+typedef struct { CatItem *item; long long ms; int ord; long long lanc; } Cand;
 
 // A fileira tambem e refeita FORA do ciclo completo (issue #38), pelo fio de
 // desc_refazer_continuar. Os buffers estaticos abaixo — e os de
@@ -3764,6 +3765,21 @@ static int montarContinuar(CatItem *saida, int max) {
     if (ocultos)
       printf("[desc] continuar assistindo: %d oculto(s) pela pessoa\n", ocultos); }
 
+  // KALIDORA (27/12): lancamento de serie acompanhada vai para o 1o lugar ate a
+  // pessoa ver a tela inicial com ele (cwordem.h). Depois das remocoes acima, que
+  // comparam o instante de verdade.
+  long long cwAgora = (long long)time(NULL) * 1000LL, cwMaiorVisto = 0;
+  for (i = 0; i < nJ; i++) {
+    const CatItem *c = juntos[i].item;
+    if (juntos[i].ms > cwMaiorVisto) cwMaiorVisto = juntos[i].ms;
+    juntos[i].lanc = 0;
+    if (c->progresso == 0 && !strcmp(c->tipo, "series")) {
+      long long est = cwo_estreia(c->imdb);
+      long long p = cwo_lanc_posicao(perfis_ativo(), c->imdb, est, juntos[i].ms, cwAgora);
+      if (p != juntos[i].ms) { juntos[i].ms = p; juntos[i].lanc = est; }
+    }
+  }
+
   // Insercao: estavel, nJ <= 36, e roda uma vez por ciclo de descoberta.
   for (i = 1; i < nJ; i++) {
     int k = i;
@@ -3775,6 +3791,7 @@ static int montarContinuar(CatItem *saida, int max) {
       // KALIDORA (11/12): sem "em andamento antes do a seguir" — so o instante.
       (void)pa; (void)pb;
       if (a != b) troca = a > b;
+      else if (juntos[k].lanc != juntos[k - 1].lanc) troca = juntos[k].lanc > juntos[k - 1].lanc;
       else        troca = juntos[k].ord < juntos[k - 1].ord;
       if (!troca) break;
       { Cand t = juntos[k - 1]; juntos[k - 1] = juntos[k]; juntos[k] = t; }
@@ -3867,6 +3884,13 @@ static int montarContinuar(CatItem *saida, int max) {
                semData, naoExibidos ? "ligado" : "desligado", cortados, cortadosFut); } }
 
   if (nJ > max) nJ = max;
+  { const char *topo[CONT_MAX]; int nTopo = 0;
+    for (i = 0; i < nJ && nTopo < CONT_MAX; i++)
+      if (juntos[i].ms == CWO_LANC_TOPO) {
+        topo[nTopo++] = juntos[i].item->imdb;
+        printf("[desc] continuar assistindo: lancamento %s em 1o\n", juntos[i].item->imdb);
+      }
+    cwo_lanc_publicar(perfis_ativo(), topo, nTopo, cwMaiorVisto, cwAgora); }
   // "SUMIU DO CONTINUAR ASSISTINDO" (#151, log id 4439): o Trakt respondeu
   // HTTP 500, a parte da conta veio 0 no mesmo ciclo (6 s antes eram 12) e a
   // fileira foi publicada VAZIA. Lista vazia com a fonte remota muda e
@@ -6488,14 +6512,20 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     const char *imFim = imObj ? js_fim(imObj) : NULL;
     const char *p = (imObj && imFim) ? js_array(imObj, imFim, "logos") : NULL;
     char base[3];
+    int melhor = 3;   // KALIDORA (27/12): o do pais antes; ver af_logo_pais
     snprintf(base, sizeof base, "%.2s", desc_tmdb_idioma());
-    while (p && !logo[0]) {
+    while (p && melhor > 0) {
       const char *f = js_fim(p);
-      char iso[8] = "", fp[160] = "";
+      char iso[8] = "", fp[160] = "", pais[8] = "";
+      int k;
       js_texto(p, f, "iso_639_1", iso, sizeof iso);
+      js_texto(p, f, "iso_3166_1", pais, sizeof pais);
       js_texto(p, f, "file_path", fp, sizeof fp);
-      if (fp[0] == '/' && !ehSvg(fp) && !strcmp(iso, base))
+      k = af_logo_pais(desc_tmdb_idioma(), pais);
+      if (fp[0] == '/' && !ehSvg(fp) && !strcmp(iso, base) && k < melhor) {
         snprintf(logo, nl, "https://image.tmdb.org/t/p/w500%s", fp);
+        melhor = k;
+      }
       p = js_prox(f);
     }
   }
@@ -9850,12 +9880,33 @@ static int colecaoTeto(const char *id) {
          strstr(id, "top10") ? 10 : VT_MAX;
 }
 
+static const char *traktListaTipo(const char *midia) {
+  return !strcasecmp(midia, "ALL") ? "movie,show" : !strcasecmp(midia, "TV") ? "show" : "movie";
+}
+
 static int colecaoTipo(const ColSource *fonte, const CatItem *item) {
+  if (!strcmp(fonte->prov, "trakt") && !strcasecmp(fonte->midia, "ALL")) return 1;
   const char *tipo = fonte->prov[0] ?
     (!strcasecmp(fonte->midia, "TV") ? "series" : "movie") : fonte->type;
   if (!strcmp(tipo, item->tipo)) return 1;
   if (!strcmp(tipo, "tv")) tipo = "series";
   return (strcmp(tipo, "movie") && strcmp(tipo, "series")) || !strcmp(tipo, item->tipo);
+}
+
+// CABECALHOS DE UMA LISTA DO TRAKT: os da conta (lista privada so abre assim) e,
+// sem vinculo, so a chave do aplicativo, que basta para as publicas. Os textos
+// vivem aqui dentro para sobreviver ao pedido; nao copiar a struct.
+typedef struct { const char *cab[4], *pub[3]; char aut[256], chave[256], chavePub[256]; int conta; } TraktListaCab;
+static int traktListaCab(TraktListaCab *t) {
+  memset(t, 0, sizeof *t);
+  t->conta = trakt_cabecalhos(t->cab, t->aut, sizeof t->aut, t->chave, sizeof t->chave);
+  return trakt_cabecalhos_publicos(t->pub, t->chavePub, sizeof t->chavePub) || t->conta;
+}
+static char *traktListaBaixar(const char *url, TraktListaCab *t) {
+  char *corpo = t->conta ? rede_baixar_com(url, 12, t->cab) : NULL;
+  // Login vencido nao pode levar junto a lista publica, que nunca dependeu dele.
+  if (!corpo && t->pub[0]) corpo = rede_baixar_com(url, 12, t->pub);
+  return corpo;
 }
 
 int desc_colecao_inicial(const ColSource *fonte, const char *base,
@@ -9888,9 +9939,9 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
   nv_perfil_sessao_destravar();
 
   for (pagina = 1; pagina <= VT_VISTOS_PAGINAS_MAX; pagina++) {
-    char *corpo = NULL, cabChave[160];
+    char *corpo = NULL;
+    TraktListaCab tc;
     const char *vetor = "metas", *p = NULL;
-    const char *cab[] = { "trakt-api-version: 2", NULL, NULL };
     int raw = 0, aceitos = 0, novos = 0, fim = 0, pronta = 1, status = 0;
     // Congelar URL/chave/idioma enquanto o perfil ainda e o dono. A trava
     // termina antes de qualquer HTTP, inclusive a consulta do Trakt.
@@ -9899,14 +9950,12 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
       vetor = tmdbMontarUrl(&f, pagina, url, sizeof url);
       pronta = vetor && strlen(url) < sizeof url - 1;
     } else if (prov == 2) {
-      const char *cli = nuvem_trakt_cliente();
-      int w = snprintf(cabChave, sizeof cabChave, "trakt-api-key: %s", cli);
-      cab[1] = cabChave;
+      int w;
       vetor = NULL;
-      pronta = cli[0] && w >= 0 && (size_t)w < sizeof cabChave;
+      pronta = traktListaCab(&tc);
       w = snprintf(url, sizeof url,
         "https://api.trakt.tv/lists/%ld/items/%s?page=%d&limit=40&sort_by=%s&sort_how=%s",
-        f.traktLista, !strcasecmp(f.midia, "TV") ? "show" : "movie", pagina,
+        f.traktLista, traktListaTipo(f.midia), pagina,
         f.ordenar[0] ? f.ordenar : "rank", f.ordem[0] ? f.ordem : "asc");
       pronta = pronta && w >= 0 && (size_t)w < sizeof url;
     } else {
@@ -9930,7 +9979,7 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
     }
     if (!descSessaoAtual()) { free(ids); return 0; }
     corpo = !prov ? colecaoBaixar(url, &status) :
-            prov == 2 ? rede_baixar_com(url, 12, cab) : rede_baixar(url, 12);
+            prov == 2 ? traktListaBaixar(url, &tc) : rede_baixar(url, 12);
     if (!descSessaoAtual()) { free(corpo); free(ids); return 0; }
     if (!colecaoArray(corpo, vetor, &p)) {
       if (!prov) colecaoLog(f.title, origem, f.type, f.catId, f.genre, skip, status, 0,
@@ -10064,20 +10113,16 @@ static void *fioVerTudo(void *u) {
         ok=1;
       }
     } else {
-      // Lista publica do Trakt: so precisa do client id do aplicativo, nao
-      // do token da pessoa (o web faz igual — buildTraktHeaders).
-      const char *cli=nuvem_trakt_cliente();
-      if (cli[0]) {
-        char chave[160];
-        const char *cab[]={"trakt-api-version: 2",NULL,NULL};
-        snprintf(chave,sizeof chave,"trakt-api-key: %s",cli);
-        cab[1]=chave;
+      // KALIDORA (27/12/2026): com o login da pessoa quando ha um. So com o client
+      // id, a lista PRIVADA dela responde 403 e abria como "Nada nesta lista".
+      TraktListaCab tc;
+      if (traktListaCab(&tc)) {
         snprintf(url,sizeof url,
           "https://api.trakt.tv/lists/%ld/items/%s?page=%d&limit=40&sort_by=%s&sort_how=%s",
-          fonte.traktLista,!strcasecmp(fonte.midia,"TV")?"show":"movie",
+          fonte.traktLista,traktListaTipo(fonte.midia),
           skip,fonte.ordenar[0]?fonte.ordenar:"rank",
           fonte.ordem[0]?fonte.ordem:"asc");
-        corpo=rede_baixar_com(url,12,cab);
+        corpo=traktListaBaixar(url,&tc);
         if (corpo) {
           const char *p=*corpo=='['?js_raiz_array(corpo):NULL;
           for(;p&&nl<48;p=js_prox(js_fim(p))) {

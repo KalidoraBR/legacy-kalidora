@@ -923,6 +923,42 @@ int main(int argc, char **argv) {
       salvar(ids[q]);
     }
   }
+  // 27/12: no fim do episodio, o menu de minutagem segura o cartao do proximo.
+  if (quer(argc, argv, "minutagem-fim")) {
+#define TECLAF(k) do { SDL_Event ev; memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = (k); player_evento(&ev); \
+                       ev.type = SDL_KEYUP; player_evento(&ev); quadros(60); } while (0)
+    int t_ = 0, e_ = 0;
+    CatEp eps_[3]; int i_;
+    memset(eps_, 0, sizeof eps_);
+    abrir(&serie); simular(1920, 1080, "", 0, 1);
+    for (i_ = 0; i_ < 3; i_++) {
+      eps_[i_].temporada = serie.temporada; eps_[i_].episodio = serie.episodio + i_;
+      snprintf(eps_[i_].nome, sizeof eps_[i_].nome, "Epis\xc3\xb3""dio %d", serie.episodio + i_);
+      snprintf(eps_[i_].data, sizeof eps_[i_].data, "10 de abril de 2024");
+    }
+    cat_definir_episodios(0, eps_, 3);
+    quadros(10);
+    player_shot_estado(relogio, 2700.0f, 2880.0f, 0, 0, 0, 0);
+    player_shot_minutagem(2, 2, 0, 0);
+    quadros(60);
+    player_shot_estado(relogio, 2850.0f, 2880.0f, 0, 0, 0, 0);
+    quadros(700);
+    fprintf(stderr, "minutagem-fim: proximo=%d janela=%d cartao=%d\n", player_proximo_episodio() != NULL, player_janela_proximo(0), posplay_visivel());
+    salvar("minutagem-fim-1-menu");
+    assert(player_janela_proximo(0));
+    assert(!posplay_visivel());
+    TECLAF(SDLK_RETURN);
+    assert(!posplay_visivel() && !posplay_pediu_episodio(&t_, &e_));
+    salvar("minutagem-fim-2-ok");
+    TECLAF(SDLK_ESCAPE);   // sai do ajuste
+    assert(!posplay_visivel());
+    TECLAF(SDLK_ESCAPE);   // fecha o menu
+    quadros(60);
+    fprintf(stderr, "minutagem-fim: fechou, cartao=%d\n", posplay_visivel());
+    salvar("minutagem-fim-3-fechou");
+    assert(posplay_visivel());
+#undef TECLAF
+  }
   // A47 (lista 8): o ⋯ abre na propria fileira. Pelas teclas do controle.
   if (quer(argc, argv, "a47")) {
     const char *f; int q;

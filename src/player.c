@@ -5825,7 +5825,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // PULAR SOZINHO (#329/#331): abertura/resumo/creditos com marcador e ajuste ligado. Uma vez por
   // trecho (voltar de proposito para dentro dele nao pula de novo), so tocando de verdade.
   if (!ehCanal() && comVideo && tocando && video_ativo() && video_pronto() && !partesAtiva() &&
-      retomadaAplicada && !scrubbing && !retomandoSalto && duracaoReal &&
+      retomadaAplicada && !scrubbing && !retomandoSalto && duracaoReal && !mtAberto &&
       !saindo && !erroFonte && !esperandoFonte && !pedFontes && !pedFaixas &&
       !stream_folha_aberta() && !faixas_aberta() && !episodios_aberto() &&
       !episodios_menu_aberto_qualquer() && !pausao_visivel() &&
@@ -5851,7 +5851,9 @@ void player_atualizar(float dt, Uint32 agora) {
     int aguardaBusca = creditosauto_aguardar(&creditosAuto, video_pos(),
       comVideo && video_pronto() && tocando && !scrubbing && !video_bufferando_ms(),
       comVideo && video_terminou(), SDL_GetTicks());
+    int marcando = mtAberto || mtAtalho;   // o fim do episodio espera a minutagem
     posplay_aguardar_busca(scrubbing || aguardaBusca);
+    posplay_segurar(marcando);
     // Canal ao vivo nao tem "fim": sem a guarda, o relogio reserva cruzaria os
     // 90% em ~1h42 de exibicao e abriria o painel de relacionados no meio da
     // programacao.
@@ -5871,7 +5873,7 @@ void player_atualizar(float dt, Uint32 agora) {
     // a lista pode chegar tarde ou nao chegar).
     int listaConhecida = !eSerie ||
       (cat_n_episodios(idxAtual()) > 0 && !desc_episodios_carregando(idxAtual()));
-    if (!ehCanal() && !meio && ci && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
+    if (!ehCanal() && !meio && !marcando && ci && comVideo && video_pronto() && duracaoSeg >= 120.0f &&
         listaConhecida) {
       const CatEp *px = eSerie ? player_proximo_episodio() : NULL;
       double cr = credEfetivo();
@@ -5881,7 +5883,7 @@ void player_atualizar(float dt, Uint32 agora) {
     } else reacao_player_atualizar(dt, agora, NULL, 0, 0, 0, 0, 0, 0);
     // webOS conserva terminou depois de buscar: confira o fim e o recuo.
     // Espera a lista so enquanto carrega, por no maximo 8 s no EOF.
-    int noFim = !meio && !saindo && fontePrincipal() && video_ativo() && video_terminou() &&
+    int noFim = !meio && !saindo && !marcando && fontePrincipal() && video_ativo() && video_terminou() &&
       !ehCanal() && !scrubbing && !retomandoSalto && !aguardaBusca &&
       duracaoSeg > 1.0f && posSeg >= duracaoSeg - 1.0f && video_pos() >= duracaoSeg - 1.0;
     double agoraEof = monoSeg();
@@ -6699,7 +6701,7 @@ static void desenharAcoesEpisodioCorpo(void){
   // A36 (lista 6): com o cartao do proximo episodio no ar, a pilula "Pular
   // creditos" sai: eram dois botoes brancos iguais disputando o OK. O cartao ja
   // oferece as duas saidas (ficar / assistir o proximo).
-  if(posplay_visivel()){skipFoco=0;return;}
+  if(posplay_visivel()||mtAberto){skipFoco=0;return;}   // nem com o menu de minutagem aberto
   {
     // PULAR ABERTURA/RESUMO/CREDITOS (Glass UI): pilula de verdade no material
     // da ilha, na margem de 96 (era 64). Com o OSD escondido ela fica sozinha,

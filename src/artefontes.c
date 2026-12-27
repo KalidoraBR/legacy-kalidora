@@ -129,10 +129,17 @@ int af_tmdb_fundo_padrao(const char *corpo, const char *base, const char *raiz,
   return 0;
 }
 
+int af_logo_pais(const char *lingua, const char *pais) {
+  if (!lingua || strlen(lingua) < 5 || lingua[2] != '-') return 0;
+  if (!pais || !pais[0]) return 1;
+  if (!strcmp(lingua + 3, pais)) return 0;
+  return !strcmp(lingua, "pt-BR") && !strcmp(pais, "PT") ? 3 : 2;
+}
+
 int af_tmdb_logo(const char *corpo, const char *base, char *fp, size_t n,
                  char *iso, size_t ni) {
   const char *el;
-  char achado[3][160] = { "", "", "" };
+  char achado[5][160] = { "", "", "", "", "" };   // o idioma (por pais), en, sem idioma
   int k;
   if (fp && n) fp[0] = 0;
   if (iso && ni) iso[0] = 0;
@@ -144,17 +151,21 @@ int af_tmdb_logo(const char *corpo, const char *base, char *fp, size_t n,
     if (!js_texto(el, fim, "file_path", caminho, sizeof caminho) || caminho[0] != '/') continue;
     L = strlen(caminho);
     if (L > 4 && !strcmp(caminho + L - 4, ".svg")) continue;   // nao decodifica
-    if (!linguaDe(el, fim, l, sizeof l)) k = 2;
-    else if (base && base[0] && !strncmp(l, base, 2) && !l[2]) k = 0;
-    else if (!strcmp(l, "en")) k = 1;
+    if (!linguaDe(el, fim, l, sizeof l)) k = 4;
+    else if (base && base[0] && !strncmp(l, base, 2) && !l[2]) {
+      char pais[8] = "";
+      js_texto(el, fim, "iso_3166_1", pais, sizeof pais);
+      if ((k = af_logo_pais(base, pais)) > 2) continue;
+    }
+    else if (!strcmp(l, "en")) k = 3;
     else continue;
     // A lista vem da mais votada para a menos: a primeira de cada classe fica.
     if (!achado[k][0]) snprintf(achado[k], sizeof achado[k], "%s", caminho);
   }
-  for (k = 0; k < 3; k++)
+  for (k = 0; k < 5; k++)
     if (achado[k][0]) {
       snprintf(fp, n, "%s", achado[k]);
-      if (iso && ni) snprintf(iso, ni, "%s", k == 0 ? base : k == 1 ? "en" : "und");
+      if (iso && ni) snprintf(iso, ni, "%.*s", k < 3 ? 2 : 3, k < 3 ? base : k == 3 ? "en" : "und");
       return 1;
     }
   return 0;

@@ -2,6 +2,7 @@
 #include "idiomacod.h"
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -217,4 +218,144 @@ int cwo_virada_aceita(long long estreiaMs, long long agoraMs) {
   // Dia da estreia menos o dia de hoje, os dois no calendario UTC.
   hoje = agoraMs - (agoraMs % DIA);
   return (estreiaMs - hoje) / DIA <= 7;
+}
+
+// --- LANCAMENTO EM 1o (ver cwordem.h) ----------------------------------------
+#define LANC_ARQ   "cw-lancamentos.txt"
+#define LANC_MAX   160
+#define LANC_DIA   (24LL * 60LL * 60LL * 1000LL)
+#define LANC_VALE  (60 * LANC_DIA)
+#define LANC_LEMBRA (90 * LANC_DIA)
+#define LANC_INICIO (3 * LANC_DIA)   // na 1a vez, so o que saiu ha pouco sobe
+#define LANC_DESDE "desde"
+typedef struct { int perfil; char id[40]; long long ms; } Lanc;
+static Lanc lanc[LANC_MAX];
+static int nLanc;
+static char lancPend[CWO_FILEIRA_MAX][40];
+static int nLancPend, lancPerfil;
+static long long lancMaiorVisto;
+static unsigned lancDesdeTick, lancUltTick;
+static int (*lancGravar)(const char *, const char *);
+static pthread_mutex_t lancTrava = PTHREAD_MUTEX_INITIALIZER;
+
+static Lanc *lancAchar(int perfil, const char *id) {
+  int i;
+  for (i = 0; i < nLanc; i++)
+    if (lanc[i].perfil == perfil && !strcmp(lanc[i].id, id)) return &lanc[i];
+  return NULL;
+}
+static void lancPor(int perfil, const char *id, long long ms) {
+  Lanc *l = lancAchar(perfil, id);
+  int i;
+  if (!l && nLanc < LANC_MAX) l = &lanc[nLanc++];
+  if (!l) {   // cheia: sai o carimbo mais velho, nunca o "desde"
+    for (i = 0; i < nLanc; i++)
+      if (strcmp(lanc[i].id, LANC_DESDE) && (!l || lanc[i].ms < l->ms)) l = &lanc[i];
+    if (!l) return;
+  }
+  l->perfil = perfil;
+  snprintf(l->id, sizeof l->id, "%s", id);
+  l->ms = ms;
+}
+static void lancSalvar(void) {
+  char *b = malloc((size_t)nLanc * 80 + 1);
+  size_t u = 0;
+  int i;
+  if (!b) return;
+  b[0] = 0;
+  for (i = 0; i < nLanc; i++)
+    u += (size_t)sprintf(b + u, "%d %s %lld\n", lanc[i].perfil, lanc[i].id, lanc[i].ms);
+  lancGravar(LANC_ARQ, b);
+  free(b);
+}
+
+void cwo_lanc_disco(char *(*ler)(const char *), int (*gravar)(const char *, const char *)) {
+  char *b = ler ? ler(LANC_ARQ) : NULL, *p;
+  pthread_mutex_lock(&lancTrava);
+  nLanc = nLancPend = 0;
+  lancGravar = gravar;
+  for (p = b; p && *p && nLanc < LANC_MAX; ) {
+    Lanc l;
+    if (sscanf(p, "%d %39s %lld", &l.perfil, l.id, &l.ms) == 3 && l.ms > 0) lanc[nLanc++] = l;
+    p = strchr(p, '\n');
+    if (p) p++;
+  }
+  pthread_mutex_unlock(&lancTrava);
+  free(b);
+}
+
+long long cwo_lanc_posicao(int perfil, const char *id, long long estreiaMs,
+                           long long vistoMs, long long agoraMs) {
+  const char *p = id ? strchr(id, ':') : NULL;
+  long long r = vistoMs, desde;
+  Lanc *l;
+  int t = 0, e = 0;
+  if (!p || sscanf(p, ":%d:%d", &t, &e) != 2 || e <= 0 || (t == 1 && e == 1)) return vistoMs;
+  if (estreiaMs == CWO_SEM_DATA || vistoMs <= 0 || estreiaMs > agoraMs ||
+      estreiaMs <= vistoMs || agoraMs - estreiaMs > LANC_VALE) return vistoMs;
+  pthread_mutex_lock(&lancTrava);
+  if (lancGravar) {
+    if ((l = lancAchar(perfil, id)) != NULL) r = l->ms > vistoMs ? l->ms : vistoMs;
+    else {
+      l = lancAchar(perfil, LANC_DESDE);
+      desde = l ? l->ms : agoraMs;
+      r = estreiaMs < desde - LANC_INICIO ? estreiaMs : CWO_LANC_TOPO;
+    }
+  }
+  pthread_mutex_unlock(&lancTrava);
+  return r;
+}
+
+void cwo_lanc_publicar(int perfil, const char *const *ids, int n, long long maiorVistoMs,
+                       long long agoraMs) {
+  int i, mudou = 0;
+  pthread_mutex_lock(&lancTrava);
+  if (lancGravar) {
+    if (n > CWO_FILEIRA_MAX) n = CWO_FILEIRA_MAX;
+    mudou = n != nLancPend || perfil != lancPerfil;
+    for (i = 0; i < n; i++) {
+      if (!mudou && strcmp(lancPend[i], ids[i])) mudou = 1;
+      snprintf(lancPend[i], sizeof lancPend[i], "%s", ids[i]);
+    }
+    nLancPend = n;
+    lancPerfil = perfil;
+    lancMaiorVisto = maiorVistoMs;
+    if (mudou) lancDesdeTick = lancUltTick = 0;
+    if (!lancAchar(perfil, LANC_DESDE)) { lancPor(perfil, LANC_DESDE, agoraMs); lancSalvar(); }
+  }
+  pthread_mutex_unlock(&lancTrava);
+}
+
+void cwo_lanc_na_tela(const char *id, unsigned tick, long long agoraMs) {
+  long long carimbo = 0;
+  int i;
+  if (!nLancPend || !id) return;   // leitura sem trava: no pior caso, um quadro depois
+  pthread_mutex_lock(&lancTrava);
+  for (i = 0; i < nLancPend && strcmp(lancPend[i], id); i++) { }
+  if (i < nLancPend && lancGravar) {
+    if (!tick) tick = 1;
+    // Parou de aparecer (outra tela por cima): a conta recomeca.
+    if (!lancDesdeTick || tick - lancUltTick > 500u) lancDesdeTick = tick;
+    lancUltTick = tick;
+    if (tick - lancDesdeTick >= 2000u) {
+      // Sem nada assistido desde os ultimos lancamentos, os novos entram junto
+      // com eles, e ai quem decide e a data de estreia: o mais novo na frente.
+      for (i = 0; i < nLanc; i++)
+        if (lanc[i].perfil == lancPerfil && strcmp(lanc[i].id, LANC_DESDE) && lanc[i].ms > carimbo)
+          carimbo = lanc[i].ms;
+      if (carimbo <= lancMaiorVisto)
+        carimbo = agoraMs > lancMaiorVisto ? agoraMs : lancMaiorVisto + 1;
+      for (i = 0; i < nLanc; ) {   // esquece os antigos
+        if (strcmp(lanc[i].id, LANC_DESDE) && agoraMs - lanc[i].ms > LANC_LEMBRA) lanc[i] = lanc[--nLanc];
+        else i++;
+      }
+      for (i = 0; i < nLancPend; i++) lancPor(lancPerfil, lancPend[i], carimbo);
+      printf("[home] %d lancamento(s) visto(s) em 1o no Continuar assistindo\n", nLancPend);
+      fflush(stdout);
+      nLancPend = 0;
+      lancDesdeTick = lancUltTick = 0;
+      lancSalvar();
+    }
+  }
+  pthread_mutex_unlock(&lancTrava);
 }

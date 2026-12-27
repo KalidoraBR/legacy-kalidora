@@ -835,7 +835,7 @@ static int consultarTmdb(ArfPedido *p, int alt, char *valor, size_t n) {
   resp = rede_baixar(api, 8);
   if (!resp) return -2;
   if (alt == 2) {
-    int ok = af_tmdb_logo(resp, base, valor, n, NULL, 0);
+    int ok = af_tmdb_logo(resp, desc_tmdb_idioma(), valor, n, NULL, 0);
     free(resp);
     return ok ? 1 : -1;
   }

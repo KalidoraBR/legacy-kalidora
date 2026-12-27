@@ -72,6 +72,11 @@ static int quadroFilmeDecide(float dt, double pos, double dur) {
 static void abrirPainel(void) {
   posplay_fechar();
   aquecer(3600.0, 1);
+  // KALIDORA (27/12): marcando a minutagem, o cartao espera; ao fechar, ele vem.
+  posplay_segurar(1);
+  posplay_atualizar(0.016f, 984, 2999.0, 3600.0, 1, 0, 1);
+  assert(!posplay_visivel() && !posplay_recusado());
+  posplay_segurar(0);
   posplay_atualizar(0.016f, 1000, 3000.0, 3600.0, 1, 0, 1);
   assert(posplay_visivel());
 }

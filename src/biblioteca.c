@@ -966,11 +966,12 @@ static void executarAcao(int a) {
                                      : "Tirada da Home");
     return;
   }
-  // TIPO. /lists/<id>/items pede UM tipo por vez — e assim que descoberta.c
-  // monta a URL, e o Simkl separa /sync/all-items/movies de /shows do mesmo
-  // jeito. Entao a troca e explicita em vez de fingir uma lista mista.
+  // TIPO. No Trakt: Todos, Filmes, Series. O Simkl separa /sync/all-items/movies
+  // de /shows, entao la sao so os dois.
   snprintf(abertaMidia, sizeof abertaMidia, "%s",
-           strcasecmp(abertaMidia, "TV") ? "TV" : "MOVIE");
+           !strcasecmp(abertaMidia, "ALL") ? "MOVIE" : strcasecmp(abertaMidia, "TV") ? "TV"
+           : aberta.fonte == LST_TRAKT ? "ALL" : "MOVIE");
+  abertaTrocou = 1;   // escolha da pessoa: "Filmes" vazio fica vazio
   lst_abrir(&aberta, abertaMidia);
   remapear(0);
   foco.coluna = acaoSel;
@@ -1249,7 +1250,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   lerPref();
   atualizarFonte();
   if (estado() == EST_ITENS && temAberta && !abertaTrocou && !lst_itens_carregando() &&
-      lst_itens_n() == 0 && !strcasecmp(abertaMidia, "MOVIE")) {
+      !lst_itens_erro() && lst_itens_n() == 0 && !strcasecmp(abertaMidia, "MOVIE")) {
     abertaTrocou = 1;
     snprintf(abertaMidia, sizeof abertaMidia, "TV");
     printf("[listas] %s sem filmes: abrindo as series\n", aberta.titulo);
@@ -1740,7 +1741,7 @@ static void desenhaAcoes(void) {
                        rot = !lst_aceita_home(&aberta, &porque) ? "Adicionar à Home"
                            : ligada ? "Na Home" : "Adicionar à Home"; }
     else             { ligada = 0;
-                       rot = strcasecmp(abertaMidia, "TV") ? "Filmes" : "Séries"; }
+                       rot = !strcasecmp(abertaMidia, "ALL") ? "Todos" : strcasecmp(abertaMidia, "TV") ? "Filmes" : "Séries"; }
     r.w = larguraAcao(rot);
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroAcao, NULL, a, 0);
     cor = pilula(r, 0.5f, animPick[a], ligada);
@@ -1786,8 +1787,11 @@ static void desenhaVazio(void) {
     // nenhuma — visto na captura, nao deduzido.
     dica = "↑ Voltar às ações   ·   Voltar: lista de listas";
     if (lst_itens_carregando()) { l1 = "Carregando os títulos"; l2 = "Um instante."; }
+    else if (lst_itens_erro()) { l1 = "Não foi possível abrir esta lista";
+           l2 = "Volte e abra de novo. Se continuar, confira a conta do Trakt em Ajustes."; }
     else { l1 = "Nada nesta lista";
-           l2 = "Uma lista do Trakt vem por tipo: experimente trocar entre Filmes e Séries."; }
+           l2 = !strcasecmp(abertaMidia, "ALL") ? "Os filmes e séries que você puser nela no Trakt aparecem aqui."
+              : "Uma lista do Trakt vem por tipo: experimente trocar entre Filmes e Séries."; }
   } else if (estado() == EST_LISTAS) {
     // O AVISO DA FONTE VEM DO MODULO e diz o que falta (sem conta do Trakt, sem
     // vinculo do Simkl, nada fixado). Uma frase generica aqui esconderia

@@ -633,6 +633,8 @@ object NvPlayer {
         lateinit var renderizadores: androidx.media3.exoplayer.DefaultRenderersFactory
         lateinit var fabricaMidia: DefaultMediaSourceFactory
         var fontePrecarregada: PreloadMediaSource? = null
+        // Trailer do YouTube (src/trailerytb.c): "<idioma do audio>,<altura maxima>".
+        var trailer = ""
         var fioPreparo: HandlerThread? = null
         var seletorPreparo: DefaultTrackSelector? = null
         var capacidadesPreparo: androidx.media3.exoplayer.RendererCapabilitiesList? = null
@@ -1269,6 +1271,7 @@ object NvPlayer {
             Triple(50_000, 150_000, minOf(preset.toLong() shl 20, heap / 3).toInt())
         else Triple(50_000, 50_000, autoBytes)
         val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando), maxMs, if (preparando) idiomaAudio else "")
+        r.trailer = url.substringAfter("#nvtrailer=", "")
         try {
             val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
@@ -1379,6 +1382,14 @@ object NvPlayer {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
         r.p.trackSelectionParameters = r.p.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        if (r.trailer.isNotEmpty()) {
+            val idioma = r.trailer.substringBefore(',')
+            val altura = r.trailer.substringAfter(',', "").toIntOrNull() ?: 0
+            val b = r.p.trackSelectionParameters.buildUpon()
+            if (idioma.isNotEmpty()) b.setPreferredAudioLanguage(idioma)
+            if (altura > 0) b.setMaxVideoSize(Int.MAX_VALUE, altura)
+            r.p.trackSelectionParameters = b.build()
+        }
     }
 
     private fun abrirMain(url: String, cabecalhos: String, reabrindo: Boolean,

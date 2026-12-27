@@ -68,6 +68,10 @@ void posplay_troca_manual(void);
 // Seek automatico em voo: suspende so a contagem/pedido automatico. OK segue
 // disponivel; o player libera quando o video progride ou termina de verdade.
 void posplay_aguardar_busca(int aguardar);
+// KALIDORA (27/12): com o menu "Marcar minutagem" aberto o cartao espera. Ele
+// subia junto com o menu e ficava com as teclas: o OK de marcar o encerramento
+// caia no cartao. Ao fechar o menu, ele aparece (se nao foi dispensado).
+void posplay_segurar(int sim);
 // O titulo do cartao, ja conferido pelo id (-1 = nenhum). Para teste (#190).
 int  posplay_indice(void);
 

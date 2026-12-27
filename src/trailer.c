@@ -21,7 +21,7 @@ static int    aberto, cheia, comSom;
 static unsigned geracao;   // invalida a prova do player mesmo depois do trailer fechar
 static int    falhouUltima;
 static GfxRect rect;
-static char   fonteAtual[1024];
+static char   fonteAtual[2560];   // o HLS do YouTube passa de 1200 letras
 static Uint32 abertoEm;   // SDL_GetTicks da abertura da fonte atual, para o log
 static int    dono;       // TRAILER_DONO_* (trailer.h)
 static int    noCartao;   // trailer_no_cartao: quadro inteiro encaixado no .tpk

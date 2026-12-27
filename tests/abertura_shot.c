@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
   // TEMPOS: Padrao (com o logo Classico) e So esmaece seguram 350 ms e saem em 560;
   // Direto nao segura e sai em 220.
   for (estilo = 0; estilo < 3; estilo++) {
-    int logo2 = estilo < 2;    // Padrao + Novo e a abertura das fitas, abaixo
+    int logo2 = estilo < 2;    // Padrao + Novo e a entrada pelo play, abaixo
     config(dir, logo2, estilo, 0);
     assert(ajustes_abertura() == estilo && ajustes_logo_app() == logo2);
     abertura_iniciar("deploy/app/art");
@@ -119,30 +119,38 @@ int main(int argc, char **argv) {
   quadro(t0, 1); quadro(t0 + 1499, 1); assert(abertura_ativa());
   quadro(t0 + 1500, 1); quadro(t0 + 1500 + 561, 1); assert(!abertura_ativa());
 
-  // AS TRES FITAS (KALIDORA): a animacao inteira toca (1,4 s + respiro de 0,25) e a
-  // saida leva 480 ms; um quadro longo nao a come; com artes em voo para sempre, sai
-  // em 2600 ms; e uma tecla a encurta.
+  // ENTRAR PELO PLAY (KALIDORA): 1,45 s ate a saida e 0,55 s de saida; um quadro longo
+  // nao come a animacao; com artes em voo para sempre, sai em 3000 ms; uma tecla a
+  // encurta; e main.c so desenha a home inteira com a marca parada.
   config(dir, 0, 0, 0);
   abertura_iniciar("deploy/app/art");
-  { static const int FOTO[] = { 304, 496, 688, 880, 1056, 1200, 1504, 1840, 1936, 2016 };
-    Uint32 t; int f = 0;
-    for (t = 0; t <= 2016; t += 16) {
+  { static const int FOTO[] = { 160, 304, 496, 800, 1200, 1600, 1712, 1808, 1904, 1984 };
+    Uint32 t; int f = 0, foto = 0;
+    for (t = 0; t <= 1984; t += 16) {
+      int b = abertura_por_baixo();
+      if (t <= 1088) assert(b == AB_BAIXO_CANTO);
+      if (t >= 1120 && t <= 1440) assert(b == AB_BAIXO_NORMAL);
+      if (b == AB_BAIXO_FOTO) foto++;
       quadro(t0 + t, 0); assert(abertura_ativa());
-      if (f < 10 && (int)t == FOTO[f]) { snprintf(nome, sizeof nome, "%s-fitas-%02d.png", saida, f++); grava(nome, w); }
+      if (f < 10 && (int)t == FOTO[f]) { snprintf(nome, sizeof nome, "%s-play-%02d.png", saida, f++); grava(nome, w); }
     }
-    assert(f == 10);
-    for (; t <= 2200; t += 16) quadro(t0 + t, 0);
+    assert(f == 10 && foto == 1);
+    for (; t <= 2100; t += 16) quadro(t0 + t, 0);
     assert(!abertura_ativa()); }
   abertura_iniciar("deploy/app/art");
   quadro(t0, 0); quadro(t0 + 1700, 0); quadro(t0 + 2300, 0); assert(abertura_ativa());   // dois engasgos: ainda no comeco
-  quadro(t0 + 2600, 1); quadro(t0 + 3081, 1); assert(!abertura_ativa());
+  assert(abertura_por_baixo() == AB_BAIXO_CANTO);
+  { Uint32 t; for (t = 2316; t <= 3000; t += 16) quadro(t0 + t, 1); assert(abertura_ativa());
+    for (; t <= 3650; t += 16) quadro(t0 + t, 1); assert(!abertura_ativa()); }
   abertura_iniciar("deploy/app/art");
-  quadro(t0, 1); abertura_tecla(); assert(abertura_ativa());
+  { Uint32 t; quadro(t0, 1); abertura_tecla(); assert(abertura_ativa());
+    for (t = 16; t <= 1500; t += 16) quadro(t0 + t, 1); assert(!abertura_ativa()); }
   config(dir, 0, 0, 1);   // animacoes reduzidas: a marca parada de sempre
   assert(ajustes_animacoes_reduzidas());
   abertura_iniciar("deploy/app/art");
+  assert(abertura_por_baixo() == AB_BAIXO_NORMAL);
   quadro(t0, 0); quadro(t0 + 350, 0); quadro(t0 + 350 + 561, 0); assert(!abertura_ativa());
-  puts("fitas: tempos ok");
+  puts("entrar pelo play: tempos ok");
 
   // CAPTURAS: cada logo, parada e meio da saida (Padrao).
   for (logo = 0; logo < 2; logo++) {

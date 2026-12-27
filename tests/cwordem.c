@@ -11,6 +11,10 @@
 #define DIA (24LL * 60 * 60 * 1000)
 static const long long AGORA = 1790000000000LL;
 
+static char lancTexto[8192];
+static char *lancLer(const char *n) { (void)n; return strdup(lancTexto); }
+static int lancGrava(const char *n, const char *t) { (void)n; snprintf(lancTexto, sizeof lancTexto, "%s", t); return 1; }
+
 int main(void) {
   // Chegam na ordem por instante (o mais recente primeiro), como
   // montarContinuar entrega:
@@ -129,6 +133,33 @@ int main(void) {
     cwo_conta_definir(NULL, 0);
     assert(!cwo_conta_a_seguir("tt1:4:10")); }
   puts("ok  #199 ids do a seguir da conta");
+  // KALIDORA (27/12): lancamento em 1o.
+  { const char *a = "tt1:2:5", *b = "tt2:1:4", *d[2];
+    const long long H = 3600000LL, V = AGORA - 10 * DIA;
+    d[0] = a; d[1] = b;
+    assert(cwo_lanc_posicao(1, a, AGORA - H, V, AGORA) == V);        // sem disco, nada age
+    cwo_lanc_disco(lancLer, lancGrava);
+    assert(cwo_lanc_posicao(1, a, AGORA - H, V, AGORA) == CWO_LANC_TOPO);
+    assert(cwo_lanc_posicao(1, a, AGORA + H, V, AGORA) == V);        // ainda nao saiu
+    assert(cwo_lanc_posicao(1, a, V - H, V, AGORA) == V);            // a pessoa e que esta atrasada
+    assert(cwo_lanc_posicao(1, a, CWO_SEM_DATA, V, AGORA) == V);
+    assert(cwo_lanc_posicao(1, "tt9:1:1", AGORA - H, V, AGORA) == V);
+    assert(cwo_lanc_posicao(1, a, AGORA - 5 * DIA, V, AGORA) == AGORA - 5 * DIA);   // 1a vez: so os de 3 dias
+    cwo_lanc_publicar(1, d, 1, AGORA - H, AGORA);
+    cwo_lanc_na_tela(a, 1000, AGORA); cwo_lanc_na_tela(a, 1400, AGORA);
+    assert(cwo_lanc_posicao(1, a, AGORA - H, V, AGORA) == CWO_LANC_TOPO);   // ainda nao deu 2 s
+    cwo_lanc_na_tela(a, 9000, AGORA);                                       // sumiu: recomeca
+    { unsigned t; for (t = 9000; t <= 11000; t += 100) cwo_lanc_na_tela(a, t, AGORA); }
+    assert(cwo_lanc_posicao(1, a, AGORA - H, V, AGORA + DIA) == AGORA);     // carimbado
+    assert(cwo_lanc_posicao(2, a, AGORA - H, V, AGORA) == CWO_LANC_TOPO);   // outro perfil nao herda
+    cwo_lanc_disco(lancLer, lancGrava);                                     // reabriu o app
+    assert(cwo_lanc_posicao(1, a, AGORA - H, V, AGORA + DIA) == AGORA);
+    // Outro lancamento, sem nada assistido depois: entra junto, e a data decide.
+    cwo_lanc_publicar(1, &d[1], 1, AGORA - H, AGORA + DIA);
+    { unsigned t; for (t = 1; t <= 2101; t += 100) cwo_lanc_na_tela(b, t, AGORA + DIA); }
+    assert(cwo_lanc_posicao(1, b, AGORA + H, V, AGORA + DIA) == AGORA);
+    cwo_lanc_disco(NULL, NULL); }
+  puts("ok  lancamento em 1o: sobe, carimba ao ser visto, nao volta sozinho");
   puts("cwordem: tudo ok");
   return 0;
 }

@@ -317,6 +317,9 @@ static void conferir(const char *rotulo, const char *const *esperado, int n) {
     }
 }
 
+static char *lerNada(const char *n) { (void)n; return NULL; }
+static int gravaNada(const char *n, const char *t) { (void)n; (void)t; return 1; }
+
 int main(void) {
   prog_definir_relogio(relogioProg);
   agoraMs = (long long)time(NULL) * 1000LL;
@@ -616,6 +619,36 @@ int main(void) {
     assert(!strcmp(lote[0].imdb, "tt9000") && !strcmp(lote[29].imdb, "tt9029"));
     puts("ok  teto 40: 30 itens de progresso entregam 30 cards (#205)");
     nTabela = 0; tabela = FALSO; fonteTeste = 0; }
+  // KALIDORA (27/12): episodio novo de serie acompanhada em 1o, com a montagem de verdade.
+  { static Falso L[4]; CatItem lote[CONT_MAX]; int k, nc; unsigned t;
+    long long H = 3600000LL;
+    const char *ids[4] = { "tt501", "tt502:3:4", "tt503:2:7", "tt504:1:9" };
+    long long quando[4] = { 1, 26, 300, 200 }, est[4] = { 0, -40, -1, 0 };
+    for (k = 0; k < 4; k++) {
+      snprintf(L[k].id, sizeof L[k].id, "%s", ids[k]);
+      L[k].seguir = k > 0; L[k].prog = k ? 0 : 40;
+      L[k].quando = agoraMs - quando[k] * H; L[k].estreiaDias = est[k];
+    }
+    L[3].estreiaDias = 5;   // ainda nao foi ao ar
+    tabela = L; nTabela = 4; fonteTeste = 2; modoTeste = CWO_PADRAO;
+    cwo_lanc_disco(NULL, NULL);
+    nc = montarContinuar(lote, CONT_MAX);
+    printf("antes:"); for (k = 0; k < nc; k++) printf(" %s", lote[k].imdb); puts("");
+    assert(!strcmp(lote[0].imdb, "tt501"));
+    cwo_lanc_disco(lerNada, gravaNada);
+    nc = montarContinuar(lote, CONT_MAX);
+    printf("agora:"); for (k = 0; k < nc; k++) printf(" %s", lote[k].imdb); puts("");
+    assert(nc == 4 && !strcmp(lote[0].imdb, "tt503:2:7") && !strcmp(lote[1].imdb, "tt501"));
+    assert(!strcmp(lote[2].imdb, "tt502:3:4"));
+    for (t = 1; t < 2200; t += 100) cwo_lanc_na_tela("tt503:2:7", t, agoraMs);
+    nc = montarContinuar(lote, CONT_MAX);
+    assert(!strcmp(lote[0].imdb, "tt503:2:7"));              // visto, segue na frente
+    L[0].quando = agoraMs + H;                                // assistiu a outra coisa depois
+    nc = montarContinuar(lote, CONT_MAX);
+    printf("depois de assistir a outro:"); for (k = 0; k < nc; k++) printf(" %s", lote[k].imdb); puts("");
+    assert(!strcmp(lote[0].imdb, "tt501") && !strcmp(lote[1].imdb, "tt503:2:7"));
+    cwo_lanc_disco(NULL, NULL);
+    puts("ok  lancamento em 1o na montagem"); nTabela = 0; tabela = FALSO; fonteTeste = 0; }
   puts("cwordem_desc: tudo ok");
   return 0;
 }

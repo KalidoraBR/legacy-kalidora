@@ -72,6 +72,7 @@
 #include "detail.h"
 #include "dados.h"
 #include "androidcache.h"
+#include "cwordem.h"
 #include "negcache.h"
 #include "p2pmotor.h"
 #include <pthread.h>
@@ -1140,6 +1141,7 @@ int main(int argc, char **argv) {
   nv_android_cache_trim_fundo();   // KALIDORA (08/12): a abertura nao espera a varredura
 #endif
   dados_espaco_iniciar(dirArte);
+  cwo_lanc_disco(dados_ler, dados_gravar);   // KALIDORA (27/12): lancamento em 1o no Continuar assistindo
   negcache_disco(dados_ler, dados_gravar_leve);   // 404 de API de metadados lembrado entre arranques
   #ifdef NV_LEVE
   printf("[leve] build de diagnostico: pool de fios 12, sem canal de avisos, sem recomendacoes, sem sync periodico, sem GIF de foco\n");
@@ -1765,7 +1767,13 @@ int main(int argc, char **argv) {
   // Android e a abertura do .wgt seguem o que ficou gravado (idempotente).
   iconeapp_iniciar(dirArte);
   { char *g = dados_ler("iconeapp-arte.txt");   // art changed since last apply -> apply again
-    if (iconeapp_arte_mudou(iconeapp_atual(), g)) iconeapp_aplicar_plataforma();
+    int reaplicar = iconeapp_arte_mudou(iconeapp_atual(), g);
+#ifdef NV_ANDROID
+    // KALIDORA: o alias do Original mudou de nome (.Icone_kalidora) e nasce ligado;
+    // quem usa outro icone ficaria com duas entradas. Idempotente.
+    if (iconeapp_atual() != 0) reaplicar = 1;
+#endif
+    if (reaplicar) iconeapp_aplicar_plataforma();
     free(g); }
   ajustes_idioma_auto_iniciar(aoMudarIdiomaAuto);
   // A estrutura persistida só pode ser comparada após carregar a configuração.
@@ -2192,7 +2200,7 @@ int main(int argc, char **argv) {
     Uint64 t0 = NV_T0();
     tex_upl_n = 0; tex_upl_bytes = 0;
     gputempo_quadro_inicio();   // the GPU clock brackets uploads + draw
-    tex_bombear(3);
+    tex_bombear(abertura_ativa() && abertura_por_baixo() == AB_BAIXO_CANTO ? 1 : 3);
     fBomb = NV_DT(t0);
     fUplN = tex_upl_n; fUplB = tex_upl_bytes;
     t0 = NV_T0();
@@ -2287,7 +2295,30 @@ int main(int argc, char **argv) {
     t0 = NV_T0();
     txt_novo_quadro();
     ponteiro_quadro(agora);
-    app_desenhar(agora);
+    { int baixo = abertura_ativa() ? abertura_por_baixo() : AB_BAIXO_NORMAL;
+      static int coberta;
+      if (baixo == AB_BAIXO_CANTO) {
+        GLint vp[4];
+        glGetIntegerv(GL_VIEWPORT, vp);
+        glViewport(vp[0], vp[1], 64, 36);
+        gfx_mudo(1);
+        app_desenhar(agora);
+        gfx_ambiente_descarregar();
+        gfx_mudo(0);
+        glViewport(vp[0], vp[1], vp[2], vp[3]);
+        coberta = 1;
+      } else {
+        // O vidro pode ter guardado o canto como se fosse a tela.
+        if (coberta) { gfx_vidro_sujar(); coberta = 0; }
+        if (baixo == AB_BAIXO_FOTO && gfx_snap_ok()) {
+          gfx_snap_comecar();
+          glClear(GL_COLOR_BUFFER_BIT);
+          app_desenhar(agora);
+          gfx_snap_terminar();
+          abertura_foto(1);
+        } else app_desenhar(agora);
+      }
+    }
     if (perftv_enabled) snprintf(perfScreen, sizeof perfScreen, "%s", perfTvScreen());
     // A abertura (#213) cobre os primeiros quadros, com a home montando por baixo.
     if (abertura_ativa()) {

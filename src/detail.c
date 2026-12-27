@@ -46,6 +46,7 @@ static TituloTempo detalheTempo;
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#include "trailerytb.h"
 #include "player.h"
 #include "agenda.h"
 #include "agendaui.h"
@@ -512,7 +513,7 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
   const CatItem *ci = cat_item(idx);
   TrailerCandidatos c;
   const char *u = NULL;
-  int q = 0, aj = trailerfonte_ajuste(), tz = trailerfonte_tizen();
+  int q = 0, aj = trailerfonte_ajuste(), tz = trailerfonte_tizen(), ytResp = 1;
   TrailerDecisao d;
   memset(&c, 0, sizeof c);
   if (qual) *qual = 0;
@@ -530,10 +531,20 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
   if (k >= 0 && k < extras_n_trailers() && extras_trailer_yt(k)[0]) c.youtube = extras_trailer_yt(k);
   else if (extras_n_trailers() > 0 && extras_trailer_yt(0)[0]) { k = 0; c.youtube = extras_trailer_yt(0); }
   c.youtubeIdiomaPreferido = extras_trailer_idioma_preferido(k);
+#elif NV_TRAILER_YTB
+  // YOUTUBE NATIVO (trailerytb.h): o id do TMDB vira um HLS. O do idioma da
+  // pessoa passa na frente da Apple/IMDb e, enquanto nao chega, segura a fila.
+  { int kt = k >= 0 && k < extras_n_trailers() ? k : 0;
+    const char *id = extras_trailer_yt(kt);
+    c.youtubeIdiomaPreferido = extras_trailer_idioma_preferido(kt);
+    ytResp = !id[0] || trailerytb_respondeu(id);
+    c.youtube = trailerytb_url(id);
+    if (c.youtubeIdiomaPreferido > 0) c.youtubeIdiomaPreferido = !ytResp ? -1 : c.youtube ? 1 : 0;
+  }
 #else
   (void)k;
 #endif
-  c.youtubeRespondeu = !extras_carregando();
+  c.youtubeRespondeu = !extras_carregando() && ytResp;
   d = cheia ? trailerfonte_escolher_cheia(aj, tz, trailerfonte_com_som(tz), &c, &u, &q)
             : trailerfonte_escolher(aj, tz, &c, &u, &q);
   if (d == TRF_ABRE) {
@@ -2912,8 +2923,7 @@ static void maisDisponiveis(int d[DMAIS_N]) {
   d[DMAIS_FONTES] = d[DMAIS_ASSISTIDO] = d[DMAIS_ALEATORIO] = d[DMAIS_LEMBRAR] = d[DMAIS_AMIGOS] = 0;
   if (ajustes_layout_novo() && !carro && !detalheRetrato()) {   // nlAtivo(), definida abaixo
     AmigosTitulo am;
-    d[DMAIS_TRAILER] = 0;   // tem linha propria na lista
-    d[DMAIS_FONTES] = 1;
+    d[DMAIS_TRAILER] = 0;   // tem linha propria na lista (e Fontes tambem)
     d[DMAIS_ASSISTIDO] = !ehSerie();
     d[DMAIS_ALEATORIO] = temAleatorio();
     d[DMAIS_LEMBRAR] = temLembrar();
@@ -2973,6 +2983,7 @@ static int nlLista(int out[NL_MAX]) {
   out[n++] = ACAO_PRIMARIO;
   if (ehSerie()) out[n++] = ACAO_EPISODIOS;
   if (temInicio()) out[n++] = ACAO_INICIO;
+  out[n++] = ACAO_FONTES;   // KALIDORA (27/12/2026): saiu do "Mais opcoes"
   if (temTrailer()) out[n++] = ACAO_TRAILER;
   out[n++] = ACAO_LISTA;
   if (temNota()) out[n++] = ACAO_NOTA;
@@ -3012,13 +3023,46 @@ static int acaoEm(int n) {
 // Toca o trailer `k` em TELA CHEIA (o OK numa miniatura da fileira e o botao
 // "Assistir trailer" da linha de acoes passam por aqui). Voltar fecha o trailer
 // (trailer_evento) e a pagina continua com o mesmo foco.
+#if NV_TRAILER_YTB
+// O TRAILER DO YOUTUBE CHEGA DEPOIS DO OK: a URL so e pedida quando a pessoa vai
+// ver (poucos pedidos). `trailerPend` guarda o OK ate a resposta; qualquer tecla
+// desiste. `trailerYtId` e o que esta aberto, para trocar de fonte se ele falhar.
+static int    trailerPend, trailerPendK, trailerPendExato, trailerYtCheia;
+static Uint32 trailerPendAte;
+static char   trailerYtId[16];
+static void trailerYtAbriu(const char *id, int cheia) {
+  snprintf(trailerYtId, sizeof trailerYtId, "%s", id ? id : ""); trailerYtCheia = cheia;
+}
+// Pede o YouTube quando e a vez dele: idioma da pessoa, fonte fixa ou nada na
+// Apple e no IMDb.
+static void trailerYtPedir(int k) {
+  const CatItem *ci = cat_item(idx);
+  int kt = k >= 0 && k < extras_n_trailers() ? k : 0, aj = trailerfonte_ajuste();
+  const char *id = extras_trailer_yt(kt);
+  if (!ci || !id[0] || aj == TRF_APPLE || aj == TRF_IMDB) return;
+  if (aj == TRF_YOUTUBE || extras_trailer_idioma_preferido(kt) > 0 ||
+      (trailerapple_respondeu(ci->imdb) && !trailerapple_url(ci->imdb) &&
+       trailerimdb_respondeu(ci->imdb) && !trailerimdb_url(ci->imdb, NULL)))
+    trailerytb_pedir(id);
+}
+#endif
+// KALIDORA: pedido pelo botao, em tela cheia, toca COM SOM. O ajuste "Som do
+// trailer" (desligado de fabrica) segue valendo para o que comeca sozinho.
+#if NV_TRAILER_YTB
+#define TRAILER_SOM_CHEIA 1
+#else
+#define TRAILER_SOM_CHEIA ajustes_trailer_som()
+#endif
 static void tocarTrailerCheio(int k) {
   int qual = 0;
   const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1) : NULL;
   if (u) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     trailerEtapa = 0; trailerPrazo = 0;   // tela cheia: so o teclado fecha
-    trailer_abrir(u, tela, ajustes_trailer_som(), 1);
+    trailer_abrir(u, tela, TRAILER_SOM_CHEIA, 1);
+#if NV_TRAILER_YTB
+    trailerYtAbriu(qual == TRF_YOUTUBE ? extras_trailer_yt(k < extras_n_trailers() ? k : 0) : "", 1);
+#endif
 #ifdef __EMSCRIPTEN__
     // Same deadline/fallback ladder as autoplay (trailerEscada), fullscreen.
     trailerEtapa = qual;
@@ -3039,10 +3083,60 @@ static void tocarTrailerCheio(int k) {
     trailerEtapa = 0; trailerPrazo = 0;
     trailer_abrir(extras_trailer_yt(k), tela, ajustes_trailer_som(), 1);
   }
+#elif NV_TRAILER_YTB
+  else if (trailer_suportado() && !trailerPend) {
+    trailerPend = 1; trailerPendK = k; trailerPendExato = 0;
+    trailerPendAte = SDL_GetTicks() + 20000;
+    trailerYtPedir(k);
+    player_toast_ex(i18n("Abrindo o trailer…"), 4000, "aj_clapperboard", 0);
+  }
 #else
   else extras_trailer_abrir(k);
 #endif
 }
+#if NV_TRAILER_YTB
+// O cartao `k` da fileira de trailers: aquele video do YouTube, e nao o da Apple.
+static void tocarTrailerDoCartao(int k) {
+  const char *id = extras_trailer_yt(k);
+  if (!trailer_suportado() || !id[0]) { tocarTrailerCheio(k); return; }
+  trailerPend = 1; trailerPendK = k; trailerPendExato = 1;
+  trailerPendAte = SDL_GetTicks() + 20000;
+  trailerytb_pedir(id);
+  if (!trailerytb_url(id)) player_toast_ex(i18n("Abrindo o trailer…"), 4000, "aj_clapperboard", 0);
+}
+static void trailerYtPasso(Uint32 agora, int podeAbrir) {
+  // O que estava no ar falhou: conta como sem trailer e a fila anda.
+  if (trailerYtId[0] && !trailer_aberto()) {
+    int falhou = trailer_falhou(), eraCheia = trailerYtCheia;
+    if (falhou) trailerytb_falhou(trailerYtId);
+    trailerYtId[0] = 0;
+    if (falhou && podeAbrir) { if (eraCheia) tocarTrailerCheio(0); else trailerTentado = 0; }
+  }
+  if (!trailerPend) return;
+  if (!podeAbrir || trailer_cheia()) { trailerPend = 0; return; }
+  if (trailerPendExato) {
+    const char *id = extras_trailer_yt(trailerPendK), *u = trailerytb_url(id);
+    if (u) {
+      GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+      trailerPend = 0;
+      trailer_abrir(u, tela, TRAILER_SOM_CHEIA, 1);
+      trailerYtAbriu(id, 1);
+      return;
+    }
+    if (!trailerytb_respondeu(id) && (Sint32)(agora - trailerPendAte) < 0) return;
+  } else {
+    trailerYtPedir(trailerPendK);
+    if (trailerFonte(trailerPendK, NULL, 1)) { trailerPend = 0; tocarTrailerCheio(trailerPendK); return; }
+    { const CatItem *ci = cat_item(idx);
+      const char *id = extras_trailer_yt(trailerPendK < extras_n_trailers() ? trailerPendK : 0);
+      int falta = extras_carregando() || (ci && (!trailerapple_respondeu(ci->imdb) || !trailerimdb_respondeu(ci->imdb))) ||
+                  (id[0] && trailerfonte_ajuste() != TRF_APPLE && trailerfonte_ajuste() != TRF_IMDB && !trailerytb_respondeu(id));
+      if (falta && (Sint32)(agora - trailerPendAte) < 0) return; }
+  }
+  trailerPend = 0;
+  player_toast_ex(i18n("Não foi possível abrir este trailer"), 4000, "aj_triangle-alert", 1);
+}
+#endif
 
 #ifdef __EMSCRIPTEN__
 static void trailerEscada(Uint32 agora, int topo) {
@@ -3226,6 +3320,9 @@ static void executarMais(int dm) {
 }
 
 static void detail_evento_(const SDL_Event *e) {
+#if NV_TRAILER_YTB
+  if (e->type == SDL_KEYDOWN) trailerPend = 0;
+#endif
   if (musicaui_aberta()) { musicaui_evento(e); return; }
   pediuRelogio = 0;
   if (sinopse_aberta()) {
@@ -3589,7 +3686,11 @@ static void detail_evento_(const SDL_Event *e) {
       // Apple la e so video e o dono nao quer troca para o YouTube por som.
       // No .tpk a tela cheia tem som, e por isso o IMDb (MP4 com audio) vem
       // antes da Apple (so video) em Automatico — trailerFonte(..., 1), #178.
+#if NV_TRAILER_YTB
+      tocarTrailerDoCartao(foco.coluna);
+#else
       tocarTrailerCheio(foco.coluna);
+#endif
     } else if (foco.fileira == SEC_ESTUDIOS) {
       // OK num logo abre o browse daquela produtora/rede no vertudo — e a
       // mesma pasta sintetica TMDB que as colecoes usam (issue #44), montada
@@ -4189,6 +4290,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     else if (!trailerDesde) trailerDesde = agora;
     if (trailer_aberto() && !trailer_cheia() && !topo) trailer_fechar();
     if (saindo && trailer_aberto()) trailer_fechar();
+#if NV_TRAILER_YTB
+    trailerYtPasso(agora, !saindo && !pedReproduzir && !pedFontes && !player_aberto());
+    if (!trailerTentado && trailerDesde && topo && !trailer_aberto() &&
+        agora - trailerDesde >= NV_TRAILER_ESPERA_MS && ajustes_trailer_auto()) trailerYtPedir(0);
+#endif
     if (!trailer_aberto() && !trailerTentado && trailerDesde && topo &&
         agora - trailerDesde >= NV_TRAILER_ESPERA_MS &&
         ajustes_trailer_auto()) {
@@ -4198,6 +4304,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
         trailerTentado = 1;
         trailer_abrir(u, tela, ajustes_trailer_som(), 0);
+#if NV_TRAILER_YTB
+        trailerYtAbriu(qual == TRF_YOUTUBE ? extras_trailer_yt(0) : "", 0);
+#endif
 #ifdef __EMSCRIPTEN__
         // A etapa e a FONTE aberta (TRF_*), para o prazo saber qual e a
         // proxima na ordem do ajuste (trailerfonte_depois).
@@ -5991,6 +6100,7 @@ static void nlHero(float a, float desloc) {
         break; }
       case ACAO_EPISODIOS: snprintf(rot, sizeof rot, "%s", i18n("Episódios")); ic = "aj_list-video"; break;
       case ACAO_INICIO:    snprintf(rot, sizeof rot, "%s", i18n("Assistir do começo")); ic = "aj_rotate-ccw-clock"; break;
+      case ACAO_FONTES:    snprintf(rot, sizeof rot, "%s", i18n("Fontes")); ic = "aj_layers"; break;
       case ACAO_TRAILER:   snprintf(rot, sizeof rot, "%s", i18n("Trailer")); ic = "aj_clapperboard"; break;
       case ACAO_LISTA: { int na = biblioteca_na_lista(idx);
         snprintf(rot, sizeof rot, "%s", i18n(na ? "Na minha lista" : "Adicionar à minha lista"));

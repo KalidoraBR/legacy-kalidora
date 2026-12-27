@@ -43,4 +43,12 @@ int  abertura_ativa(void);
 // `raio` = raio dos cantos em fracao da altura (como gfx_cor).
 void abertura_previa(GfxRect r, float raio, int estilo, int logo, Uint32 agora, float alfa);
 
+// ENTRAR PELO PLAY (KALIDORA): o que main.c faz com a home neste quadro.
+//   NORMAL  desenha inteira, como sempre;
+//   CANTO   coberta: num canto minimo da tela, so para pedir as artes;
+//   FOTO    desenha dentro do gfx_snap e avisa com abertura_foto(1).
+enum { AB_BAIXO_NORMAL = 0, AB_BAIXO_CANTO = 1, AB_BAIXO_FOTO = 2 };
+int  abertura_por_baixo(void);
+void abertura_foto(int tirada);
+
 #endif

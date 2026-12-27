@@ -103,6 +103,7 @@ int video_registro_negado(void); /* video.h: motivo do trailer bloqueado */
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#include "trailerytb.h"
 #include "ponteiro.h"
 #include "amigosfil.h"
 #include "socialvis.h"
@@ -6348,7 +6349,7 @@ static void desenhaAtalhos(int r, float y) {
 }
 
 static const char *heroTrailerYoutube(const char *imdb) {
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || NV_TRAILER_YTB
   size_t j, tam;
   if (!extras_hero_trailer_obter(imdb, heroTrailerYoutubeId,
                                  sizeof heroTrailerYoutubeId)) return NULL;
@@ -6607,7 +6608,7 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     heroTrailerTentado = heroTrailerMemoriaFalhou || heroTrailerJaTocou(ci->imdb);
     if (heroTrailerTentado) goto trailer_hero_fim;
     trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0);
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || NV_TRAILER_YTB
     // A consulta do hero e so /videos; extras_pedir (ficha, creditos,
     // relacionados e imagens) continua reservado para a pagina de detalhe.
     extras_hero_trailer_pedir(ci->imdb,
@@ -6619,7 +6620,7 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
   } else {
     decorrido = agora - heroTrailerDesde;
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || NV_TRAILER_YTB
     // O worker tem uma janela de retry própria. Chamar aqui é barato e
     // idempotente enquanto a mesma fonte ainda pode chegar; depois de uma
     // falha transitória, o cooldown deixa a mesma obra tentar de novo sem
@@ -6703,6 +6704,18 @@ static void home_trailer_passo_(int topo, float dt, Uint32 agora) {
     c.youtube = c.youtubeIdiomaPreferido > 0 ? heroTrailerYoutube(ci->imdb) : NULL;
     if (heroTrailerFalhas & (1u << TRF_YOUTUBE)) { c.youtube = NULL; c.youtubeIdiomaPreferido = 0; }
     c.youtubeRespondeu = 1;
+#elif NV_TRAILER_YTB
+    // YOUTUBE NATIVO: so pede a URL quando o titulo ja ficou em foco o tempo da
+    // espera, e so se for o trailer no idioma da pessoa ou o ultimo recurso.
+    { const char *id = heroTrailerYoutube(ci->imdb);
+      int pref = extras_hero_trailer_idioma_preferido(ci->imdb), aj = trailerfonte_ajuste();
+      int vez = pref > 0 || aj == TRF_YOUTUBE || (!c.apple && c.appleRespondeu && !c.imdb && c.imdbRespondeu);
+      if (heroTrailerFalhas & (1u << TRF_YOUTUBE)) { id = NULL; pref = 0; }
+      if (id && vez && aj != TRF_APPLE && aj != TRF_IMDB) trailerytb_pedir(id);
+      c.youtube = id ? trailerytb_url(id) : NULL;
+      c.youtubeRespondeu = venceu || (id ? trailerytb_respondeu(id) : pref >= 0);
+      c.youtubeIdiomaPreferido = pref > 0 ? (c.youtube ? 1 : c.youtubeRespondeu ? 0 : -1) : venceu ? 0 : pref;
+    }
 #else
     c.youtubeRespondeu = venceu;
 #endif
@@ -8045,6 +8058,7 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
           if (tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO) {
             continuar_luz(caminho ? tex_luminancia(caminho) : -1);
             continuar_desenhar(cItem, (GfxRect){px, py, w, h}, raio);
+            if (cItem) cwo_lanc_na_tela(cItem->imdb, SDL_GetTicks(), (long long)time(NULL) * 1000LL);
           }
 
           // 4. DESTAQUE: titulo e metadados DENTRO da arte, sobre um veu

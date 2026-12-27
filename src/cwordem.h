@@ -140,4 +140,24 @@ void cwo_nuvio_definir(const char *const *ids, int n);
 // Dias contados pelo calendario UTC, como cwo_data_curta.
 int cwo_virada_aceita(long long estreiaMs, long long agoraMs);
 
+// --- LANCAMENTO EM 1o (KALIDORA, 27/12) --------------------------------------
+// Episodio novo de serie acompanhada fica em 1o ate a pessoa ver a tela inicial
+// com ele; a partir dai vale pela hora em que foi visto ali, e o que ela assistir
+// depois passa na frente. A hora fica guardada: ele nao volta ao topo sozinho.
+// Mesma regra do Kalyflix (KfxReleaseOrder.kt). Por perfil.
+#define CWO_LANC_TOPO (LLONG_MAX / 2)
+// Sem isto (os testes antigos) nada disto age. Le o arquivo na hora.
+void cwo_lanc_disco(char *(*ler)(const char *), int (*gravar)(const char *, const char *));
+// O instante que o "a seguir" `id` vale na fileira. `vistoMs` quando nao e
+// lancamento: sem data, ainda nao saiu, saiu antes do ultimo visto (a pessoa e que
+// esta atrasada), ha mais de 60 dias, ou e o S1E1.
+long long cwo_lanc_posicao(int perfil, const char *id, long long estreiaMs,
+                           long long vistoMs, long long agoraMs);
+// Os que a montagem pos no topo, e o instante mais novo do que foi assistido.
+void cwo_lanc_publicar(int perfil, const char *const *ids, int n, long long maiorVistoMs,
+                       long long agoraMs);
+// O card esta sendo desenhado na home (`tick` em ms). Depois de 2 s a vista,
+// carimba e grava. Barato: sai na hora quando nao ha nada pendente.
+void cwo_lanc_na_tela(const char *id, unsigned tick, long long agoraMs);
+
 #endif

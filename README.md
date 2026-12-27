@@ -32,6 +32,10 @@ no dia a dia.
 
 ## Novidades
 
+### 2.7.7: Abertura nova, trailer do YouTube e listas do Trakt
+
+Abertura em que se entra no app por dentro do play, trailer do YouTube dentro do app com preferência pelo português, listas do Trakt com conteúdo, "Fontes" à vista na página do título, episódio novo em 1º no Continuar assistindo e logos do Brasil no lugar dos de Portugal.
+
 ### 2.7.6: Marca nova, abertura própria e tutorial
 
 Ícone e nome novos, abertura das três fitas, tutorial opcional na primeira instalação, "Mais opções" na mesma fileira do player e canal ao vivo que volta sozinho quando cai.

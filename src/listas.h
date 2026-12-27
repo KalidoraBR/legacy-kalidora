@@ -51,7 +51,7 @@ typedef struct {
   long traktId;           // id numerico da lista no Trakt; 0 nas outras
   char colId[96];         // id da pasta de colecao (Nuvio)
   char estado[16];        // estado do Simkl ("plantowatch", "watching", ...)
-  char midia[8];          // "MOVIE" | "TV" — ver a nota sobre tipo em listas.c
+  char midia[8];          // "ALL" (Trakt: tudo) | "MOVIE" | "TV" — ver a nota sobre tipo em listas.c
   int  itens;             // -1 quando a fonte nao informa
   int  curtidas;          // so o Trakt informa; -1 caso contrario
 } LstLista;
@@ -130,6 +130,7 @@ void lst_abrir(const LstLista *l, const char *midia);
 int  lst_itens_n(void);
 int  lst_item(int i, CatItem *dst);
 int  lst_itens_carregando(void);
+int  lst_itens_erro(void);        // o pedido dos itens falhou (nao e lista vazia)
 // So para testes e capturas: itens de mentira na lista aberta; ver listas.c.
 void lst_teste_itens(const CatItem *v, int n);
 // Pede a proxima pagina, quando a fonte pagina. Sem efeito no Simkl (uma volta

@@ -74,7 +74,19 @@ int main(int argc, char **argv) {
                     "ar", o, sizeof o, iso, sizeof iso) && !strcmp(o, "/n.png") && !strcmp(iso, "und"),
        "idioma: sem ar nem en, o sem idioma");
     OK(!af_tmdb_logo("{\"logos\":[{\"file_path\":\"/lko.png\",\"iso_639_1\":\"ko\"}]}", "ar", o, sizeof o, iso, sizeof iso),
-       "idioma: so ko = nenhum logo"); }
+       "idioma: so ko = nenhum logo");
+    { const char *x = "{\"logos\":[{\"file_path\":\"/pt1.png\",\"iso_639_1\":\"pt\",\"iso_3166_1\":\"PT\"},"
+                      "{\"file_path\":\"/pt2.png\",\"iso_639_1\":\"pt\"},"
+                      "{\"file_path\":\"/br.png\",\"iso_639_1\":\"pt\",\"iso_3166_1\":\"BR\"},"
+                      "{\"file_path\":\"/en.png\",\"iso_639_1\":\"en\",\"iso_3166_1\":\"US\"}]}";
+      const char *y = "{\"logos\":[{\"file_path\":\"/pt1.png\",\"iso_639_1\":\"pt\",\"iso_3166_1\":\"PT\"},"
+                      "{\"file_path\":\"/en.png\",\"iso_639_1\":\"en\",\"iso_3166_1\":\"US\"}]}";
+      OK(af_tmdb_logo(x, "pt-BR", o, sizeof o, iso, sizeof iso) && !strcmp(o, "/br.png") && !strcmp(iso, "pt"),
+         "pais: pt-BR pega o do Brasil, nao o de Portugal mais votado");
+      OK(af_tmdb_logo(x, "pt-PT", o, sizeof o, iso, sizeof iso) && !strcmp(o, "/pt1.png"), "pais: pt-PT segue com o de Portugal");
+      OK(af_tmdb_logo(y, "pt-BR", o, sizeof o, iso, sizeof iso) && !strcmp(o, "/en.png") && !strcmp(iso, "en"),
+         "pais: sem o do Brasil, o original e nao o de Portugal");
+      OK(af_tmdb_logo(y, "pt", o, sizeof o, iso, sizeof iso) && !strcmp(o, "/pt1.png"), "pais: sem pais pedido, como antes"); } }
 
   // fanart.tv: sem idioma ("" ou "00") antes do com texto; mais likes.
   j = ler(dir, "fanart_movie_278.json");

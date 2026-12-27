@@ -3,6 +3,7 @@
 #include "trocaarte.h"
 #include "logotam.h"
 #include "arteescolha.h"
+#include "artefontes.h"
 #include "artehero.h"
 #include "ajustes.h"
 #include "descoberta.h"
@@ -147,17 +148,20 @@ typedef struct {
   char imdb[32];
   long tmdb;
   int serie;
-  char lingua[4];
+  char lingua[8];
 } TaPedido;
 
-typedef struct { char fp[96]; char iso[8]; double nota; } TaImg;
+typedef struct { char fp[96]; char iso[8]; char pais[4]; double nota; } TaImg;
 
 static const char *linguaAlvo;
 // Fundo: o do idioma dos metadados, o sem idioma (a foto sem letreiro, a que
 // combina com o nosso logo), o ingles, os outros; dentro de cada um, a mais
 // votada. A mesma ordem da escolha automatica (af_tmdb_fundo_padrao).
+static int ehAlvo(const TaImg *x) {
+  return linguaAlvo && linguaAlvo[0] && !strncmp(x->iso, linguaAlvo, 2) && !x->iso[2];
+}
 static int pesoFundo(const TaImg *x) {
-  if (linguaAlvo && linguaAlvo[0] && !strcmp(x->iso, linguaAlvo)) return 0;
+  if (ehAlvo(x)) return 0;
   if (!x->iso[0]) return 1;
   if (!strcmp(x->iso, "en")) return 2;
   return 3;
@@ -171,7 +175,7 @@ static int cmpFundo(const void *a, const void *b) {
 }
 // Logo: o do idioma, o ingles, o sem idioma, os outros (af_tmdb_logo).
 static int pesoLogo(const TaImg *x) {
-  if (linguaAlvo && linguaAlvo[0] && !strcmp(x->iso, linguaAlvo)) return 0;
+  if (ehAlvo(x)) return 0;
   if (!strcmp(x->iso, "en")) return 1;
   if (!x->iso[0]) return 2;
   return 3;
@@ -180,6 +184,8 @@ static int cmpLogo(const void *a, const void *b) {
   const TaImg *x = (const TaImg *)a, *y = (const TaImg *)b;
   int px = pesoLogo(x), py = pesoLogo(y);
   if (px != py) return px - py;
+  // KALIDORA (27/12): dentro do idioma, o do pais da pessoa vem antes.
+  if (px == 0) { int c = af_logo_pais(linguaAlvo, x->pais) - af_logo_pais(linguaAlvo, y->pais); if (c) return c; }
   if (px == 3) { int c = strcmp(x->iso, y->iso); if (c) return c; }
   return x->nota < y->nota ? 1 : x->nota > y->nota ? -1 : 0;
 }
@@ -193,6 +199,7 @@ static int lerImagens(const char *corpo, const char *campo, TaImg *v, int max) {
     memset(m, 0, sizeof *m);
     js_texto(p, f, "file_path", m->fp, sizeof m->fp);
     js_texto(p, f, "iso_639_1", m->iso, sizeof m->iso);
+    js_texto(p, f, "iso_3166_1", m->pais, sizeof m->pais);
     m->nota = js_num(p, f, "vote_average", 0.0);
     { size_t L = strlen(m->fp);
       // SVG nao decodifica (ver artehero_url_logo): fora antes de virar
@@ -235,7 +242,8 @@ static void publicarTmdb(const char *resp, const char *lingua, int ger) {
     }
     for (i = 0; i < nl && i < TA_TMDB_LOGOS; i++) {
       snprintf(url, sizeof url, "https://image.tmdb.org/t/p/w500%s", logos[i].fp);
-      if (logos[i].iso[0]) snprintf(rot, sizeof rot, "TMDB · %.2s", logos[i].iso);
+      if (!strcmp(logos[i].iso, "pt") && logos[i].pais[0]) snprintf(rot, sizeof rot, "TMDB · PT-%.2s", logos[i].pais);
+      else if (logos[i].iso[0]) snprintf(rot, sizeof rot, "TMDB · %.2s", logos[i].iso);
       else snprintf(rot, sizeof rot, "TMDB");
       { char *c; for (c = rot; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32; }
       porIso(1, url, NULL, rot, logos[i].iso[0] ? logos[i].iso : "-");
@@ -377,7 +385,7 @@ void trocaarte_abrir(const CatItem *it) {
       snprintf(q->imdb, sizeof q->imdb, "%s", tt);
       q->tmdb = item.tmdb;
       q->serie = ehSerie();
-      snprintf(q->lingua, sizeof q->lingua, "%.2s", desc_tmdb_idioma());
+      snprintf(q->lingua, sizeof q->lingua, "%s", desc_tmdb_idioma());
       buscando = 1;
       if (pthread_create(&f, NULL, fioTmdb, q) == 0) pthread_detach(f);
       else { buscando = 0; free(q); }

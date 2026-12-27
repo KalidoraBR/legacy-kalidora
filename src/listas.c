@@ -127,6 +127,8 @@ static void lerFixas(void) {
       f->fonte = fonteDeNome(campo[0]);
       snprintf(f->id, sizeof f->id, "%s", campo[1]);
       if (strcmp(campo[2], "-")) snprintf(f->midia, sizeof f->midia, "%s", campo[2]);
+      // "MOVIE" nunca foi escolha de ninguem: era o unico valor gravado antes do "ALL".
+      if (f->fonte == LST_TRAKT && !strcmp(f->midia, "MOVIE")) snprintf(f->midia, sizeof f->midia, "ALL");
       f->naHome = atoi(campo[3]) ? 1 : 0;
       snprintf(f->titulo, sizeof f->titulo, "%s", campo[4]);
       if (c > 5) snprintf(f->autor, sizeof f->autor, "%s", campo[5]);
@@ -232,7 +234,7 @@ static void aplicarHome(void) {
       s->traktLista = atol(fixas[i].id);
       snprintf(s->title, sizeof s->title, "%s", fixas[i].titulo);
       snprintf(s->midia, sizeof s->midia, "%s",
-               fixas[i].midia[0] ? fixas[i].midia : "MOVIE");
+               fixas[i].midia[0] ? fixas[i].midia : "ALL");
       snprintf(s->ordenar, sizeof s->ordenar, "rank");
       snprintf(s->ordem, sizeof s->ordem, "asc");
       v->nSources = 1; }
@@ -376,11 +378,10 @@ static int lerListaTrakt(const char *p, const char *f, LstLista *d) {
   d->itens    = (int)js_num(p, f, "item_count", -1.0);
   d->curtidas = (int)js_num(p, f, "likes", -1.0);
   if (d->curtidas < 0) d->curtidas = (int)js_num(p, f, "like_count", -1.0);
-  // TIPO DE MIDIA: a lista do Trakt mistura filme e serie, e /lists/<id>/items
-  // pede UM tipo por vez (e assim que descoberta.c ja monta a URL). O padrao e
-  // filme e a tela oferece a troca — inventar "ambos" aqui seria prometer o que
-  // o caminho de busca nao faz.
-  snprintf(d->midia, sizeof d->midia, "MOVIE");
+  // TIPO DE MIDIA: a lista do Trakt mistura filme e serie. KALIDORA (27/12/2026):
+  // abre com os DOIS ("ALL" = items/movie,show). So com filmes, uma lista de 31
+  // titulos com 30 series mostrava 1. A tela segue oferecendo a troca.
+  snprintf(d->midia, sizeof d->midia, "ALL");
   return 1;
 }
 
@@ -887,6 +888,15 @@ int lst_itens_carregando(void) {
   v = itSimkl ? itFioVivo : -1;
   pthread_mutex_unlock(&itTrava);
   return v >= 0 ? v : desc_vertudo_carregando();
+}
+
+// O pedido falhou (rede, conta sem acesso): diferente de lista vazia.
+int lst_itens_erro(void) {
+  int simkl;
+  pthread_mutex_lock(&itTrava);
+  simkl = itSimkl;
+  pthread_mutex_unlock(&itTrava);
+  return !simkl && desc_vertudo_erro();
 }
 
 void lst_itens_mais(void) {

@@ -2,6 +2,7 @@
 // Todas as preferencias abrem um seletor com rascunho; OK confirma e Voltar
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
+#include "trailerytb.h"
 #include "ajustes.h"
 #include "nuviosync.h"
 #include "traduz.h"
@@ -6925,7 +6926,7 @@ static int foraDestaPlataforma(int op) {
   if (op >= AJ_MDB_TRAKT && op <= AJ_MDB_MAL) return 1;
   // #509: um so interruptor de som; AJ_DET_TRAILER_SOM fica so para a migracao.
   if (op == AJ_DET_TRAILER_SOM) return 1;
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !NV_TRAILER_YTB
   // O trailer dublado e um id do YouTube: o player nativo nao toca.
   if (op == AJ_TRAILER_AUDIO) return 1;
 #endif
@@ -8221,6 +8222,8 @@ static const char *ajudaOpcaoBase(int op) {
       return "De onde vem o trailer da tela do título e do destaque. Automático tenta a Apple TV e, sem ela, o YouTube (só no modo de compatibilidade); uma fonte escolhida é a única tentada. O IMDb não toca nesta TV.";
 #elif defined(__EMSCRIPTEN__)
       return "De onde vem o trailer da tela do título e do destaque. Automático tenta a Apple TV, depois o IMDb e, sem os dois, o YouTube (só na tela do título); uma fonte escolhida é a única tentada. Nesta TV o trailer toca sempre sem som.";
+#elif NV_TRAILER_YTB
+      return "De onde vem o trailer da tela do título e do destaque. Automático toca primeiro o trailer do YouTube no seu idioma; sem ele, tenta a Apple TV, o IMDb e o YouTube em inglês. Uma fonte escolhida é a única tentada.";
 #elif defined(NV_TPK)
       // .tpk: a Apple toca sem audio (trailerapple.c, varianteMidia), entao o
       // botao Trailer em Automatico prefere o IMDb (trailerfonte_ordem_cheia).
@@ -10661,7 +10664,7 @@ static int nValores(int op) {
   if (op == AJ_PLAYER_EXTERNO) return 3 + ppN();
   if (op == AJ_PLAYER_ANIME) return 4 + ppN();
   if (op == AJ_URL_LISTA) return 1 + urlN;
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !NV_TRAILER_YTB
   // "YouTube" (o 4o valor) so toca no .wgt da Samsung (trailerfonte.c, existe).
   // Aqui ele era escolhivel e deixava a TV sem trailer nenhum: sem trailer no
   // destaque e sem botao Trailer na pagina (#204, log da 1.6.5: "detalhe: sem

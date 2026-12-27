@@ -757,6 +757,17 @@ int main(int argc,char **argv) {
     assert(achar(got, k, INTRO_ABERTURA) && mesmoSeg(achar(got, k, INTRO_ABERTURA)->inicio, 60.0));
     assert(intro_botao(1400.0, 9100.0, 0, 0, &fim, &tipo) && tipo == INTRO_CREDITOS);
     intro_definir_capitulos(NULL, 0);
+    // Creditos do arquivo depois do fim (Task T1E2/T1E3): fica o da rede.
+    { IntroTrecho rd = {3441, 3562, INTRO_CREDITOS, 0}, fora = {7131.5, 0, INTRO_CREDITOS, 0};
+      IntroTrecho longo = {3450, 3724, INTRO_CREDITOS, 0}, dentro = {3450, 0, INTRO_CREDITOS, 0};
+      int previa = 1;
+      intro_definir_duracao(3569.0, 0);
+      intro_shot_definir(&rd, 1); intro_definir_capitulos(&fora, 1);
+      assert(intro_creditos_seg_previa(&previa) == 3441 && previa == 0);
+      intro_shot_definir(&rd, 1); intro_definir_capitulos(&longo, 1); assert(intro_creditos_seg() == 3441);
+      intro_shot_definir(&rd, 1); intro_definir_capitulos(&dentro, 1); assert(intro_creditos_seg() == 3450);
+      intro_definir_capitulos(NULL, 0); intro_definir_duracao(0.0, 0); intro_desligar();
+      puts("ok  creditos do arquivo que nao cabem nele deixam valer os da rede"); }
     puts("ok  capitulos do arquivo substituem o marcador da rede por tipo");
   }
 #endif

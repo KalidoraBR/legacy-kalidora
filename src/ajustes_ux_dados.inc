@@ -129,7 +129,7 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
   } else if (op == AJ_PLAYER_EXTERNO || op == AJ_PLAYER_ANIME) {
     texto = i18n(ppNome(op, v));
   } else if (op == AJ_SELOS_PACOTE) {
-    texto = v > 0 && v <= selospacote_n() ? selospacote_nome(v - 1) : i18n("Do Nuvio");
+    texto = v > 0 && v <= selospacote_n() ? selospacote_nome(v - 1) : i18n("Do app");
   } else if (op == AJ_TEX_MB && v > 0 && v < o->n && texAcima(v)) {
     char t[160];
     texValorTexto(v, t, sizeof t);
@@ -205,6 +205,7 @@ static const char *uxSinonimos(int op) {
     case AJ_HDR_UI: return "brilho interface hdr dolby vision dv branco esbranquicado leitoso vidro cor player legenda";
     case AJ_BRILHO_PLAYER: return "brilho interface player controles barra escurecer forte claro oled hdr osd luz";
     case AJ_DICASCONTROLE: return "controle dicas atalhos remote tips CH+ CH- toque";
+    case AJ_TUTORIAL: return "tutorial configurar configuracao passo a passo o que falta preencher instalar zero comecar trakt planilha addons chaves";
     case AJ_NOVIDADES20: return "novidades novo versao 2.0 tour guia o que mudou mudancas whats new";
     case AJ_DTS_AC3: return "dts truehd convertido ac3 aac dolby digital 5.1 surround estereo audio som barra de som receiver arc earc conversao lg samsung desligado converted stereo off";
     case AJ_PS_CONTINUAR: return "continuar escolha perfil cartao card tela abertura inicial assistindo retomar remover esconder desligar quem esta assistindo continue watching profile picker";

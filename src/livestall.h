@@ -159,6 +159,23 @@ static inline int nv_ls_passo_buf_prazo(NvLiveStall *s, unsigned agora, double p
   return NV_LS_AGENDOU;
 }
 
+// KALIDORA (25/12): canal que CAIU COM ERRO depois de tocar (rede, segmento que
+// sumiu, provedor que corta a conexao). Antes o erro pulava o vigia inteiro e ia
+// direto para a proxima fonte ou para o cartao de erro. Chamar por quadro no
+// lugar de nv_ls_passo* enquanto a plataforma acusa erro. `maximo`: tentativas
+// desta queda. NV_LS_NADA = nunca tocou nesta abertura: caminho de sempre.
+static inline int nv_ls_erro(NvLiveStall *s, unsigned agora, int maximo) {
+  if (maximo > NV_LS_MAX) maximo = NV_LS_MAX;
+  s->movDesde = 0;
+  if (s->pendente) return (int)(agora - s->quando) < 0 ? NV_LS_ESPERA : NV_LS_REABRIR;
+  if (!s->andou && !s->tentativa) return NV_LS_NADA;
+  if (s->tentativa >= maximo) return NV_LS_DESISTIR;
+  s->tentativa++;
+  s->pendente = 1; s->fonteSeca = 0; s->bufferParado = 0;
+  s->quando = agora + nv_ls_espera_ms(s->tentativa);
+  return NV_LS_AGENDOU;
+}
+
 static inline int nv_ls_passo_buf(NvLiveStall *s, unsigned agora, double pos, int pronto,
                                   int pausado, int terminou, unsigned bufMs, double fimBuf) {
   return nv_ls_passo_buf_prazo(s, agora, pos, pronto, pausado, terminou, bufMs, fimBuf, NV_LS_PARADO_MS);

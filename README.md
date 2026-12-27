@@ -32,6 +32,10 @@ no dia a dia.
 
 ## Novidades
 
+### 2.7.6: Marca nova, abertura própria e tutorial
+
+Ícone e nome novos, abertura das três fitas, tutorial opcional na primeira instalação, "Mais opções" na mesma fileira do player e canal ao vivo que volta sozinho quando cai.
+
 ### 2.5.0: Ajustes com animação em todas as opções
 
 Todas as opções de Ajustes ganharam uma animação própria que mostra o que fazem: legendas, tela inicial, página do título, aparência, esta TV, fontes, TV ao vivo e sobre.

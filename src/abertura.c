@@ -59,9 +59,70 @@ static int fundoFica;
 void abertura_fundo_fica(int sim) { fundoFica = sim; }
 static int estado;          // 0 nao iniciou, 1 parada, 2 saindo, 3 acabou
 static Uint32 inicio, saidaEm;
+// AS TRES FITAS (KALIDORA, 26/12/2026): a abertura propria do app, so no estilo
+// Padrao com o logo Novo. Tres fitas se dobram uma na outra e fecham o play, o
+// nome corre ao lado, e na saida a marca vem para a frente e abre a home. As
+// pecas (art/marcas/abertura-*.png) tem todas o mesmo quadro de 380x400, entao
+// empilhadas dao a marca inteira; cada uma aparece por um recorte que cresce.
+// O relogio e proprio e anda no maximo 50 ms por quadro: um quadro longo do
+// arranque atrasa a animacao em vez de come-la.
+enum { FT_1, FT_2, FT_3, FT_PLAY, FT_NOME, FT_MARCA, FT_FUNDO, FT_N };
+static GLuint fita[FT_N];
+static int comFitas;
+static float relogio;
+static Uint32 ultimoQuadro;
+#define FT_W 380.0f
+#define FT_H 400.0f
+#define FT_X 422.0f
+#define FT_Y 340.0f
+#define FT_NOME_W 700.0f
+#define FT_NOME_H 220.0f
+#define FT_NOME_X 860.0f
+#define FT_NOME_Y 442.0f
+#define FT_FIM 1.40f            // marca e nome prontos, em segundos
+#define FT_PARADA 0.25f         // respiro antes de sair
+#define FT_TETO_MS 2600u        // com o arranque engasgado
+#define FT_SAIDA_MS 480.0f
 static float escala = 1.0f, escalaVel;
 static int estiloAb;        // ajustes_abertura() lido no arranque
 static float marcaW = AB_MARCA_W;   // largura da marca no 1080p
+
+static GLuint carregarTex(const char *cam) {
+  SDL_Surface *s = IMG_Load(cam), *c;
+  GLuint t = 0;
+  if (!s) return 0;
+  c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ABGR8888, 0);
+  SDL_FreeSurface(s);
+  if (!c) return 0;
+  glGenTextures(1, &t);
+  glBindTexture(GL_TEXTURE_2D, t);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, c->w, c->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, c->pixels);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  gfx_tex_esquecer(0);
+  SDL_FreeSurface(c);
+  return t;
+}
+static void soltarFitas(void) {
+  int i;
+  for (i = 0; i < FT_N; i++) if (fita[i]) { gfx_tex_esquecer(fita[i]); glDeleteTextures(1, &fita[i]); fita[i] = 0; }
+}
+// 1 com todas as pecas em pe. Faltou uma, solta tudo e vale a marca parada.
+static int carregarFitas(const char *dir) {
+  static const char *ARQ[FT_N] = { "abertura-fita1.png", "abertura-fita2.png", "abertura-fita3.png",
+    "abertura-play.png", "abertura-nome.png", "abertura-marca.png", "fundo-marca.jpg" };
+  char cam[600];
+  int i;
+  for (i = 0; i < FT_N; i++) {
+    snprintf(cam, sizeof cam, "%s/marcas/%s", dir ? dir : ".", ARQ[i]);
+    fita[i] = carregarTex(cam);
+    if (!fita[i]) { printf("[abertura] sem a peca %s\n", ARQ[i]); soltarFitas(); return 0; }
+  }
+  return 1;
+}
 
 void abertura_iniciar(const char *dirArte) {
   char cam[600];
@@ -72,6 +133,10 @@ void abertura_iniciar(const char *dirArte) {
   marcaW = AB_MARCA_W;
   s = NULL;
   logoapp_iniciar(dirArte);
+  relogio = 0.0f; ultimoQuadro = 0;
+  comFitas = logoapp_atual() == LOGO_NOVO && estiloAb == 0 && !ajustes_animacoes_reduzidas() &&
+             carregarFitas(dirArte);
+  if (comFitas) return;
   if (logoapp_atual() == LOGO_NOVO) {
     // O logo Novo: sem arte cheia, o fundo liso e a marca (PNG com alfa) nitidos
     // em qualquer resolucao. Sem o arquivo, cai no Classico.
@@ -113,8 +178,65 @@ int abertura_ativa(void) { return estado < 3; }
 static void acabar(void) {
   estado = 3;
   if (marca) { gfx_tex_esquecer(marca); glDeleteTextures(1, &marca); marca = 0; }
+  soltarFitas();
   printf("[abertura] fim em %u ms\n", (unsigned)(SDL_GetTicks() - inicio));
   fflush(stdout);
+}
+
+static float ftFaixa(float t, float a, float b) { t = (t - a) / (b - a); return t < 0 ? 0 : t > 1 ? 1 : t; }
+static float ftVaiVem(float p) { return p < 0.5f ? 4 * p * p * p : 1 - 4 * (1 - p) * (1 - p) * (1 - p); }
+static float ftSai(float p) { p = 1 - p; return 1 - p * p * p; }
+static void ftPeca(int i, float x, float y, float w, float h, float a) {
+  if (a <= 0.004f) return;
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_rect((GfxRect){ x, y, w, h }, fita[i], GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+}
+// Um quadro das fitas em `t` segundos, com a saida em `s` (0..1).
+static void desenharFitas(float t, float s) {
+  float veu = (1.0f - s) * (1.0f - s), e;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, AB_FUNDO_R, AB_FUNDO_G, AB_FUNDO_B, veu);
+  // A primeira cor e a da splash do sistema; a luz vermelha sobe por cima dela.
+  ftPeca(FT_FUNDO, 0, 0, NV_TELA_W, NV_TELA_H, veu * ftFaixa(t, 0.0f, 0.45f));
+  if (s > 0.0f || t >= FT_FIM) {
+    // Pronta (ou saindo): uma peca so, e e ela que cresce. O teto de 2,6x segura
+    // o preenchimento: maior que isso a marca ja sumiu.
+    float k = 1.0f + (fundoFica ? 0.0f : 1.6f * ftVaiVem(s)), am = 1.0f - ftFaixa(s, 0.15f, 0.85f);
+    float w = FT_W * k, h = FT_H * k;
+    ftPeca(FT_MARCA, FT_X + (FT_W - w) * 0.42f, FT_Y + (FT_H - h) * 0.5f, w, h, am);
+    ftPeca(FT_NOME, FT_NOME_X, FT_NOME_Y, FT_NOME_W, FT_NOME_H, 1.0f - ftFaixa(s, 0.0f, 0.4f));
+    return;
+  }
+  e = ftVaiVem(ftFaixa(t, 0.10f, 0.45f));          // sobe pela esquerda
+  if (e > 0) { gfx_recorte(FT_X, FT_Y + FT_H * (1 - e), FT_W, FT_H * e); ftPeca(FT_1, FT_X, FT_Y, FT_W, FT_H, 1); }
+  e = ftVaiVem(ftFaixa(t, 0.38f, 0.72f));          // desce para a ponta
+  if (e > 0) { gfx_recorte(FT_X, FT_Y, FT_W * e, FT_H); ftPeca(FT_2, FT_X, FT_Y, FT_W, FT_H, 1); }
+  e = ftVaiVem(ftFaixa(t, 0.65f, 0.98f));          // volta por baixo e fecha
+  if (e > 0) { gfx_recorte(FT_X + FT_W * (1 - e), FT_Y, FT_W * e, FT_H); ftPeca(FT_3, FT_X, FT_Y, FT_W, FT_H, 1); }
+  e = ftSai(ftFaixa(t, 1.00f, 1.36f));             // o nome corre da marca para a direita
+  if (e > 0) { gfx_recorte(FT_NOME_X, FT_NOME_Y, FT_NOME_W * e, FT_NOME_H); ftPeca(FT_NOME, FT_NOME_X, FT_NOME_Y, FT_NOME_W, FT_NOME_H, e); }
+  gfx_sem_recorte();
+  e = ftFaixa(t, 0.92f, 1.18f);                    // o play salta no lugar
+  if (e > 0) {
+    float k = ftSai(e) + 0.30f * sinf(e * 3.14159f) * (1 - e), w = FT_W * k, h = FT_H * k;
+    ftPeca(FT_PLAY, FT_X + (FT_W - w) * 0.36f, FT_Y + (FT_H - h) * 0.5f, w, h, e > 0.3f ? 1 : e / 0.3f);
+  }
+}
+static int desenharComFitas(Uint32 agora, int pendentes) {
+  float s = 0.0f;
+  if (estado == 0) { estado = 1; inicio = ultimoQuadro = agora; relogio = 0.0f; }
+  { Uint32 d = agora - ultimoQuadro; ultimoQuadro = agora; relogio += (d > 50u ? 50u : d) / 1000.0f; }
+  // NUVIO_ABERTURA_T=<segundos>: um quadro parado, para captura.
+  { static float fixo = -2; if (fixo < -1) { const char *v = getenv("NUVIO_ABERTURA_T"); fixo = v ? (float)atof(v) : -1; }
+    if (fixo >= 0) { float f = fixo - (FT_FIM + FT_PARADA); desenharFitas(fixo, f > 0 ? f * 1000 / FT_SAIDA_MS : 0); return 1; } }
+  if (estado == 1 && ((relogio >= FT_FIM + FT_PARADA && pendentes <= 0) || agora - inicio >= FT_TETO_MS)) {
+    estado = 2; saidaEm = agora;
+  }
+  if (estado == 2) {
+    s = (float)(agora - saidaEm) / FT_SAIDA_MS;
+    if (s >= 1.0f) { acabar(); return 0; }
+  }
+  desenharFitas(relogio, s);
+  return 1;
 }
 
 int abertura_desenhar(Uint32 agora, float dt, int pendentes) {
@@ -122,6 +244,7 @@ int abertura_desenhar(Uint32 agora, float dt, int pendentes) {
   const AbEstilo es = abEstilo(estiloAb, anim_politica_reduzida);
   float alvo = es.zoom ? 1.018f : 1.0f;
   if (estado == 3) return 0;
+  if (comFitas) return desenharComFitas(agora, pendentes);
   if (estado == 0) { estado = 1; inicio = agora; escala = 1.0f; escalaVel = 0.0f; }
   if (estado == 1) {
     Uint32 passou = agora - inicio;

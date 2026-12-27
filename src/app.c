@@ -115,6 +115,7 @@
 #include "novidades170.h"
 #include "novidades180.h"
 #include "novidades20.h"
+#include "tutorial.h"
 #include "novidades201.h"
 #include "novidades202.h"
 #include "novidades_cartao.h"
@@ -3617,6 +3618,7 @@ static void tocarCanal(const CatItem *it) {
   novaGeracaoFonte();        // invalida qualquer resolver do canal anterior
   limparFontePendente();
   canalFonteIdx = -1;             // canal novo: watchdog arma de novo no fim da busca
+  nv_ls_zerar(&liveStall);        // o mesmo canal reaberto nao herda "ja tocou"
   canalViaProxy = 0;
   stalkerTentativas = 0;          // canal novo: o teto de renovacao recomeca
   stalkerRenovando = 0;            // resposta de renovacao antiga sera descartada
@@ -3800,6 +3802,7 @@ int app_iniciar(const char *dirArte) {
   const char *preview = getenv("NUVIO_UI_PREVIEW");
   uiPreview = preview && !strcmp(preview, "1");
 #endif
+  tutorial_dir(dirArte);
   arranque_etapa("app_iniciar/ajustes_recursos");
   ajustes_recursos(dirArte);
   arranque_etapa("app_iniciar/login_recursos");
@@ -4084,7 +4087,7 @@ int app_no_login(void) { return tela == TELA_LOGIN; }
 int app_na_home(void) {
   return tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() &&
          !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() &&
-         !novcartao_aberto() && !dicascontrole_ocupado();
+         !novcartao_aberto() && !dicascontrole_ocupado() && !tutorial_aberto();
 }
 
 // ONDE A AZUL/CH+ ABRE O PAINEL DE SALVOS/AVISOS (dono, 04/10: "tem que dar
@@ -4431,6 +4434,19 @@ void app_evento(const SDL_Event *e) {
   if (novidades201_aberto()) {
     novidades201_evento(e);
     if (novidades201_pedido() == N201_PEDIU_CENTRAL && app_central_pode()) central_abrir();
+    return;
+  }
+  // Tutorial de configuracao (tutorial.h): tela inteira. Um item leva a linha dele
+  // nos Ajustes; de la, o Voltar ate a home o traz de volta.
+  if (tutorial_aberto()) {
+    int item;
+    tutorial_evento(e);
+    if ((item = tutorial_pediu()) >= 0) {
+      menu_fechar();
+      ajustes_abrir_do_tutorial(item);
+      if (tela == TELA_AJUSTES) ajustes_iniciar(); else trocarTela(TELA_AJUSTES);
+      menu_definir_destino(MENU_AJUSTES);
+    }
     return;
   }
   if (novidades20_aberto()) {
@@ -4909,7 +4925,7 @@ static const char *homeTrailerBloqueio(void) {
       novidades133_aberto() || novidades134_aberto() || novidades139_aberto() || novidades1312_aberto() ||
       novidades142_aberto() || novidades148_aberto() || novidades170_aberto() || novidades180_aberto() ||
       novidades20_aberto() || novidades201_aberto() || novidades202_aberto() ||
-      novcartao_aberto() || dicascontrole_ocupado()) return "whats-new";
+      novcartao_aberto() || dicascontrole_ocupado() || tutorial_aberto()) return "whats-new";
   if (atualizacao_aberta() || agendaviso_aberto()) return "update-notice";
   if (recomenda_aberta() || recenviar_aberto() || pessoas_aberto()) return "recommend";
   if (faixas_aberta() || episodios_aberto() || stream_folha_aberta()) return "sheet";
@@ -5222,7 +5238,11 @@ void app_atualizar(float dt, Uint32 agora) {
     KALI_PV(novidades201_primeira_vez());
     KALI_PV(novidades20_primeira_vez());
   }
-  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !dicascontrole_ocupado()) {
+  // TUTORIAL DE CONFIGURACAO (tutorial.h): fora do KALI_PV de proposito, foi pedido
+  // para a instalacao nova. Ele mesmo sabe se tem o que mostrar.
+  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !registro_aberto() && !menu_aberto()) tutorial_na_home();
+  else if (tela != TELA_HOME && tela != TELA_AJUSTES && tela != TELA_ADDONS && tela != TELA_PLUGINS) tutorial_desistir_volta();
+  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !dicascontrole_ocupado() && !tutorial_aberto()) {
     // Esta e a primeira explicacao da versao: aparece antes dos demais
     // cartoes de onboarding. Depois de OK, o bloco abaixo continua a fila
     // antiga no quadro seguinte.
@@ -5604,6 +5624,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Ajustes › Sobre e ajuda › Novidades 2.0: o guia por cima de Ajustes, do
   // comeco; ao fechar, Ajustes continua onde estava.
   if (tela == TELA_AJUSTES && ajustes_pediu_novidades20()) novidades20_abrir(0);
+  if (tela == TELA_AJUSTES && ajustes_pediu_tutorial()) tutorial_abrir();
   if (tela == TELA_AJUSTES && ajustes_pediu_dicascontrole()) dicascontrole_abrir();
   if (tela == TELA_AJUSTES && ajustes_pediu_novidades()) {
     trocarTela(TELA_HOME);
@@ -6384,7 +6405,10 @@ void app_atualizar(float dt, Uint32 agora) {
     Uint32 desde = SDL_GetTicks() - canalFonteDesde;
     int xt = xtream_e_id(player_id_canal());
     const char *limitedError = video_erro_texto();
+    // KALIDORA (25/12): logo depois de uma queda, a conta de uma tela pode
+    // recusar porque a conexao antiga ainda nao fechou; nv_ls_erro espera.
     if (xt && xtream_conexoes_limitadas() && limitedError &&
+        !(liveStall.tentativa && liveStall.tentativa < NV_LS_MAX) && !liveStall.pendente &&
         (strstr(limitedError, "403") || strstr(limitedError, "458") || strstr(limitedError, "509"))) {
       canalFonteIdx = -1;
       erroCanalXtream();
@@ -6414,6 +6438,7 @@ void app_atualizar(float dt, Uint32 agora) {
         (player_carregando() && desde > prazo && video_buffer_fim() <= 0.5) ||
         (player_carregando() && desde > teto) ||
         bufferMs > travaMs || semDecoder;
+    int comErro = player_fonte_falhou() || video_falhou();
     // CANAL QUE PAROU DEPOIS DE TOCAR (#302): fim de fluxo, posicao parada ou
     // buffering por 8 s (HLS Android usa o prazo limitado do segmento).
     // EOF de live TPK com progresso reabre imediatamente
@@ -6436,12 +6461,23 @@ void app_atualizar(float dt, Uint32 agora) {
       if (video_pronto()) video_live_progresso(&livePos, &liveFim);
 #endif
       int estavaPendente = liveStall.pendente;
-      ls = nv_ls_passo_buf_prazo(&liveStall, SDL_GetTicks(), livePos,
+      // KALIDORA (25/12): erro depois de tocar reabre a MESMA fonte primeiro.
+      // Com outra fonte na lista sao 2 tentativas (~4 s); sem outra, 4. O link
+      // do portal Stalker vence e tem a renovacao dele, mais abaixo.
+      if (comErro && !stalker_e_id(player_id_canal())) {
+        int outra = stream_canal_proxima(canalFonteIdx);
+        ls = nv_ls_erro(&liveStall, SDL_GetTicks(),
+                        outra >= 0 && outra < stream_n() ? 2 : NV_LS_MAX);
+        if (ls == NV_LS_AGENDOU)
+          printf("[canal] caiu com erro depois de tocar: '%s'\n", video_erro_texto());
+        if (ls != NV_LS_NADA && ls != NV_LS_DESISTIR) morta = 0;
+      } else
+        ls = nv_ls_passo_buf_prazo(&liveStall, SDL_GetTicks(), livePos,
                            video_pronto(), player_pausa_pessoa(), video_terminou(),
                            bufferMs, liveFim, paradoMs);
       if (morta) {
         nv_ls_zerar(&liveStall);
-      } else if (estavaPendente && !liveStall.pendente && ls == NV_LS_NADA) {
+      } else if (!comErro && estavaPendente && !liveStall.pendente && ls == NV_LS_NADA) {
         printf("[canal] reproducao recuperou: reabertura pendente cancelada (fonte %d)\n", canalFonteIdx);
         fflush(stdout);
       } else if (ls == NV_LS_AGENDOU) {
@@ -7035,6 +7071,7 @@ void app_atualizar(float dt, Uint32 agora) {
   novidades170_atualizar(dt, agora);
   novidades180_atualizar(dt, agora);
   novidades20_atualizar(dt, agora);
+  tutorial_atualizar(dt, agora);
   novidades201_atualizar(dt, agora);
   novidades202_atualizar(dt, agora);
   novcartao_atualizar(dt, agora);
@@ -7297,7 +7334,7 @@ static void desenharTelas(Uint32 agora) {
 // ilha nao passam por aqui — eles aparecem em qualquer tela fora do player.
 static int spotVeuPronto;   // o veu do Spotlight ja esta na copia congelada
 static int relogioCamadaAberta(void) {
-  return sintro_aberto() || novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
+  return tutorial_aberto() || sintro_aberto() || novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
       novidades13_aberto() || novidades131_aberto() || novidades132_aberto() ||
       novidades133_aberto() || novidades134_aberto() || novidades139_aberto() ||
       novidades1312_aberto() || novidades142_aberto() || novidades148_aberto() ||
@@ -7365,6 +7402,12 @@ void app_desenhar(Uint32 agora) {
   relogioFocoValidar();
   // O GUIA DA 2.0 e tela inteira e opaco: nada do app por baixo (uma camada
   // de tela cheia a menos; o fundo dele e o assado do Borrada).
+  if (tutorial_aberto() && !registro_aberto() && !player_aberto()) {
+    gfx_sem_recorte();
+    ponteiro_camada();
+    tutorial_desenhar(agora);
+    return;
+  }
   if (novidades20_aberto() && !registro_aberto() && !player_aberto()) {
     gfx_sem_recorte();
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
@@ -7668,7 +7711,7 @@ int app_central_pode(void) {
   if (central_aberta()) return 1;   // o CH+ que fecha passa pelo mesmo caminho
   return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && login_concluido() &&
          perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
-         !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
+         !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() && !tutorial_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !dicascontrole_ocupado();
 }
 

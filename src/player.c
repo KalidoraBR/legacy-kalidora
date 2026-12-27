@@ -2695,12 +2695,14 @@ static double credEfetivo(void) {
   memset(&e, 0, sizeof e);
   e.dur = duracaoSeg;
   e.capitulo = video_creditos();
-  { double ic = intro_creditos_seg();
+  { double ic = intro_creditos_seg_previa(&e.soPrevia);
     if (intro_creditos_aniskip()) e.aniskip = ic; else e.introdb = ic; }
   if (c && c->imdb[0] && epT >= 0 && epE > 0) {
     cred_viz_ler(c->imdb, epT, &e.vizInicio, &e.vizDur);
     e.aprendidoResto = cred_aprendido_resto(c->imdb);
   }
+  // So o capitulo depois do fim precisa do catalogo (a busca percorre a lista).
+  if (e.capitulo > 1.0 && e.capitulo >= e.dur) e.catDur = duracaoCatalogo();
   s = cred_escolher(&e, &f);
   credFonteAtual = f;
   if (f != CRED_FONTE_NENHUMA && video_pronto() && duracaoSeg >= 120.0f &&
@@ -4020,8 +4022,13 @@ static int PB_PARA_PLR(int pb) {
 // "Mais opcoes".
 static int transporteCompacto(void);
 static int nlPlr(void) { return ajustes_layout_novo() && !ehCanal() && !transporteCompacto(); }
-static int nlEmbaixo(int id) { return id == PLR_AUDIO || id == PLR_CC || id == PLR_MARCAR || id == PLR_CAPITULOS; }
+static int nlEmbaixo(int id) { return id == PLR_AUDIO || id == PLR_CC || id == PLR_CAPITULOS ||
+                                        (id == PLR_MARCAR && !plrbotoes_oculto(PB_MARCAR)); }
 static int nlSoNoMais(int pb) { return pb == PB_PROPORCAO || pb == PB_NESTE; }
+// "Mais opcoes". No layout novo (A47, lista 8) os escondidos abrem na propria
+// fileira de cima, a direita do ⋯; nos outros layouts, na lista da ilha.
+static int maisAberto, maisFoco;
+static float maisAnim;   // 0 = recolhido, 1 = os icones extras no lugar
 static int transporteMontar(PlrAcao a[PLR_NBTNS], int modo) {
   static const int NL_ORD[PB_N] = { PB_REINICIAR, PB_PROXIMO, PB_EPISODIOS, PB_FONTES,
                                     PB_PROPORCAO, PB_NESTE, PB_AUDIO, PB_LEGENDAS, PB_MARCAR, PB_CAPITULOS };
@@ -4057,13 +4064,19 @@ static int transporteMontar(PlrAcao a[PLR_NBTNS], int modo) {
     if ((modo == 0 && esc) || (modo == 2 && !esc)) continue;
     a[n++] = (PlrAcao){PB_PARA_PLR(pb), hab[pb]};
   }
-  if (modo == 0 && ocultos) a[n++] = (PlrAcao){PLR_MAIS, 1};
+  if (modo == 0 && ocultos) {
+    a[n++] = (PlrAcao){PLR_MAIS, 1};
+    if (nl && maisAberto) {
+      PlrAcao x[PLR_NBTNS]; int nx = transporteMontar(x, 2);
+      for (k = 0; k < nx && n < PLR_NBTNS; k++) a[n++] = x[k];
+    }
+  }
   // A fila de baixo tem ordem fixa (audio, legendas, minutagem, capitulos),
   // mesmo para quem mudou a ordem em "Botoes do player".
   if (nl) {
     static const int BAIXO[4] = { PLR_AUDIO, PLR_CC, PLR_MARCAR, PLR_CAPITULOS };
     PlrAcao b[4]; int nb = 0, m = 0, q;
-    for (q = 0; q < 4; q++) for (k = 0; k < n; k++) if (a[k].id == BAIXO[q]) b[nb++] = a[k];
+    for (q = 0; q < 4; q++) for (k = 0; k < n; k++) if (a[k].id == BAIXO[q] && nlEmbaixo(a[k].id)) b[nb++] = a[k];
     for (k = 0; k < n; k++) if (!nlEmbaixo(a[k].id)) a[m++] = a[k];
     for (k = 0; k < nb; k++) a[m++] = b[k];
   }
@@ -4077,11 +4090,22 @@ static int transporteHabilitado(int id) {
   return 0;
 }
 // O MENU "MAIS OPCOES" (R7): a lista dos escondidos, no molde do de Capitulos.
-static int maisAberto, maisFoco;
 static int maisTecla(SDL_Keycode k);
 static void corpoMais(GfxRect r, float a, void *u);
+// O icone e um dos extras do ⋯?
+static int maisExtra(int id) {
+  PlrAcao x[PLR_NBTNS]; int n = transporteMontar(x, 2);
+  while (n-- > 0) if (x[n].id == id) return 1;
+  return 0;
+}
+// Recolhe os extras; o foco que estava num deles volta ao ⋯.
+static void maisRecolher(void) {
+  if (nlPlr() && !barraFoco && maisExtra(botao)) botao = PLR_MAIS;
+  maisAberto = 0;
+}
 static void maisAbrir(void) {
   PlrAcao a[PLR_NBTNS];
+  if (nlPlr() && maisAberto) { maisRecolher(); return; }   // "Fechar acoes"
   if (transporteMontar(a, 2) <= 0) return;
   maisFoco = 0; maisAberto = 1;
 }
@@ -4097,6 +4121,8 @@ static void nlIrLinha(int baixo) {
     if (prim < 0) prim = a[i].id;
     if (a[i].id == quer) tem = 1;
   }
+  // O ultimo foi um extra e o ⋯ ja recolheu: volta ao ⋯, que e onde ele mora.
+  if (!tem && !baixo && maisExtra(quer)) { quer = PLR_MAIS; tem = 1; }
   if (prim < 0) return;
   botao = tem ? quer : prim; barraFoco = 0;
 }
@@ -4970,7 +4996,7 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_NESTE: nesteAberto = 1; nesteT = epT; nesteE = epE; break;
     case PLR_CAPITULOS: capAbrir(); break;
     case PLR_MARCAR: mtAbrir(); break;   // KALIDORA (19/12)
-    case PLR_MAIS: maisAbrir(); break;   // R7 (lista 6)
+    case PLR_MAIS: if (repetiu) return 0; maisAbrir(); break;   // R7 (lista 6)
     case PLR_PULACAP: {
       MkvCap c[MKV_MAX_CAPS]; int nc, i;
       if (repetiu) return 0;   // OK segurado nao atravessa o filme
@@ -5957,6 +5983,8 @@ void player_atualizar(float dt, Uint32 agora) {
   PlrAcao acoes[PLR_NBTNS]; int nAcoes = transporteAcoes(acoes), habilitadas[PLR_NBTNS] = {0};
   for (int i = 0; i < nAcoes; i++) habilitadas[acoes[i].id] = acoes[i].habilitada;
   if (botao < 0 || botao >= PLR_NBTNS || !habilitadas[botao]) botao = PLR_PLAY;
+  { float alvoM = maisAberto && nlPlr() ? 1.0f : 0.0f;
+    maisAnim = anim_mola(maisAnim, alvoM, dt, alvoM > maisAnim ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
   for (int i = 0; i < PLR_NBTNS; i++) {
     // Foco na barra: o botao fecha (antes ficava aberto sem texto).
     float alvo = (visivel && habilitadas[i] && botao == i && !barraFoco) ? 1.0f : 0.0f;
@@ -6153,7 +6181,7 @@ static const char *rotuloBotao(int i) {
     case PLR_VOLTACAP:  return "Cap\xc3\xadtulo anterior";
     case PLR_MARCAR:    return "Marcar minutagem";
     case PLR_VOLTAR:    return "Voltar";
-    case PLR_MAIS:      return "Mais op\xc3\xa7\xc3\xb5""es";
+    case PLR_MAIS:      return nlPlr() && maisAberto ? "Fechar a\xc3\xa7\xc3\xb5""es" : "Mais op\xc3\xa7\xc3\xb5""es";
     default:            return ehCanal() ? "Guia" : epE > 0 ? "Epis\xc3\xb3""dios" : "Relacionados";
   }
 }
@@ -6182,6 +6210,12 @@ static int maisTecla(SDL_Keycode k) {
   PlrAcao l[PLR_NBTNS];
   int n;
   if (!maisAberto) return 0;
+  // Na fileira (A47) as setas e o OK sao os de sempre; so o Voltar recolhe.
+  if (nlPlr()) {
+    if (!visivel || (k != SDLK_ESCAPE && k != SDLK_AC_BACK && k != SDLK_BACKSPACE && k != SDLK_DELETE)) return 0;
+    maisRecolher(); acordar();
+    return 1;
+  }
   n = transporteMontar(l, 2);
   if (n <= 0) { maisAberto = 0; return 0; }
   if (k == SDLK_UP) { if (maisFoco > 0) maisFoco--; return 1; }
@@ -7768,7 +7802,8 @@ static void player_desenhar_(Uint32 agora) {
   }
   // R7 (lista 6): o "Mais opcoes".
   if (maisAberto && (!aberto || saindo)) maisAberto = 0;
-  if (maisAberto) {
+  if (maisAberto && nlPlr() && (!visivel || transporteMontar((PlrAcao[PLR_NBTNS]){{0}}, 2) <= 0)) maisRecolher();
+  if (maisAberto && !nlPlr()) {
     PlrAcao l[PLR_NBTNS];
     int n = transporteMontar(l, 2);
     PlrIlhaPedido pd;
@@ -8386,20 +8421,27 @@ static void desenharOsdNl(Uint32 agora, float a, float ac, const CatItem *c) {
       if (hf > 0.0f && dir - lw > x + 24.0f) fileiraFormato(agora, dir - lw, y + (h - hf) * 0.5f, ac, 0, NULL); } }
 
   // --- os icones de cima ---
-  { float x = M, y = NLPLR_TOPO - 13.0f + sobe;
-    for (i = 0; i < n; i++) {
-      GfxRect r = { x, y, 64.0f, 64.0f };
-      float f, k, al;
-      if (l[i].id == PLR_PLAY || nlEmbaixo(l[i].id)) continue;
-      f = l[i].habilitada ? focoB[l[i].id] : 0.0f; k = 1.0f - 0.93f * f; al = l[i].habilitada ? ac : ac * 0.35f;
+  { float x = M, y = NLPLR_TOPO - 13.0f + sobe, xMais = -1.0f;
+    PlrAcao ex[PLR_NBTNS]; int nx = maisAnim > 0.01f ? transporteMontar(ex, 2) : 0, j;
+    for (j = 0; j < n + nx; j++) {
+      // Os extras do ⋯ saem de tras dele e deslizam ate o lugar (e voltam).
+      int extra = j >= n;
+      PlrAcao it = extra ? ex[j - n] : l[j];
+      float m = extra ? anim_clamp(maisAnim, 0.0f, 1.0f) : 1.0f, f, k, al;
+      GfxRect r;
+      if (it.id == PLR_PLAY || nlEmbaixo(it.id) || (!extra && xMais >= 0.0f)) continue;
+      if (it.id == PLR_MAIS) xMais = x;
+      if (extra) x = xMais + 86.0f * (float)(j - n + 1) * m;
+      r = (GfxRect){ x, y, 64.0f, 64.0f };
+      f = it.habilitada ? focoB[it.id] : 0.0f; k = 1.0f - 0.93f * f; al = (it.habilitada ? ac : ac * 0.35f) * m * m;
       if (f > 0.01f) gfx_cor(r, 0.5f, 1, 1, 1, al * f);
-      gfx_icone((GfxRect){ x + 13.0f, y + 13.0f, 38.0f, 38.0f }, iconeBotao(l[i].id), k, k, k, al);
-      if (ponteiroNoPlayer() && ac > 0.3f)
-        ponteiro_alvo(r.x, r.y, r.w, r.h, l[i].habilitada ? ponteiroBotao : NULL,
-                      l[i].habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, l[i].id, 0);
+      gfx_icone((GfxRect){ x + 13.0f, y + 13.0f, 38.0f, 38.0f }, iconeBotao(it.id), k, k, k, al);
+      if (ponteiroNoPlayer() && ac > 0.3f && (!extra || maisAberto))
+        ponteiro_alvo(r.x, r.y, r.w, r.h, it.habilitada ? ponteiroBotao : NULL,
+                      it.habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, it.id, 0);
       if (f > 0.01f) {
         char s[96]; TxtLinha t; float tx;
-        snprintf(s, sizeof s, "%s", i18n(rotuloBotao(l[i].id))); nlMaiusculas(s);
+        snprintf(s, sizeof s, "%s", i18n(rotuloBotao(it.id))); nlMaiusculas(s);
         t = txt_linha(TXT_AJ_NOME, s, 255, 255, 255, 255);
         tx = x + 32.0f - t.w * 0.5f; if (tx < M) tx = M;
         txt_desenhar_alpha(t, tx, y + 76.0f, al * f);
@@ -8760,7 +8802,11 @@ void player_shot_minutagem(int modo, int lin, int col, int ajuste) {
 // R7: a fileira com o "Mais opcoes" em foco (e o menu dele aberto).
 void player_shot_mais(int abrirMenu) {
   tocando = 0; pausaPessoa = 1;
-  botao = PLR_MAIS; maisFoco = 0; maisAberto = abrirMenu;
+  botao = PLR_MAIS; barraFoco = 0; visivel = 1; maisFoco = 0; maisAberto = abrirMenu;
+}
+int player_shot_mais_estado(const char **foco) {
+  if (foco) *foco = !visivel ? "" : barraFoco ? "barra" : rotuloBotao(botao);
+  return maisAberto;
 }
 // O aviso da ilha que esta no ar ("" sem aviso): a nota do HDR10 (dvtela.h).
 const char *player_shot_toast_texto(Uint32 agora) { return toastAte > agora ? toastTexto : ""; }

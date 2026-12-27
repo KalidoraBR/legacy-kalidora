@@ -29,7 +29,7 @@ def qtd(nome):
 cw = vetor("V_CW_FONTE")
 sv = vetor("V_SALVOS")
 esperado_cw = ["Todas as fontes", "Conta Nuvio", "Trakt", "Simkl"]
-esperado_sv = ["Lista do Nuvio", "Watchlist do Trakt", "Plan to Watch do Simkl"]
+esperado_sv = ["Lista do Kalidora", "Watchlist do Trakt", "Plan to Watch do Simkl"]
 assert cw == esperado_cw, cw
 assert sv == esperado_sv, sv
 # A contagem do ESC tem de cobrir o vetor inteiro, senao o valor novo nunca

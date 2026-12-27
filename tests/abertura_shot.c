@@ -42,7 +42,7 @@ static void config(const char *dir, int logo, int estilo, int reduzidas) {
   snprintf(cam, sizeof cam, "%s/ajustes.txt", dir);
   f = fopen(cam, "w");
   assert(f);
-  fprintf(f, "logoAppLocal %d\naberturaAppLocal %d\nanimacoes %d\n", logo, estilo, reduzidas);
+  fprintf(f, "logoAppLocal %d\naberturaAppLocal %d\nanimacoes %d\nperformanceAutoVersaoLocal 1\n", logo, estilo, reduzidas);
   fclose(f);
   ajustes_dir(dir);
 }
@@ -91,10 +91,10 @@ int main(int argc, char **argv) {
   assert(gfx_iniciar());
   logoapp_iniciar("deploy/app/art");
 
-  // TEMPOS: Padrao e So esmaece seguram 350 ms e saem em 560; Direto nao segura
-  // e sai em 220.
+  // TEMPOS: Padrao (com o logo Classico) e So esmaece seguram 350 ms e saem em 560;
+  // Direto nao segura e sai em 220.
   for (estilo = 0; estilo < 3; estilo++) {
-    int logo2 = estilo == 1;   // varia o logo: o tempo nao depende dele
+    int logo2 = estilo < 2;    // Padrao + Novo e a abertura das fitas, abaixo
     config(dir, logo2, estilo, 0);
     assert(ajustes_abertura() == estilo && ajustes_logo_app() == logo2);
     abertura_iniciar("deploy/app/art");
@@ -114,14 +114,39 @@ int main(int argc, char **argv) {
     printf("estilo %d: tempos ok\n", estilo);
   }
   // O teto: com artes em voo para sempre, sai em 1500 ms em qualquer estilo.
-  config(dir, 0, 0, 0);
+  config(dir, 1, 0, 0);
   abertura_iniciar("deploy/app/art");
   quadro(t0, 1); quadro(t0 + 1499, 1); assert(abertura_ativa());
   quadro(t0 + 1500, 1); quadro(t0 + 1500 + 561, 1); assert(!abertura_ativa());
 
+  // AS TRES FITAS (KALIDORA): a animacao inteira toca (1,4 s + respiro de 0,25) e a
+  // saida leva 480 ms; um quadro longo nao a come; com artes em voo para sempre, sai
+  // em 2600 ms; e uma tecla a encurta.
+  config(dir, 0, 0, 0);
+  abertura_iniciar("deploy/app/art");
+  { static const int FOTO[] = { 304, 496, 688, 880, 1056, 1200, 1504, 1840, 1936, 2016 };
+    Uint32 t; int f = 0;
+    for (t = 0; t <= 2016; t += 16) {
+      quadro(t0 + t, 0); assert(abertura_ativa());
+      if (f < 10 && (int)t == FOTO[f]) { snprintf(nome, sizeof nome, "%s-fitas-%02d.png", saida, f++); grava(nome, w); }
+    }
+    assert(f == 10);
+    for (; t <= 2200; t += 16) quadro(t0 + t, 0);
+    assert(!abertura_ativa()); }
+  abertura_iniciar("deploy/app/art");
+  quadro(t0, 0); quadro(t0 + 1700, 0); quadro(t0 + 2300, 0); assert(abertura_ativa());   // dois engasgos: ainda no comeco
+  quadro(t0 + 2600, 1); quadro(t0 + 3081, 1); assert(!abertura_ativa());
+  abertura_iniciar("deploy/app/art");
+  quadro(t0, 1); abertura_tecla(); assert(abertura_ativa());
+  config(dir, 0, 0, 1);   // animacoes reduzidas: a marca parada de sempre
+  assert(ajustes_animacoes_reduzidas());
+  abertura_iniciar("deploy/app/art");
+  quadro(t0, 0); quadro(t0 + 350, 0); quadro(t0 + 350 + 561, 0); assert(!abertura_ativa());
+  puts("fitas: tempos ok");
+
   // CAPTURAS: cada logo, parada e meio da saida (Padrao).
   for (logo = 0; logo < 2; logo++) {
-    config(dir, logo, 0, 0);
+    config(dir, logo, 1, 0);   // So esmaece: a marca parada
     abertura_iniciar("deploy/app/art");
     quadro(t0, 1);
     roda(t0, 16, 300, 100000);

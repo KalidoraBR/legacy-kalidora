@@ -96,6 +96,7 @@
 #include "addons.h"
 #include "watchstate_envio.h"
 #include "ajustes.h"
+#include "tutorial.h"
 #include "perfiltv.h"
 #include "corviva.h"
 #include "catalogo.h"
@@ -1133,6 +1134,7 @@ int main(int argc, char **argv) {
   // ja esta resolvido desde o topo do main.
   NV_ETAPA("dados_iniciar");
   dados_iniciar(dirArte);
+  tutorial_instalacao();   // ANTES do ajustes_dir: ele ja cria o ajustes.txt, e e pela falta dele que se sabe
 #ifdef NV_ANDROID
   nv_android_cache_migrate(dados_dir());
   nv_android_cache_trim_fundo();   // KALIDORA (08/12): a abertura nao espera a varredura

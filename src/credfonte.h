@@ -25,7 +25,17 @@ typedef struct {
   double aniskip;               // idem, vindo do AniSkip (mesma prioridade do introdb)
   double vizInicio, vizDur;     // marcador do vizinho e a duracao dele (0 = nao ha / desconhecida)
   double aprendidoResto;        // quanto faltava quando o dono apertou Proximo (0 = nada)
+  double catDur;                // duracao do catalogo, em s (0 = desconhecida)
+  int soPrevia;                 // introdb/aniskip e inicio de PREVIA: nao confirma a duracao
 } CredEntrada;
+
+// CAPITULO DE CREDITOS QUE COMECA DEPOIS DO FIM DO ARQUIVO (upstream #993, Task
+// T1E2: "Credits" aos 7131 s de 3569 s): o episodio nunca era marcado como
+// visto. So e descartado quando algo confirma a duracao: creditos da rede dentro
+// do arquivo, ou o arquivo com pelo menos esta fracao da duracao do catalogo.
+// Sem confirmacao quem pode estar errada e a duracao, e o capitulo fica.
+#define CRED_CAT_CONFIRMA 0.8
+int cred_capitulo_alem_do_fim(const CredEntrada *e);
 
 // A regra sozinha, sem estado e sem rede. Devolve o inicio em s (0 = nenhum) e
 // a fonte. Marcadores derivados (3 e 4) so valem se cairem na metade final e a

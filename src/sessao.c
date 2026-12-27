@@ -701,7 +701,7 @@ void sessao_email_erro_de(int st, const char *corpo, char *dst, unsigned tam) {
              !strcmp(cod, "over_email_send_rate_limit")) {
     snprintf(dst, tam, "%s", i18n("Muitas tentativas. Espere um minuto e tente de novo."));
   } else if (!strcmp(cod, "email_not_confirmed") || strstr(desc, "not confirmed")) {
-    snprintf(dst, tam, "%s", i18n("Este e-mail ainda não foi confirmado. Abra o link que a Nuvio mandou e tente de novo."));
+    snprintf(dst, tam, "%s", i18n("Este e-mail ainda não foi confirmado. Abra o link que o Kalidora mandou e tente de novo."));
   } else if (!strcmp(cod, "invalid_credentials") || !strcmp(cod, "invalid_grant") ||
              strstr(desc, "Invalid login credentials") || st == 400) {
     snprintf(dst, tam, "%s", i18n("E-mail ou senha incorretos."));

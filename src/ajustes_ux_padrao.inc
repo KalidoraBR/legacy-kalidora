@@ -380,3 +380,4 @@
   0, /* KALIDORA (19/12): Banco de Minutagens web-app link (action; lives in minutagem.txt) */
   0, /* R7 (lista 6): player buttons editor (action; lives in botoes-player.txt) */
   0, /* KALIDORA (22/12): read the timings sheet again now (action) */
+  0, /* KALIDORA (26/12): setup tutorial (action; tutorial.h) */

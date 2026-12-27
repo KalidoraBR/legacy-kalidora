@@ -364,6 +364,8 @@ void player_shot_toast(Uint32 agora, const char *texto, const char *icone, int a
 void player_shot_esconder(void);
 void player_shot_minutagem(int modo, int lin, int col, int ajuste);
 void player_shot_mais(int abrirMenu);   // R7 (lista 6)
+// Teste do ⋯ (A47): 1 = aberto; `foco` recebe o rotulo do botao em foco ("barra" na barra).
+int  player_shot_mais_estado(const char **foco);
 const char *player_shot_toast_texto(Uint32 agora);
 void player_shot_carregando(int sim);
 void player_shot_buscando(int sim);

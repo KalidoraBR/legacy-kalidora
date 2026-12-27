@@ -26,6 +26,19 @@ int main(void) {
     assert(!strcmp(cred_fonte_nome(CRED_FONTE_INTRODB), "introdb")); }
   e.capitulo = 1380; s = cred_escolher(&e, &f);
   assert(f == CRED_FONTE_CAPITULO && s == 1380);
+  // Capitulo depois do fim (Task T1E2): so sai com a duracao confirmada.
+  { CredEntrada p; memset(&p, 0, sizeof p); p.dur = 3569; p.capitulo = 7131.5;
+    s = cred_escolher(&p, &f); assert(f == CRED_FONTE_CAPITULO && s == 7131.5);
+    p.introdb = 3441; s = cred_escolher(&p, &f); assert(f == CRED_FONTE_INTRODB && s == 3441);
+    p.introdb = 7000; s = cred_escolher(&p, &f); assert(f == CRED_FONTE_CAPITULO);
+    p.introdb = 3530; p.soPrevia = 1; s = cred_escolher(&p, &f); assert(f == CRED_FONTE_CAPITULO);
+    p.catDur = 3540; s = cred_escolher(&p, &f); assert(f == CRED_FONTE_INTRODB && s == 3530);
+    p.introdb = 0; p.soPrevia = 0; s = cred_escolher(&p, &f); assert(f == CRED_FONTE_NENHUMA && s == 0.0);
+    p.catDur = 4470; s = cred_escolher(&p, &f); assert(f == CRED_FONTE_CAPITULO);
+    memset(&p, 0, sizeof p); p.dur = 536; p.capitulo = 1335; p.catDur = 1440;   // duracao errada
+    s = cred_escolher(&p, &f); assert(f == CRED_FONTE_CAPITULO && s == 1335);
+    p.dur = 3569; p.capitulo = 3450; p.introdb = 3441; p.catDur = 3540;
+    s = cred_escolher(&p, &f); assert(f == CRED_FONTE_CAPITULO && s == 3450); }
   // derivado fora da metade final nao vale
   memset(&e, 0, sizeof e); e.dur = 1500; e.aprendidoResto = 1000;
   assert(cred_escolher(&e, &f) == 0.0);

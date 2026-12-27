@@ -67,6 +67,8 @@ int  intro_ativo(double posSeg,double *fim,int *tipo);
 // Segundo em que os creditos comecam, ou 0 quando nao ha marcador. Serve ao
 // posplay.c, que precisa do INSTANTE e nao de "estou dentro".
 double intro_creditos_seg(void);
+// O mesmo, e *previa = 1 quando o valor e so o inicio da previa.
+double intro_creditos_seg_previa(int *previa);
 // 1 se os trechos (e o marcador acima) vieram do AniSkip; 0 = TheIntroDB.
 int intro_creditos_aniskip(void);
 // Duracao real da midia (0 = desconhecida) e se e filme: base da guarda de

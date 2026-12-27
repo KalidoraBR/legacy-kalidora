@@ -890,4 +890,7 @@ void ajustes_perfil_padrao(void);
 int ajustes_shot_valor(const char *chave, int v);   // capturas: opcao pela chave
 #endif
 
+// Tutorial de configuracao (tutorial.h).
+int  ajustes_pediu_tutorial(void);
+void ajustes_abrir_do_tutorial(int item);
 #endif

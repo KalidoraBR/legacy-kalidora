@@ -652,16 +652,23 @@ void intro_pedir_vizinhos(const char *imdb,int t,int e,double durAnt,double durP
 void intro_pedir(const char *imdb,int t,int e){intro_pedir_vizinhos(imdb,t,e,0.0,0.0);}
 
 static int tipoDeCap(int t){return t==INTRO_ABERTURA?1:t==INTRO_RESUMO?2:3;}   // creditos e previa andam juntos
+static double durMidia;
+// Capitulo de CREDITOS que nao cabe no arquivo (upstream #993): nao substitui o
+// marcador da rede, que valido() aceitaria. Duracao desconhecida: como antes; ao
+// chegar, intro_definir_duracao pede a rede de novo e a fusao e refeita.
+static int capForaDoArquivo(const IntroTrecho *c){
+  return c->tipo==INTRO_CREDITOS&&durMidia>0.0&&(c->inicio>=durMidia||c->fim>durMidia+10.0);
+}
 static void fundirCapitulos(void){
   int i,k,j=0;
   if(nCapTr<=0)return;
   for(i=0;i<nTrechos;i++){
     int sub=0;
-    for(k=0;k<nCapTr;k++)if(tipoDeCap(capTr[k].tipo)==tipoDeCap(trechos[i].tipo))sub=1;
+    for(k=0;k<nCapTr;k++)if(!capForaDoArquivo(&capTr[k])&&tipoDeCap(capTr[k].tipo)==tipoDeCap(trechos[i].tipo))sub=1;
     if(!sub)trechos[j++]=trechos[i];
   }
   nTrechos=j;
-  for(k=0;k<nCapTr&&nTrechos<8;k++)trechos[nTrechos++]=capTr[k];
+  for(k=0;k<nCapTr&&nTrechos<8;k++)if(!capForaDoArquivo(&capTr[k]))trechos[nTrechos++]=capTr[k];
   verGer=geracao+1;   // forca valido() a reavaliar os vereditos por indice
 }
 void intro_definir_capitulos(const IntroTrecho *v,int n){
@@ -676,7 +683,7 @@ void intro_definir_capitulos(const IntroTrecho *v,int n){
 void intro_desligar(void){pthread_mutex_lock(&trava);geracao++;nTrechos=nCreditosLimitados=0;nCapTr=0;botaoVis=0;botaoIdx=-1;temUltimo=0;falhou=0;pthread_mutex_unlock(&trava);}
 
 // DURACAO DA MIDIA E O TIPO (filme/serie), para recusar janelas absurdas.
-static double durMidia;static int ehFilme;
+static int ehFilme;
 // E O GATILHO DO PEDIDO DE NOVO (2.0.3, como o plugin oficial): a duracao real
 // chegou ou mudou mais que INTRO_REFAZ_DUR_S desde o ultimo pedido -> pede com
 // `duration_ms`; uma falha (5xx/rede) tenta de novo a cada INTRO_RETENTA_S.
@@ -885,15 +892,17 @@ int intro_creditos_aniskip(void){
   for(int i=0;i<nTrechos;i++)if(trechos[i].tipo==INTRO_CREDITOS&&trechos[i].ani)r=1;
   pthread_mutex_unlock(&trava);return r;
 }
-double intro_creditos_seg(void){
-  double s=0.0;pthread_mutex_lock(&trava);
+double intro_creditos_seg(void){return intro_creditos_seg_previa(NULL);}
+double intro_creditos_seg_previa(int *previa){
+  double s=0.0;if(previa)*previa=0;pthread_mutex_lock(&trava);
   for(int i=0;i<nTrechos;i++)
     if(trechos[i].tipo==INTRO_CREDITOS&&trechos[i].inicio>s&&valido(i))s=trechos[i].inicio;
   // SEM CREDITOS MARCADOS, a PREVIA marca o fim do episodio (AoT T1E1: so
   // "preview" aos 1432 s). E o inicio dela que vale para o cartao.
   if(s<=0.0)
     for(int i=0;i<nTrechos;i++)
-      if(trechos[i].tipo==INTRO_PREVIA&&(s<=0.0||trechos[i].inicio<s)&&valido(i))s=trechos[i].inicio;
+      if(trechos[i].tipo==INTRO_PREVIA&&(s<=0.0||trechos[i].inicio<s)&&valido(i)){
+        s=trechos[i].inicio;if(previa)*previa=1;}
   pthread_mutex_unlock(&trava);return s;
 }
 

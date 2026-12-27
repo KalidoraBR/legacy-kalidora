@@ -71,6 +71,29 @@ int main(void) {
     assert(nv_ls_passo(&s, t, p, 1, 0, 1, 0) == NV_LS_REABRIR);
     nv_ls_reaberto(&s, t);
   }
+  // KALIDORA (25/12): ERRO DEPOIS DE TOCAR reabre a mesma fonte; antes de tocar, nao.
+  nv_ls_zerar(&s);
+  assert(nv_ls_erro(&s, 1000, NV_LS_MAX) == NV_LS_NADA);
+  t = 1000; nv_ls_passo(&s, t, 1.0, 1, 0, 0, 0);
+  for (r = 1; r <= NV_LS_MAX; r++) {
+    assert(nv_ls_erro(&s, t, NV_LS_MAX) == NV_LS_AGENDOU && s.tentativa == r);
+    assert(nv_ls_erro(&s, t + nv_ls_espera_ms(r) - 1, NV_LS_MAX) == NV_LS_ESPERA);
+    t += nv_ls_espera_ms(r);
+    assert(nv_ls_erro(&s, t, NV_LS_MAX) == NV_LS_REABRIR);
+    nv_ls_reaberto(&s, t);           // a reabertura falha antes de tocar: ainda conta
+  }
+  assert(nv_ls_erro(&s, t, NV_LS_MAX) == NV_LS_DESISTIR);
+  // Com outra fonte na lista: 2 tentativas.
+  nv_ls_zerar(&s); nv_ls_passo(&s, 1000, 1.0, 1, 0, 0, 0); s.tentativa = 2;
+  assert(nv_ls_erro(&s, 2000, 2) == NV_LS_DESISTIR);
+  // Provedor que derruba com erro a cada 30 s: 20 s firmes zeram, nunca desiste.
+  nv_ls_zerar(&s); t = 1000;
+  for (r = 0; r < 20; r++) {
+    p = 0;
+    for (int j = 0; j < 60; j++) { t += 500; p += 0.5; assert(nv_ls_passo(&s, t, p, 1, 0, 0, 0) == NV_LS_NADA); }
+    assert(nv_ls_erro(&s, t, 2) == NV_LS_AGENDOU && s.tentativa == 1);
+    t += 1000; assert(nv_ls_erro(&s, t, 2) == NV_LS_REABRIR); nv_ls_reaberto(&s, t);
+  }
   puts("livestall: ok");
   return 0;
 }

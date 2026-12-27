@@ -849,7 +849,7 @@ static int ajcNovaTitulo(int sec, int op) {
     case AJ_DIAGNOSTICO: ajcT_diagnostico(); return 1;
     case AJ_VELOCIDADE: ajcT_velocidade(); return 1;
     case AJ_ESPACO: case AJ_TEX_MB: ajcT_memImg(op); return 1;
-    case AJ_GUIA: ajcT_guia(); return 1;
+    case AJ_TUTORIAL: case AJ_GUIA: ajcT_guia(); return 1;
     case AJ_NOVIDADES20: ajcT_novidades(); return 1;
     case AJ_APOIAR: ajcT_apoiar(); return 1;
     case AJ_VERSAO_I: ajcT_versao(); return 1;

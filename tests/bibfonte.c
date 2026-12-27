@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
   CHECK("legacy account keeps Library source", !ajustes_salvos_no_trakt() && !ajustes_salvos_no_simkl());
   CHECK("account save getters agree with Library", !ajustes_salvos_no_trakt() && !ajustes_salvos_no_simkl());
   CHECK("Settings displays effective source", uxValorAtual(AJ_SALVOS_DEST) == AJ_SALVOS_LOCAL);
-  CHECK("Quick Settings displays effective source", !strcmp(ajustes_rapido_valor(AJ_SALVOS_DEST), "Lista do Nuvio"));
+  CHECK("Quick Settings displays effective source", !strcmp(ajustes_rapido_valor(AJ_SALVOS_DEST), "Lista do Kalidora"));
 #ifndef BIBFONTE_BASELINE
   CHECK("Quick Settings advances from Nuvio to Trakt", ajustes_rapido_passo(AJ_SALVOS_DEST, 1) && ajustes_fonte_biblioteca() == AJ_SALVOS_TRAKT);
   dados_gravar("ajustes.txt", "salvosDestino 1\n");

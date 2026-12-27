@@ -923,6 +923,45 @@ int main(int argc, char **argv) {
       salvar(ids[q]);
     }
   }
+  // A47 (lista 8): o ⋯ abre na propria fileira. Pelas teclas do controle.
+  if (quer(argc, argv, "a47")) {
+    const char *f; int q;
+#define TECLA47(k) do { SDL_Event ev; memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = (k); player_evento(&ev); \
+                        ev.type = SDL_KEYUP; player_evento(&ev); quadros(40); } while (0)
+#define ESTA47(ab, rot) do { int e_ = player_shot_mais_estado(&f); fprintf(stderr, "a47: aberto=%d foco=%s\n", e_, f); \
+                             assert(e_ == (ab) && !strcmp(f, (rot))); } while (0)
+    plrbotoes_restaurar();
+    abrir(&serie); simular(1920, 1080, "", 0, 0); quadros(10);
+    player_shot_estado(relogio, 95.0f, 2880.0f, 0, 0, 0, 0);
+    player_shot_mais(0); quadros(60);
+    ESTA47(0, "Mais op\xc3\xa7\xc3\xb5""es"); salvar("a47-1-fechado");
+    TECLA47(SDLK_RETURN); ESTA47(1, "Fechar a\xc3\xa7\xc3\xb5""es"); salvar("a47-2-aberto");
+    TECLA47(SDLK_RIGHT); ESTA47(1, "Propor\xc3\xa7\xc3\xa3o"); salvar("a47-3-proporcao");
+    TECLA47(SDLK_RETURN); ESTA47(1, "Propor\xc3\xa7\xc3\xa3o"); salvar("a47-4-proporcao-ok");
+    TECLA47(SDLK_RIGHT); ESTA47(1, "Neste epis\xc3\xb3""dio"); quadros(200); salvar("a47-5-neste");
+    TECLA47(SDLK_RIGHT); ESTA47(1, "Neste epis\xc3\xb3""dio");           // fim da fileira
+    TECLA47(SDLK_RETURN); salvar("a47-6-neste-ok");
+    TECLA47(SDLK_ESCAPE); ESTA47(1, "Neste epis\xc3\xb3""dio");          // fecha so o painel
+    TECLA47(SDLK_DOWN); ESTA47(1, "barra");
+    TECLA47(SDLK_UP); ESTA47(1, "Neste epis\xc3\xb3""dio");              // volta ao mesmo icone
+    TECLA47(SDLK_ESCAPE); ESTA47(0, "Mais op\xc3\xa7\xc3\xb5""es"); assert(!player_quer_sair()); salvar("a47-7-voltar");
+    TECLA47(SDLK_RETURN); ESTA47(1, "Fechar a\xc3\xa7\xc3\xb5""es");
+    TECLA47(SDLK_RETURN); ESTA47(0, "Mais op\xc3\xa7\xc3\xb5""es");    // OK de novo recolhe
+    TECLA47(SDLK_RETURN); TECLA47(SDLK_RIGHT); TECLA47(SDLK_UP);           // CIMA esconde os controles
+    ESTA47(0, ""); TECLA47(SDLK_LEFT);
+    for (q = 0; q < 3 && (player_shot_mais_estado(&f), strcmp(f, "Mais op\xc3\xa7\xc3\xb5""es")); q++) TECLA47(SDLK_UP);
+    ESTA47(0, "Mais op\xc3\xa7\xc3\xb5""es");
+    // Minutagem escondida em Ajustes: abre em cima, nao embaixo.
+    plrbotoes_alternar(PB_FONTES); plrbotoes_alternar(PB_EPISODIOS); quadros(5);
+    TECLA47(SDLK_RETURN); salvar("a47-8-mais-escondidos"); TECLA47(SDLK_ESCAPE);
+    plrbotoes_restaurar();
+    // Filme: "Neste episodio" some sem deixar buraco.
+    abrir(&filme); simular(1920, 1080, "", 0, 0); quadros(10);
+    player_shot_estado(relogio, 95.0f, 7200.0f, 0, 0, 0, 0);
+    player_shot_mais(0); quadros(60); TECLA47(SDLK_RETURN); TECLA47(SDLK_RIGHT);
+    ESTA47(1, "Propor\xc3\xa7\xc3\xa3o"); salvar("a47-9-filme");
+    TECLA47(SDLK_RIGHT); ESTA47(1, "Propor\xc3\xa7\xc3\xa3o");
+  }
   // R7 (lista 6): o editor "Botoes do player" (Ajustes) e a fileira com o ⋯.
   if (quer(argc, argv, "botoes-editor") || quer(argc, argv, "botoes-mais") || quer(argc, argv, "botoes-menu")) {
     plrbotoes_restaurar();
